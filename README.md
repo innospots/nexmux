@@ -43,26 +43,32 @@ apps/shell ──▶ @nexmux/nm-console ──┐
 
 技能分前后端两条线，**后端用 Comlino 技能，前端用 Pactor 技能**。权威规范与细则以技能正文及其 `references/` 为准。
 
-### 后端：Comlino 技能（`../comlino/skills/`）
+### 后端：Comlino 技能
 
-| 技能 | 何时使用 |
-|---|---|
-| `cml-design` | 需求/契约/数据/权限/页面/扩展方案设计，编码前必经 |
-| `cml-dev` | 全部后端实现：应用装配、API、认证/权限、领域数据、扩展、安全 |
-| `cml-check` | 规范、测试、审查与提交前门禁，跨模块规则唯一来源 |
-| `cml-scaffold` | 脚手架、扩展/领域生成、本地工作流与 CLI |
-| `cml-page` | Comlino 页面与 Web 规则：Pactor 页面/导航/模块、页面授权、页面数据源 |
+- 本地相对目录：`../comlino/skills/`
+- GitHub：<https://github.com/innospots/comlino/tree/main/skills>
 
-### 前端：Pactor 技能（`../pactor/skills/` 或 `@pactor-app/skills`）
+| 技能 | 何时使用 | GitHub |
+|---|---|---|
+| `cml-design` | 需求/契约/数据/权限/页面/扩展方案设计，编码前必经 | <https://github.com/innospots/comlino/blob/main/skills/cml-design/SKILL.md> |
+| `cml-dev` | 全部后端实现：应用装配、API、认证/权限、领域数据、扩展、安全 | <https://github.com/innospots/comlino/blob/main/skills/cml-dev/SKILL.md> |
+| `cml-check` | 规范、测试、审查与提交前门禁，跨模块规则唯一来源 | <https://github.com/innospots/comlino/blob/main/skills/cml-check/SKILL.md> |
+| `cml-scaffold` | 脚手架、扩展/领域生成、本地工作流与 CLI | <https://github.com/innospots/comlino/blob/main/skills/cml-scaffold/SKILL.md> |
+| `cml-page` | Comlino 页面与 Web 规则：Pactor 页面/导航/模块、页面授权、页面数据源 | <https://github.com/innospots/comlino/blob/main/skills/cml-page/SKILL.md> |
 
-| 技能 | 何时使用 |
-|---|---|
-| `pactor-dsl` | 编写/修改 `*.page.yaml`：组件、表达式、动作、dataSources、主题、页面权限、sitemap/navigation |
-| `pactor-module` | **模块工程与打包（pack）**：`pactor.module.json`、`pactor module init/build/validate/pack`、Manifest、Shell 装配 |
-| `pactor-prd` | PRD/线框图 → 页面：新建工程脚手架或已有工程增量加页/改页（含 UI 计划、三层验收） |
-| `pactor-project` | 新建 Pactor 工程/壳的模板选型与脚手架（`create-pactor-app`） |
+### 前端：Pactor 技能
 
-技能加载：按 Agent 环境将技能目录软链/安装到 skills 目录（如 `.claude/skills`、`.cursor/skills`），或直接 `pnpm add -D @pactor-app/skills` 后使用。
+- 本地相对目录：`../pactor/skills/`；npm 包：`@pactor-app/skills`
+- GitHub：<https://github.com/innospots/pactor/tree/main/skills>
+
+| 技能 | 何时使用 | GitHub |
+|---|---|---|
+| `pactor-dsl` | 编写/修改 `*.page.yaml`：组件、表达式、动作、dataSources、主题、页面权限、sitemap/navigation | <https://github.com/innospots/pactor/blob/main/skills/pactor-dsl/SKILL.md> |
+| `pactor-module` | **模块工程与打包（pack）**：`pactor.module.json`、`pactor module init/build/validate/pack`、Manifest、Shell 装配 | <https://github.com/innospots/pactor/blob/main/skills/pactor-module/SKILL.md> |
+| `pactor-prd` | PRD/线框图 → 页面：新建工程脚手架或已有工程增量加页/改页（含 UI 计划、三层验收） | <https://github.com/innospots/pactor/blob/main/skills/pactor-prd/SKILL.md> |
+| `pactor-project` | 新建 Pactor 工程/壳的模板选型与脚手架（`create-pactor-app`） | <https://github.com/innospots/pactor/blob/main/skills/pactor-project/SKILL.md> |
+
+技能加载：优先读取本地同级仓库（`../comlino/skills/`、`../pactor/skills/`）；本地不存在时按上表 GitHub 地址获取，或将技能目录软链/安装到 Agent skills 目录（如 `.claude/skills`、`.cursor/skills`），也可 `pnpm add -D @pactor-app/skills` 后使用。
 
 ### 技能与工作的对应关系
 
@@ -88,7 +94,7 @@ apps/shell ──▶ @nexmux/nm-console ──┐
 7. **生命周期**：扩展遵循 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用，`apply` 只写 lock，不支持在线热装。
 8. **质量门禁**：每批改动通过 `pnpm typecheck`、相关 `vitest`、`pnpm build`；涉及 schema、realm 或权限的改动追加对应的 schema/架构/浏览器验收，并在提交前执行 `cml-check`。
 
-完整规范索引见 [`../comlino/skills/cml-check/references/README.md`](../comlino/skills/cml-check/references/README.md)。
+完整规范索引见 [`../comlino/skills/cml-check/references/README.md`](../comlino/skills/cml-check/references/README.md)（GitHub：<https://github.com/innospots/comlino/blob/main/skills/cml-check/references/README.md>）。
 
 ## 常用命令（目标工程初始化后）
 

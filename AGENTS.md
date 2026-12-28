@@ -27,7 +27,11 @@ Nexmux 是基于 Comlino + Pactor 的模型网关与 Model Console。服务端�
 
 - 后端任务（`nm-core`、`nm-console` 端点、`nm-runtime`、`apps/shell` 装配、扩展清单）：`cml-design` → `cml-dev` → `cml-check`；生成/脚手架相关用 `cml-scaffold`。
 - 页面任务：同时遵守 `cml-page`（Comlino 装配、权限资源码、数据源契约、目录归属）与 `pactor-dsl`（DSL 语法与组件）；打包/装配模块必须用 `pactor-module`。
-- 技能位于同级仓库：`../comlino/skills/<skill>/SKILL.md`、`../pactor/skills/<skill>/SKILL.md`；如已安装到 Agent skills 目录则直接按 skill id 加载。
+- 技能位置：Comlino 技能本地目录 `../comlino/skills/`，GitHub 根 <https://github.com/innospots/comlino/tree/main/skills>；Pactor 技能本地目录 `../pactor/skills/`（或 `@pactor-app/skills`），GitHub 根 <https://github.com/innospots/pactor/tree/main/skills>。
+- 本地仓库不存在时，按各技能 GitHub 地址读取 `SKILL.md` 及其 `references/`；GitHub 上路径为 `skills/<skill>/SKILL.md`（如 <https://github.com/innospots/pactor/blob/main/skills/pactor-module/SKILL.md>、<https://github.com/innospots/comlino/blob/main/skills/cml-dev/SKILL.md>）。如已安装到 Agent skills 目录则直接按 skill id 加载。
+- 技能 GitHub 地址索引：
+  - Comlino：`cml-design` <https://github.com/innospots/comlino/blob/main/skills/cml-design/SKILL.md>、`cml-dev` <https://github.com/innospots/comlino/blob/main/skills/cml-dev/SKILL.md>、`cml-check` <https://github.com/innospots/comlino/blob/main/skills/cml-check/SKILL.md>、`cml-scaffold` <https://github.com/innospots/comlino/blob/main/skills/cml-scaffold/SKILL.md>、`cml-page` <https://github.com/innospots/comlino/blob/main/skills/cml-page/SKILL.md>。
+  - Pactor：`pactor-dsl` <https://github.com/innospots/pactor/blob/main/skills/pactor-dsl/SKILL.md>、`pactor-module` <https://github.com/innospots/pactor/blob/main/skills/pactor-module/SKILL.md>、`pactor-prd` <https://github.com/innospots/pactor/blob/main/skills/pactor-prd/SKILL.md>、`pactor-project` <https://github.com/innospots/pactor/blob/main/skills/pactor-project/SKILL.md>。
 
 规范唯一来源（技能正文引用，不在本文件重复定义冲突规则）：
 
@@ -38,6 +42,8 @@ Nexmux 是基于 Comlino + Pactor 的模型网关与 Model Console。服务端�
 - [测试标准](../comlino/skills/cml-check/references/testing.md)
 - [数据库 Schema 版本管理](../comlino/skills/cml-check/references/database-schema.md)
 - [Comlino 后端/页面规则：service / console / web / extensions / admin](../comlino/skills/cml-check/references/README.md)
+
+> 本地没有 `../comlino` 时，将上述相对路径 `../comlino/` 替换为 `https://github.com/innospots/comlino/blob/main/` 即可访问同一文件。
 
 权威顺序：当前源码与测试 > 技能及其 references > README/设计文档 > 通用框架惯例。文档与源码冲突时报告冲突，不臆造 API 或目录结构。
 

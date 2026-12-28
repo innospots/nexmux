@@ -1,0 +1,112 @@
+# Nexmux
+
+Nexmux 是一个企业级模型网关与 Model Console：统一管理上游模型供应商、逻辑模型、路由、客户端凭证与调用治理，并对外提供 OpenAI 兼容的模型调用入口。
+
+## 当前状态
+
+本仓库正在基于 [Comlino](../comlino)（TypeScript 全栈扩展框架）与 [Pactor](../pactor)（Server-Driven UI 运行时）重构，分支为 `refactor/comlino`。
+
+- 旧 Java（Maven / Spring / H2）技术栈与 `nexmux-ui`（Next.js）已归档到 [`archive/legacy/`](./archive/legacy/)，**只读参考**，不参与构建、测试与发布。
+- 重构方案见 [`docs/refactor-design.md`](./docs/refactor-design.md)；目标工程骨架将在实施阶段按方案落地。
+- 当前根目录尚未初始化 pnpm workspace；下文“目标结构”“命令”均指重构后的工程形态。
+
+## 目标形态
+
+```text
+nexmux/
+├── apps/
+│   └── shell/              # 唯一运行壳（admin realm）：登录、布局、菜单、Pactor host、装配
+├── packages/
+│   ├── nm-core/            # 领域核心：实体、仓储、服务、迁移（无 HTTP/UI）
+│   ├── nm-console/         # 控制台：/api/d/** 端点 + Pactor 页面 + 客户端组件
+│   └── nm-runtime/         # 模型网关：/v1/** 入口、调用管线、协议适配、快照、探活
+├── config/                 # 扩展期望状态与 lock（extensions.admin.yaml / lock）
+├── database/               # 数据库方言与迁移说明
+├── docs/                   # 重构方案与新架构文档
+├── scripts/                # 构建、扩展安装、发布与端测脚本
+└── archive/legacy/         # 旧代码与旧文档（只读）
+```
+
+依赖方向：
+
+```text
+apps/shell ──▶ @nexmux/nm-console ──┐
+           └──▶ @nexmux/nm-runtime ─┴──▶ @nexmux/nm-core ──▶ @comlino/*（npm 版本依赖）
+```
+
+- `nm-console` 与 `nm-runtime` 互不依赖、互不 import；`nm-core` 不依赖 HTTP/UI。
+- `apps/shell` 是唯一组合根；现阶段单壳同时集成 console 与 runtime，后续按方案拆分双壳，业务包不改动。
+- 不复制、不 fork Comlino 源码；以发布后的 `@comlino/*` 版本依赖接入。
+- 技术基线：TypeScript strict ESM、Node 22 LTS、pnpm 11、Cordis + Fastify + MikroORM、Pactor。
+
+## 技能使用（Agent 必读）
+
+技能分前后端两条线，**后端用 Comlino 技能，前端用 Pactor 技能**。权威规范与细则以技能正文及其 `references/` 为准。
+
+### 后端：Comlino 技能（`../comlino/skills/`）
+
+| 技能 | 何时使用 |
+|---|---|
+| `cml-design` | 需求/契约/数据/权限/页面/扩展方案设计，编码前必经 |
+| `cml-dev` | 全部后端实现：应用装配、API、认证/权限、领域数据、扩展、安全 |
+| `cml-check` | 规范、测试、审查与提交前门禁，跨模块规则唯一来源 |
+| `cml-scaffold` | 脚手架、扩展/领域生成、本地工作流与 CLI |
+| `cml-page` | Comlino 页面与 Web 规则：Pactor 页面/导航/模块、页面授权、页面数据源 |
+
+### 前端：Pactor 技能（`../pactor/skills/` 或 `@pactor-app/skills`）
+
+| 技能 | 何时使用 |
+|---|---|
+| `pactor-dsl` | 编写/修改 `*.page.yaml`：组件、表达式、动作、dataSources、主题、页面权限、sitemap/navigation |
+| `pactor-module` | **模块工程与打包（pack）**：`pactor.module.json`、`pactor module init/build/validate/pack`、Manifest、Shell 装配 |
+| `pactor-prd` | PRD/线框图 → 页面：新建工程脚手架或已有工程增量加页/改页（含 UI 计划、三层验收） |
+| `pactor-project` | 新建 Pactor 工程/壳的模板选型与脚手架（`create-pactor-app`） |
+
+技能加载：按 Agent 环境将技能目录软链/安装到 skills 目录（如 `.claude/skills`、`.cursor/skills`），或直接 `pnpm add -D @pactor-app/skills` 后使用。
+
+### 技能与工作的对应关系
+
+- 新建/修改后端模块或契约：先 `cml-design` → `cml-dev` → `cml-check`。
+- 新增/修改页面：`cml-page`（Comlino 装配、授权、资源码、数据源契约）+ `pactor-dsl`（DSL 语法与组件）；批量按线框图出页时用 `pactor-prd`。
+- 新增/打包/装配模块：必须用 `pactor-module` 完成模块初始化、`pactor.module.json`、`build/validate/pack` 与 Shell 装配。
+- 新建工程/壳：`pactor-project`（仅在新建 Pactor 独立工程时；本仓库的 `apps/shell` 为 Comlino realm shell，按 `cml-dev` 装配）。
+
+## 开发规范要点
+
+1. **先设计后编码**：先 `cml-design` 产出边界、契约、权限、数据、页面与测试方案，再实施。
+2. **新建模块必须做完整工程结构建设**：先落目录骨架、清单与约定文件，再写业务代码。至少包含：
+   - 包清单与 manifest：`package.json`、`tsconfig.json`、`extension.yaml`（ID、targets、依赖、生命周期）、`resource-catalog.yaml`；
+   - 前端模块：`pactor.module.json`、`src/pages/sitemap.yaml`、`src/pages/<feature>/*.page.yaml`、`src/client/<feature>/{components,models,styles.css,<feature>.messages.ts}`、`src/client/index.tsx`；
+   - 服务端：`src/server/<feature>/{domain,endpoint,mapper,service,repository}`、`component.ts`、`resources/i18n/<locale>.json`；
+   - 数据：`migrations/{sqlite,mysql,postgresql}/`、实体/仓储/服务、`src/` 导出与 `index.ts`；
+   - 测试：包内 `test/`、页面/端点契约测试；
+   - 接入：`config/extensions.admin.yaml` 期望状态、`extensions.admin.lock.yaml`、`apps/shell` 装配与菜单引用。
+3. **feature-first，禁止全局大桶**：按业务能力组织目录（`provider`、`model`、`route`、`access`、`ops`、`stats`、`audit`、`settings`、`debug` 等），禁止全局 `components/`、`endpoints/`、`pages/`、`services/`。
+4. **边界约束**：`nm-console` / `nm-runtime` 互不依赖；`nm-core` 不含 HTTP/UI；`apps/shell` 只做 realm shell；扩展是插件，不 Fork 框架、不把业务写进框架包。
+5. **后端规范**：端点统一走 `ApiRegistry`，一个端点文件一个路由；显式声明 `access`（`public` / `authenticated` / `resource` / `service` / `internal`）；全局表路由声明 `dataScope: { require: 'none', reason }` 并使用 `globalRepository`；业务错误用 `<Feature>Codes`；凭证加密、密钥与 IAM 复用 Comlino 能力；生产迁移独立执行，不依赖启动建表。
+6. **前端规范**：页面 YAML 仅服务端保存；一级页面首块用 `PageHeader`，不写面包屑；表单用 `Form` + `Field`；列表操作列用文本链接；页面显式声明 `access`，菜单仅由 `apps/shell` sitemap 定义；页面 API 与页面访问分别校验；客户端组件按 feature 分目录，不 import 服务端/Node/`@comlino/*` 内部；i18n 键覆盖全部支持语言。
+7. **生命周期**：扩展遵循 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用，`apply` 只写 lock，不支持在线热装。
+8. **质量门禁**：每批改动通过 `pnpm typecheck`、相关 `vitest`、`pnpm build`；涉及 schema、realm 或权限的改动追加对应的 schema/架构/浏览器验收，并在提交前执行 `cml-check`。
+
+完整规范索引见 [`../comlino/skills/cml-check/references/README.md`](../comlino/skills/cml-check/references/README.md)。
+
+## 常用命令（目标工程初始化后）
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+comlino extension plan --target admin
+comlino db migrate
+```
+
+## 文档与归档
+
+- 重构方案：[`docs/refactor-design.md`](./docs/refactor-design.md)
+- 旧代码归档：[`archive/legacy/code/`](./archive/legacy/code/)（只读）
+- 旧文档归档：[`archive/legacy/docs/`](./archive/legacy/docs/)（只读）
+
+## License
+
+Licensed under the Apache License, Version 2.0. See [`LICENSE`](./LICENSE).

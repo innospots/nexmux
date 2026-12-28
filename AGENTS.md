@@ -70,7 +70,31 @@ archive/legacy/              # 旧代码与旧文档，只读参考
 - 不保留 Java/Maven/Spring、Next.js 宿主与 H2；`archive/` 不得被 pnpm workspace、构建、测试或 CI 引用。
 - 前端不新增 Next.js 壳，所有管理端页面迁入 `nm-console` 的 Pactor 模块。
 
-## 3. 新建模块必须完成工程结构建设
+## 3. 功能模块一律按 Cordis 插件模式开发
+
+**强制要求**：新增或修改功能模块时，必须遵循 Cordis 插件/组件开发规范，以可装配的 Cordis component + extension 形式扩展能力，不得把业务逻辑写进 `apps/shell` 或少数入口文件，不得绕过插件体系私自全局注册服务或路由。
+
+三类边界（详见 [Cordis components and extensions](../comlino/skills/cml-dev/references/cordis-extensions.md)，GitHub：<https://github.com/innospots/comlino/blob/main/skills/cml-dev/references/cordis-extensions.md>）：
+
+| 概念 | 职责 | 约束 |
+|---|---|---|
+| **Contribution** | 启动收集阶段纯声明：资源、消息/i18n、设置、字典、导航、前端模块、迁移 | `contribute(registrar)` 无副作用；不打开数据库、不启动定时器、不注册 HTTP、不修改部署状态 |
+| **Component** | 在 Cordis 上下文执行：创建服务、注册端点、持有清理 | 依赖就绪后运行；每个 feature 拥有 `component.ts`；包级入口只做组合 |
+| **Extension** | 用 `extension.yaml` 打包 contributions、component 入口、targets、依赖、前端模块与迁移 | 受信进程内代码，不是沙箱；遵循不可变制品与 `plan/apply/migrate/restart` 生命周期 |
+
+组件实现规范：
+
+- 原生应用组件使用 `ComlinoComponentDefinition`：`id`、可选 `targets`、`inject`、`provides`、`config`、`priority` 与 `apply(ctx, runtime, config)`；可安装扩展入口也可以导出默认 Cordis 函数，并在函数上声明 `component.inject` / `component.provide`。
+- `inject` 只声明真实依赖的 Cordis 服务键，不依赖数组顺序或未声明的上下文服务；`provides` 声明对外发布的服务键。
+- 通过 `ctx.provide(key, service)` 发布服务并返回其 disposer 或清理函数；`apply` 期间创建的定时器、监听器、订阅、连接与部分初始化失败都必须清理，启动失败必须向上传播。
+- **依赖两层分离**：扩展间依赖写 `extension.yaml` 的依赖声明；进程内服务依赖写 Cordis `inject`/`provides`。npm 导出不代表已安装或启动；`ctx.provide` 也不替代 manifest 依赖。
+- 消费者通过 `ctx.get(key)` 使用提供方的公开服务契约（接口/模型/contract 导出），不得直接引用提供方内部仓库或私有目录，也不得假设提供方在当前 target 一定存在。
+- 服务不依赖 Fastify；端点统一由所属 feature 通过 `ApiRegistry` 注册并声明 access/schema/资源码；服务层不感知 HTTP。
+- 组件 `apply` 不执行数据库迁移、不激活其他扩展、不重启进程；迁移、激活与重启由部署流程通过 `comlino db migrate`、`plan/apply` 与重启完成。
+- `extension.yaml` 的入口指向编译产物（如 `./dist/server/contributions.js`、`./dist/server/component.js`）；`extension` ID、包名、`pactor.module.json` 的模块 ID 与资源码前缀保持一致；跨文件契约变化后用 `comlino extension explain <dir>` 检查。
+- 新功能需要被其他功能/扩展消费时，按 [business components](../comlino/skills/cml-dev/references/business-components.md)（GitHub：<https://github.com/innospots/comlino/blob/main/skills/cml-dev/references/business-components.md>）只导出真实需要的服务接口、模型与契约，保持 API 最小。
+
+## 4. 新建模块必须完成工程结构建设
 
 新建任何模块或扩展包（`nm-*` 或新增 `packages/<name>`）时，先通过 `cml-design` 明确边界与契约，再用 `cml-scaffold` / `pactor-module` 落完整骨架，最后才写业务代码。**不得跳过结构建设直接堆代码文件。**
 
@@ -93,7 +117,7 @@ archive/legacy/              # 旧代码与旧文档，只读参考
 
 扩展生命周期固定为：`validate → pack → install → plan → apply → migrate → restart`。`plan` 无副作用；`apply` 只写 lock，不迁移、不激活、不重启；不支持在线热装；扩展是受信进程内代码，不是沙箱。
 
-## 4. 后端开发规范（Comlino）
+## 5. 后端开发规范（Comlino）
 
 以 `cml-dev` 及 `cml-check/references/` 为准，重点如下：
 
@@ -107,7 +131,7 @@ archive/legacy/              # 旧代码与旧文档，只读参考
 - **迁移与数据库**：三方言迁移齐全并测试；生产迁移由 `comlino db migrate` 独立执行，不依赖启动 `createSchema`；SQLite 本地、MySQL 生产、PostgreSQL 兼容。
 - **命名**：目录/文件 kebab-case；实体 `<Feature>Entity`、Model `<Feature>Model`、请求 `<Action><Feature>Request`、VO `<Feature>Vo`、Repository/Service `<Feature>Repository/Service`、端点 `register<Action><Feature>Endpoint`、聚合器 `register-<feature>-endpoints.ts`；资源码 `<extension>.<entity>:<action>`，路由 ID `<extension>.<feature>.<action>`。服务端相对导入带 `.js`；禁止 `any`、`as never`、注释掉的代码与魔法字符串。
 
-## 5. 前端开发规范（Pactor + Comlino Page）
+## 6. 前端开发规范（Pactor + Comlino Page）
 
 以 `pactor-dsl`、`pactor-module` 与 `cml-page` 为准，重点如下：
 
@@ -120,7 +144,7 @@ archive/legacy/              # 旧代码与旧文档，只读参考
 - **i18n**：消息键覆盖全部支持语言；`src/client/<feature>/<feature>.messages.ts` 放客户端文案，服务端文案放 `resources/i18n/<locale>.json`；页面 DSL 已登记字段可用 `$i18n{}`，普通客户端 props 使用 `t('key')`，不得把未解析的 `$i18n` 对象塞进普通客户端 props。
 - **页面数据源**：`dataSources` 只使用真实端点 URL，与后端契约对齐；不要编造未声明的接口；页面与接口同时通过访问校验测试。
 
-## 6. 构建、测试与门禁
+## 7. 构建、测试与门禁
 
 目标工程初始化后，每批改动至少执行：
 
@@ -139,7 +163,7 @@ pnpm build
 
 不把“构建成功”当作功能完成；页面、端点、权限、错误路径与清理都必须有对应测试/验证证据。当前重构期尚无新增测试命令，实施阶段按 `docs/refactor-design.md` 的阶段计划补齐。
 
-## 7. 归档与提交约定
+## 8. 归档与提交约定
 
 - `archive/legacy/` 是只读参考，不改动、不构建、不修复其中代码；需要查阅旧实现时直接读取。
 - 不恢复 Java/Maven/Spring、H2 或 Next.js 宿主。

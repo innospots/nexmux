@@ -80,19 +80,24 @@ apps/shell ──▶ @nexmux/nm-console ──┐
 ## 开发规范要点
 
 1. **先设计后编码**：先 `cml-design` 产出边界、契约、权限、数据、页面与测试方案，再实施。
-2. **新建模块必须做完整工程结构建设**：先落目录骨架、清单与约定文件，再写业务代码。至少包含：
+2. **功能模块一律按 Cordis 插件模式开发与扩展**：后端业务能力以 Cordis component / extension 交付，不把业务堆进 `apps/shell` 或单一入口。三种边界要分清：
+   - **Contribution**：在启动收集阶段纯声明资源、消息、i18n、设置、字典、导航、前端模块与迁移；`contribute(registrar)` 无副作用，不打开数据库、不启动定时器、不注册路由、不修改部署状态。
+   - **Component**：在 Cordis 上下文中执行，依赖就绪后创建服务、注册端点并持有清理责任；每个 feature 拥有自己的 `src/<feature>/component.ts`，包级 `src/server/component.ts` 只做组合。
+   - **Extension**：用 `extension.yaml` 打包 contributions、component 入口、targets、依赖与前端模块，是受信进程内代码而非沙箱。
+   组件需声明 `inject`（真实 Cordis 服务依赖）与 `provides`（对外服务键），通过 `ctx.provide` 发布服务或返回清理函数；启动失败要传播，关闭时要释放定时器、监听器、资源。扩展的 Manifest 依赖与 Cordis `inject`/`provide` 是两张图，不能互相替代。详见 [`../comlino/skills/cml-dev/references/cordis-extensions.md`](../comlino/skills/cml-dev/references/cordis-extensions.md)（GitHub：<https://github.com/innospots/comlino/blob/main/skills/cml-dev/references/cordis-extensions.md>）。
+3. **新建模块必须做完整工程结构建设**：先落目录骨架、清单与约定文件，再写业务代码。至少包含：
    - 包清单与 manifest：`package.json`、`tsconfig.json`、`extension.yaml`（ID、targets、依赖、生命周期）、`resource-catalog.yaml`；
    - 前端模块：`pactor.module.json`、`src/pages/sitemap.yaml`、`src/pages/<feature>/*.page.yaml`、`src/client/<feature>/{components,models,styles.css,<feature>.messages.ts}`、`src/client/index.tsx`；
    - 服务端：`src/server/<feature>/{domain,endpoint,mapper,service,repository}`、`component.ts`、`resources/i18n/<locale>.json`；
    - 数据：`migrations/{sqlite,mysql,postgresql}/`、实体/仓储/服务、`src/` 导出与 `index.ts`；
    - 测试：包内 `test/`、页面/端点契约测试；
    - 接入：`config/extensions.admin.yaml` 期望状态、`extensions.admin.lock.yaml`、`apps/shell` 装配与菜单引用。
-3. **feature-first，禁止全局大桶**：按业务能力组织目录（`provider`、`model`、`route`、`access`、`ops`、`stats`、`audit`、`settings`、`debug` 等），禁止全局 `components/`、`endpoints/`、`pages/`、`services/`。
-4. **边界约束**：`nm-console` / `nm-runtime` 互不依赖；`nm-core` 不含 HTTP/UI；`apps/shell` 只做 realm shell；扩展是插件，不 Fork 框架、不把业务写进框架包。
-5. **后端规范**：端点统一走 `ApiRegistry`，一个端点文件一个路由；显式声明 `access`（`public` / `authenticated` / `resource` / `service` / `internal`）；全局表路由声明 `dataScope: { require: 'none', reason }` 并使用 `globalRepository`；业务错误用 `<Feature>Codes`；凭证加密、密钥与 IAM 复用 Comlino 能力；生产迁移独立执行，不依赖启动建表。
-6. **前端规范**：页面 YAML 仅服务端保存；一级页面首块用 `PageHeader`，不写面包屑；表单用 `Form` + `Field`；列表操作列用文本链接；页面显式声明 `access`，菜单仅由 `apps/shell` sitemap 定义；页面 API 与页面访问分别校验；客户端组件按 feature 分目录，不 import 服务端/Node/`@comlino/*` 内部；i18n 键覆盖全部支持语言。
-7. **生命周期**：扩展遵循 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用，`apply` 只写 lock，不支持在线热装。
-8. **质量门禁**：每批改动通过 `pnpm typecheck`、相关 `vitest`、`pnpm build`；涉及 schema、realm 或权限的改动追加对应的 schema/架构/浏览器验收，并在提交前执行 `cml-check`。
+4. **feature-first，禁止全局大桶**：按业务能力组织目录（`provider`、`model`、`route`、`access`、`ops`、`stats`、`audit`、`settings`、`debug` 等），禁止全局 `components/`、`endpoints/`、`pages/`、`services/`。
+5. **边界约束**：`nm-console` / `nm-runtime` 互不依赖；`nm-core` 不含 HTTP/UI；`apps/shell` 只做 realm shell；扩展是插件，不 Fork 框架、不把业务写进框架包。
+6. **后端规范**：端点统一走 `ApiRegistry`，一个端点文件一个路由；显式声明 `access`（`public` / `authenticated` / `resource` / `service` / `internal`）；全局表路由声明 `dataScope: { require: 'none', reason }` 并使用 `globalRepository`；业务错误用 `<Feature>Codes`；凭证加密、密钥与 IAM 复用 Comlino 能力；生产迁移独立执行，不依赖启动建表。
+7. **前端规范**：页面 YAML 仅服务端保存；一级页面首块用 `PageHeader`，不写面包屑；表单用 `Form` + `Field`；列表操作列用文本链接；页面显式声明 `access`，菜单仅由 `apps/shell` sitemap 定义；页面 API 与页面访问分别校验；客户端组件按 feature 分目录，不 import 服务端/Node/`@comlino/*` 内部；i18n 键覆盖全部支持语言。
+8. **生命周期**：扩展遵循 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用，`apply` 只写 lock，不支持在线热装。
+9. **质量门禁**：每批改动通过 `pnpm typecheck`、相关 `vitest`、`pnpm build`；涉及 schema、realm 或权限的改动追加对应的 schema/架构/浏览器验收，并在提交前执行 `cml-check`。
 
 完整规范索引见 [`../comlino/skills/cml-check/references/README.md`](../comlino/skills/cml-check/references/README.md)（GitHub：<https://github.com/innospots/comlino/blob/main/skills/cml-check/references/README.md>）。
 

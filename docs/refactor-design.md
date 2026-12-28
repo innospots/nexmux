@@ -2,11 +2,11 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 已确认（方案设计阶段，未进入实施） |
+| 状态 | 已调整（第一阶段：页面端优先 + 全 mock 数据；方案设计阶段） |
 | 日期 | 2026-12-28 |
 | 分支 | `refactor/comlino`（基于 `develop`） |
-| 输入 | 现有 `nexmux` Java 实现与 `nexmux-ui`、同级 `comlino` 框架工程 |
-| 产物 | 本文件；后续实施计划由独立 plan 承接 |
+| 输入 | 现有 `nexmux` Java 实现与 `nexmux-ui`、同级 `comlino` / `pactor` 框架工程 |
+| 当前重点 | 重构第一阶段：基础框架工程搭建、页面端功能优化、全量 mock 数据 |
 
 ## 1. 背景
 
@@ -19,170 +19,97 @@
 
 `comlino` 是 TypeScript 全栈组合式扩展框架：服务端以 Cordis 组件为运行时，协议层基于 Fastify，持久化基于 MikroORM，前端使用 Pactor 原生 Modules；产品通过 `apps/<realm>` 壳与 `packages/<domain>-*` 扩展包装配，框架自身不内置业务域。
 
-本次重构的目标是：在独立分支上，以已发布的 comlino npm 包为框架依赖，用 TypeScript 重建 nexmux，删除 Java 技术栈，并把旧代码与旧文档归档为只读参考。
+旧 Java 代码与旧文档已归档到 `archive/legacy/`，只读参考。本仓库进入第一阶段重构：**先做页面端功能优化**。由于页面原型与功能仍可能变化，后端真实接口与数据库结构暂不冻结，第一阶段页面全部使用 mock 数据，endpoint 接口与数据均由 mock 提供；真实后端、数据库、实体与 Runtime 网关在后续阶段再实现。
 
-## 2. 目标与非目标
+## 2. 重构阶段划分
 
-### 2.1 目标
+| 阶段 | 目标 | 状态 |
+|---|---|---|
+| **第一阶段（当前）** | 搭建基础框架工程与目录；最小化应用服务可运行；页面端功能优化；页面与 `/api/d/**` 接口全部使用 mock 数据 | **本次实施范围** |
+| 后续阶段 | 领域实体、数据库迁移、真实后端接口、IAM/权限、Runtime 网关、可观测与调试真实调用等 | 暂不实施，待页面定型后再设计 |
 
-1. 从 `develop` 新建分支 `refactor/comlino`，保留既有工作区未提交改动不被覆盖。
-2. 旧代码与旧文档全部移入 `archive/legacy/`，不再参与构建与 CI。
-3. 重新规划目录结构，采用 comlino 的 pnpm workspace + 扩展包形态。
-4. 以发布后的 `@comlino/*` 版本依赖取代本地源码引用，不复制、不 fork comlino。
-5. 全量等价迁移现有能力：
-   - Console 全部菜单页面、管理 API、审计、服务设置与调试台；
-   - Runtime 的 `GET /v1/models`、`POST /v1/chat/completions`（含 SSE）、`POST /v1/responses`、`POST /v1/messages`、`POST /v1/embeddings`；
-   - 配置发布/修订/回滚、内存快照、主动探活、配额校准、日志保留等运行语义。
-6. 新建 `docs/` 目录并存放本重构方案文档。
+第一阶段明确不做：
 
-### 2.2 非目标
-
-- 本轮只建分支并编写方案文档，不搬迁代码、不删除模块、不初始化新工程。
-- 不迁移旧库 `mux_*` 存量数据；目标部署使用全新数据库。
-- 不新增产品能力：不引入多租户 Portal、不自助注册、不新增路由策略或协议。
-- 不修改同级 `comlino` 仓库；comlino 能力缺口以框架侧独立议题记录，不在本仓库补丁式绕过。
-- 不保留 Next.js 宿主，不保留 H2 数据库。
+- 不引入数据库（不配置连接、不建表、不写 DDL/迁移脚本）；
+- 不迁移任何原始 Java 代码、核心实体类、Service/Repository/DAO；
+- 不迁移旧库 `mux_*` 数据；
+- 不实现真实 IAM/登录鉴权、真实上游调用、`/v1/**` 网关、快照/探活/配额/限流等 Runtime 能力；
+- 不新增产品功能（仅对现有页面做功能优化与结构化迁移）。
 
 ## 3. 已确认决策
 
 | 主题 | 决策 |
 |---|---|
 | comlino 引用方式 | 以发布后的 npm 版本依赖 `@comlino/*`，不用 `link:`，不 vendor 源码 |
-| 应用壳 | `apps/` 下只有一个壳 `apps/shell`，先同时集成 console 与 runtime，不拆进程 |
-| 包划分 | `packages/` 下三个包：`nm-core`、`nm-console`、`nm-runtime` |
-| 迁移范围 | 全量等价迁移（Console 页面/API + Runtime 协议/运行能力） |
-| 存量数据 | 不迁移旧数据，新库新结构 |
-| 现有 UI | nexmux-ui 的页面与组件全部迁入 comlino Pactor 模块（`nm-console`），不保留 Next.js |
-| 归档范围 | 旧代码树 + 旧 `docs/` + 根目录全部 markdown 文档；新根目录仅保留 `LICENSE`、`.gitignore` 等非文档文件 |
-| 本轮边界 | 仅建分支 + 写方案文档，不做归档搬迁与工程建设 |
+| 应用壳 | `apps/` 下只有一个壳 `apps/shell`，第一阶段只运行最小化应用服务 |
+| 包划分 | `packages/` 下保留三个包目录：`nm-core`、`nm-console`、`nm-runtime`；第一阶段仅 `nm-console` 承载页面与 mock 能力，`nm-core`/`nm-runtime` 只建目录骨架占位，不实现业务 |
+| 第一阶段范围 | 页面端功能优化 + 全量 mock 数据；后端接口与数据库结构均不实现、不冻结 |
+| 接口与数据 | 页面 `dataSources` 全部指向 `/api/d/**`；这些 endpoint 由 `nm-console` 的 mock Cordis 插件提供，数据来自内存 mock fixtures，无数据库 |
+| 存量数据 | 不迁移旧数据 |
+| 现有 UI | `nexmux-ui` 的页面与组件迁入 comlino Pactor 模块（`nm-console`），不保留 Next.js 宿主 |
+| 归档范围 | 旧代码树 + 旧 `docs/` + 根目录全部 markdown 文档已归档在 `archive/legacy/`；根目录仅保留 `LICENSE`、`NOTICE`、`.gitignore`、`README.md`、`AGENTS.md`、`docs/`、`archive/` |
+| 开发模式 | 功能模块遵循 Cordis 插件规范，以 component/extension 形式装配（详见 `README.md` 与 `AGENTS.md`） |
 
-## 4. 分支与归档方案
+## 4. 分支、归档与当前仓库状态
 
-### 4.1 分支规则
+- 分支：`refactor/comlino`（基于 `develop`）。
+- 已归档：
+  - `archive/legacy/code/`：`pom.xml`、`nexmux-bom`、`nexmux-kernel`、`nexmux-spring`、`nexmux-ui`、`scripts`、`.github`；
+  - `archive/legacy/docs/`：根目录旧 markdown 文档与 `docs/` 全部旧文档。
+- 已清理：`dist/`、`logs/`、`out/`、`.idea/`、`.openidea/`、各模块 `target/`、`nexmux-ui/node_modules/`、`.flattened-pom.xml`、`.DS_Store`。
+- 归档只读：不参与 pnpm workspace、构建、测试、CI 与扩展打包；Java/Maven/Next.js 结构不再出现在根目录。
 
-- 新分支：`refactor/comlino`，基线 `develop`。
-- 实施阶段所有归档搬迁、新工程初始化均在该分支提交；旧分支 `develop`、`main` 保持原状。
-
-### 4.2 归档目录
-
-实施阶段归档后的目标形态：
-
-```text
-archive/legacy/
-├── code/
-│   ├── pom.xml
-│   ├── .flattened-pom.xml
-│   ├── nexmux-bom/
-│   ├── nexmux-kernel/
-│   ├── nexmux-spring/
-│   ├── nexmux-ui/
-│   ├── scripts/
-│   └── .github/
-└── docs/
-    ├── docs/                      # 原 docs/ 全部内容（含 images、archive、design）
-    ├── README.md
-    ├── AGENTS.md
-    ├── CHANGELOG.md
-    ├── CONTRIBUTING.md
-    ├── CODE_OF_CONDUCT.md
-    ├── SECURITY.md
-    ├── SUPPORT.md
-    └── RELEASE.md
-```
-
-规则：
-
-- 源码、配置、脚本、`docs/` 与根目录 markdown 文档使用 `git mv` 迁移，保留历史。
-- 构建产物与本地数据不入档：`dist/`、`logs/`、`out/`、`target/`、`.idea/`、`.openidea/`、`.gitignore` 中忽略的运行数据直接清理。
-- `LICENSE`、`NOTICE` 保留在根目录，属于许可证与归属声明而非产品文档。
-- `archive/` 是只读参考：不纳入 pnpm workspace、不参与构建/测试/CI 与扩展打包。
-- Java 相关模块（`nexmux-bom`、`nexmux-kernel`、`nexmux-spring`、`pom.xml`）只存在于归档中，根目录不再有 Maven 结构。
-
-## 5. 目标目录结构
+## 5. 第一阶段目标目录结构
 
 ```text
 nexmux/
 ├── apps/
-│   └── shell/                          # 唯一运行壳：admin realm，集成 console + runtime
+│   └── shell/                          # 唯一运行壳（admin realm）：最小可运行应用
 │       ├── config/
-│       │   ├── application.dev.yaml
-│       │   ├── application.prod.yaml
-│       │   └── bootstrap/
-│       │       ├── roles.yaml
-│       │       └── users.yaml
-│       ├── public/
+│       │   ├── application.dev.yaml    # 无数据库、无真实安全预设的最小配置
+│       │   └── application.prod.yaml   # 占位（第一阶段可不使用）
 │       ├── src/
-│       │   ├── server/                 # 登录、布局、应用级 sitemap、Pactor host、应用装配
-│       │   └── web/
-│       ├── test/
+│       │   ├── server/
+│       │   │   ├── app.ts              # 组合根：装配 Pactor host、mock 插件
+│       │   │   └── main.ts             # 启动入口
+│       │   └── web/                    # 登录/布局/外壳页面、Pactor host、主题入口
+│       ├── public/
+│       ├── test/                       # 最小应用启动与页面冒烟测试
 │       ├── package.json
 │       ├── tsconfig.json
-│       ├── tsconfig.server.json
-│       ├── vite.config.ts
-│       └── vitest.config.ts
+│       └── vite.config.ts
 ├── packages/
-│   ├── nm-core/                        # 领域核心（实体/仓储/服务/迁移），无 HTTP/UI
-│   │   ├── extension.yaml              # id: nexmux.core, targets: [admin, standalone]
-│   │   ├── package.json
-│   │   ├── resource-catalog.yaml
-│   │   ├── src/
-│   │   │   ├── provider/ model/ route/ access/ ops/ stats/ audit/ settings/ debug/ shared/
-│   │   │   ├── contract/               # 包级身份与领域契约汇总
-│   │   │   ├── component.ts            # Cordis 服务装配
-│   │   │   ├── contributions.ts        # entities / migrations / i18n
-│   │   │   └── index.ts
-│   │   ├── migrations/
-│   │   │   ├── sqlite/
-│   │   │   ├── mysql/
-│   │   │   └── postgresql/
-│   │   └── test/
-│   ├── nm-console/                     # 控制台：/api/d/** 端点 + Pactor 页面 + 客户端组件
+│   ├── nm-console/                     # 第一阶段核心：页面 + 客户端组件 + mock 接口
 │   │   ├── extension.yaml              # id: nexmux.console, targets: [admin]
-│   │   ├── pactor.module.json
+│   │   ├── pactor.module.json          # Pactor 模块契约（id/basePath/yamlRoot/sitemap/clientEntry）
 │   │   ├── package.json
-│   │   ├── resource-catalog.yaml
+│   │   ├── resource-catalog.yaml       # 页面资源码声明（第一阶段页面 access 以 public/mock 为主）
 │   │   ├── src/
 │   │   │   ├── server/
+│   │   │   │   ├── mock/               # 内存 mock store 与各 feature fixtures
 │   │   │   │   ├── <feature>/
 │   │   │   │   │   ├── domain/{request,vo}/
-│   │   │   │   │   ├── endpoint/
+│   │   │   │   │   ├── endpoint/       # 一个文件一个 /api/d/** 路由，返回 mock 数据
 │   │   │   │   │   └── mapper/
-│   │   │   │   ├── component.ts
-│   │   │   │   └── resources.ts
+│   │   │   │   └── component.ts        # Cordis mock 插件：注册 mock 端点与清理
 │   │   │   ├── pages/
 │   │   │   │   ├── <feature>/*.page.yaml
-│   │   │   │   └── sitemap.yaml
+│   │   │   │   └── sitemap.yaml        # 只声明页面路由
 │   │   │   └── client/
 │   │   │       ├── <feature>/{components,models,styles.css,<feature>.messages.ts}
-│   │   │       └── index.tsx
-│   │   └── test/
-│   └── nm-runtime/                     # 模型网关：/v1/**、管线、协议适配、快照、探活
-│       ├── extension.yaml              # id: nexmux.runtime, targets: [admin, standalone]
-│       ├── package.json
-│       ├── resource-catalog.yaml
-│       ├── src/
-│       │   ├── ingress/                # /v1/** 入口与错误形状、x-request-id
-│       │   ├── pipeline/               # 鉴权→授权→配额→限流→选路→上游→计量
-│       │   ├── protocol/               # OpenAI Compatible Adapter 与操作级调用
-│       │   ├── snapshot/               # 已发布配置快照加载与刷新
-│       │   ├── health/                 # Binding 主动探活与健康状态
-│       │   ├── quota/                  # 配额/限流校准与运行日志保留
-│       │   ├── component.ts
-│       │   └── index.ts
-│       └── test/
+│   │   │       ├── shared/             # 通用组件（chip-filter、status-badge、debug-chat 等）
+│   │   │       └── index.tsx           # 仅聚合 feature 导出
+│   │   └── test/                       # 页面-接口契约测试、mock 端点测试
+│   ├── nm-core/                        # 第一阶段仅占位目录（README/空骨架），无实体/服务/迁移
+│   └── nm-runtime/                     # 第一阶段仅占位目录（README/空骨架），无网关实现
 ├── config/
-│   ├── extensions.admin.yaml           # 扩展期望状态（nexmux.core / nexmux.console / nexmux.runtime）
+│   ├── extensions.admin.yaml           # 声明 nexmux.console（mock 阶段）；nm-core/nm-runtime 暂不启用
 │   └── extensions.admin.lock.yaml
-├── database/
-│   └── README.md                       # 数据库方言、迁移命令与归属说明
 ├── docs/
-│   ├── refactor-design.md              # 本方案
-│   └── （后续架构、接入、运行文档）
+│   └── refactor-design.md              # 本方案
+├── scripts/                            # dev/build/typecheck/test 等最小脚本（如需）
 ├── archive/
-│   └── legacy/{code,docs}/
-├── scripts/                            # build / install-extensions / release / e2e 封装
-├── extensions/                         # 安装后的不可变扩展制品（gitignore）
-├── data/                               # 本地 SQLite 等运行数据（gitignore）
+│   └── legacy/{code,docs}/             # 只读归档
 ├── package.json
 ├── pnpm-workspace.yaml                 # packages: apps/*, packages/*
 ├── pnpm-lock.yaml
@@ -191,193 +118,169 @@ nexmux/
 └── vitest.config.ts
 ```
 
-说明：
+第一阶段目录约束：
 
-- 单壳的目标 realm 为 `admin`，因此扩展期望状态文件为 `config/extensions.admin.yaml`。
-- `nm-runtime` 的 targets 额外声明 `standalone`，为后续拆壳预留。
-- 页面与客户端组件不放 `apps/shell`，全部放在 `packages/nm-console`；`apps/shell` 仅做 realm shell。
-- 构建产物 `extensions/`、`data/`、`dist/`、`*.tsbuildinfo` 全部 gitignore。
+- **不创建** `database/`、`*/migrations/`、实体目录（`domain/entity`）、仓储/服务层（`repository/`、`service/`）以及任何 Drizzle/ORM/数据库配置。
+- `nm-core` 与 `nm-runtime` 只创建占位目录与说明文件，不放入 Java 迁移代码、核心实体类或空壳业务实现；`config/extensions.admin.yaml` 第一阶段不启用二者。
+- `apps/shell` 只做最小运行壳与页面宿主，不承载业务页面或 mock 数据实现。
+- 页面、客户端组件、mock 端点全部放在 `packages/nm-console`，按 feature-first 组织。
 
-## 6. 包职责与边界
+## 6. 第一阶段架构与运行形态
 
-### 6.1 依赖方向
-
-```text
-apps/shell ──▶ @nexmux/nm-console ──┐
-           └──▶ @nexmux/nm-runtime ─┴──▶ @nexmux/nm-core ──▶ @comlino/*（npm 版本）
-```
-
-- `nm-console` 不依赖 `nm-runtime`，`nm-runtime` 不依赖 `nm-console`，二者互不 import。
-- 二者均只依赖 `nm-core` 与 comlino 公开包；`nm-core` 不依赖任何 HTTP/UI 包。
-- `apps/shell` 是唯一同时依赖三个包的组合根。
-- `@comlino/*` 与 `@pactor-app/*` 版本由根 `pnpm-workspace.yaml` 的 `catalog` / `overrides` 统一，`pnpm-lock.yaml` 锁定；初版基线对齐 comlino `0.5.x` 与 Pactor `1.76.x`，升级只改一处。
-
-### 6.2 `packages/nm-core`
-
-拥有全部业务实体、仓储、领域服务、状态码与数据库迁移，feature-first：
-
-| feature | 职责 | 来源（旧 Java） |
-|---|---|---|
-| `provider` | Provider、凭证加密与轮换、连接测试、上游模型目录拉取 | `core.provider` |
-| `model` | Model、默认参数、主/扩展 Binding、分档定价与生命周期 | `core.model` |
-| `route` | Route 草稿/发布规格、候选、选择器策略、修订、版本与回滚 | `core.route` |
-| `access` | Client、AppKey、模板、配额与限流策略、策略修订 | `core.access` |
-| `ops` | 请求日志、Pricing Snapshot、成本、日志保留清理 | `core.ops` |
-| `stats` | Dashboard、模型/供应商/客户端用量、可靠性投影 | `core.stats` |
-| `audit` | 配置审计、前后快照与 Diff | `core.audit` |
-| `settings` | 全局服务设置与近实时缓存 | `core.settings` |
-| `debug` | 客户端调试与模型调试的真实上游调用编排 | `core.debug` |
-| `shared` | 状态码（`NMX*`）、JSON 工具、引用影响分析、通用值对象 | `core.shared` |
-
-每个 feature 内部采用 comlino 分层：
+### 6.1 最小可运行应用
 
 ```text
-<feature>/
-├── domain/{entity,model,request,vo,mapper,store,constant,status}/
-├── repository/
-├── service/
-├── component.ts        # Cordis 装配
-└── index.ts            # 仅 re-export
+apps/shell（Cordis 应用，最小装配）
+  ├── 配置加载：application.dev.yaml（无数据库、无 IAM/认证预设、无 HSM/邮件等外部依赖）
+  ├── Pactor host：加载 nm-console 的 Pactor 模块，提供页面路由、sitemap、主题与静态资源
+  ├── HTTP：通过 Comlino service/http 组件暴露单一端口（默认 8082，可配置）
+  └── 装配 nexmux.console（Cordis 扩展组件）：注册 mock 端点
+
+packages/nm-console
+  ├── Cordis component：注入 api/service，在 apply 中通过 ApiRegistry 注册全部 mock 端点
+  ├── 页面：Pactor *.page.yaml，dataSources 全部 http → /api/d/**
+  └── 客户端：feature 级 React 组件、消息与样式
 ```
 
-- 实体继承最窄基类；nexmux 平台配置与运行数据均为**全局表**，使用 `BaseEntity`/`GlobalEntity` 语义与 `globalRepository`，不引入 tenant/workspace/project 作用域。
-- 凭证加密、密钥注入使用 comlino 安全与主密钥配置，不再自建 `NEXMUX_CREDENTIAL_SECRET` 实现。
-- 迁移按 comlino 规范放在 `migrations/{sqlite,mysql,postgresql}/`，随 `nexmux.core` 扩展贡献加载。
+- 单一进程、单一 HTTP 端口，同源提供页面、`/api/d/**` mock 接口与静态资源。
+- 不启用数据库组件、不执行迁移、不要求 `comlino db migrate`；启动不依赖外部服务。
+- 第一阶段不启用真实身份与权限：`/api/d/**` mock 端点统一以最小可用方式开放（如 `public`），页面 `access` 以可打开为准；资源码先在 `resource-catalog.yaml` 与页面中保留声明，真实授权在后续阶段接入。
+- Cordis 规范不变：mock 能力仍是 `nm-console` 的 Cordis 插件（component），通过 `inject` 声明依赖并在 `apply` 中注册端点/返回清理；mock store 的定时器或缓存如有创建，必须随卸载清理。
 
-### 6.3 `packages/nm-console`
+### 6.2 全量 mock 数据方案
 
-拥有管理侧 HTTP 端点、Pactor 页面、客户端组件与资源目录，按 feature 对应现有菜单：
-
-| feature | 页面 | 管理 API（概念路径） |
-|---|---|---|
-| `dashboard` | `/` | `GET /api/d/stats-dashboard` |
-| `provider` | `/providers`、`/providers/new`、`/providers/:code`、`/providers/:code/edit` | `/api/d/providers/**`、`/api/d/provider-options` |
-| `model` | `/models`、`/models/new`、`/models/:code`、`/models/:code/edit` | `/api/d/models/**`、`/api/d/model-options` |
-| `route` | `/routes`、`/routes/new`、`/routes/:code`、`/routes/:code/edit` | `/api/d/routes/**`（含 versions、rollback、模拟调用） |
-| `client` | `/clients`、`/clients/new`、`/clients/:code`、`/clients/:code/edit` | `/api/d/clients/**` |
-| `client-template` | `/client-templates`、`/client-templates/new`、`/client-templates/:code`、`/client-templates/:code/edit` | `/api/d/client-templates/**` |
-| `call-log` | `/call-logs`、`/call-logs/:id` | `/api/d/call-logs/**`、`/api/d/request-log-model-options` |
-| `usage` | `/model-usage`、`/provider-usage`、`/client-usage` | `/api/d/stats-model-usage`、`/api/d/stats-provider-usage`、`/api/d/stats-client-usage` |
-| `reliability` | `/provider-availability` | `/api/d/stats-provider-availability` |
-| `cost` | `/costs`、`/costs/:id` | `/api/d/costs/**` |
-| `debug` | `/client-debug`、`/model-debug` | `/api/d/debug/**` |
-| `settings` | `/service-settings` | `/api/d/service-settings` |
-| `config-audit` | `/audit`、`/audit/:id` | `/api/d/audit-logs/**`、`/api/d/audit-operators` |
-
-- 一个端点文件只注册一个路由，统一走 `ApiRegistry`，显式声明 `id / method / path / access / schema / summary / tags`。
-- 页面显式声明 `access`（`resource` 或 `public` 仅登录页），菜单只在 `apps/shell` 的 sitemap 定义，页面包 `src/pages/sitemap.yaml` 只声明页面路由。
-- 客户端组件从 `nexmux-ui` 迁移：`src/pactor/components`、自定义 action、调试台、语法高亮等按 feature 拆入 `src/client/<feature>/components`；皮肤与公共静态资源迁入 `nm-console/public` 或 shell。
-- 原 `nexmux-ui/app/api/d/[...parts]` 转发层删除，由 `nm-console` 端点直接承载，无中间代理。
-
-### 6.4 `packages/nm-runtime`
-
-拥有模型网关数据面：
-
-| 模块 | 职责 | 来源（旧 Java） |
-|---|---|---|
-| `ingress` | `/v1/**` 路由入口、协议形状、错误映射、`x-request-id` 对齐 | `inbound.ingress` |
-| `pipeline` | AppKey 校验 → 路由授权 → 配额 → 限流 → 选路 → 上游调用 → 计量 | `inbound.pipeline` |
-| `protocol` | OpenAI Compatible 适配、Chat Completions 非流式/SSE、Responses/Messages/Embeddings 非流式；其他上游协议明确拒绝 | `inbound.protocol` |
-| `snapshot` | 已发布 Route / Client / Model / Provider 内存快照，启动加载与周期刷新 | `inbound.runtime` |
-| `health` | Binding 主动探活、健康状态与延迟分级 | `inbound.runtime` |
-| `quota` | 配额与运行日志校准、限流窗口、日志保留调度 | `inbound.runtime` |
-
-`/v1/**` 的 AppKey 鉴权不走 comlino 浏览器会话：端点通过 `ApiRegistry` 以 `service` 访问级别注册并接入 nexmux AppKey 鉴权端口（自定义 Credential/Authentication 适配），不绕过 `ApiRegistry` 直接注册裸 Fastify 路由。
-
-## 7. 对外契约、权限与资源码
-
-### 7.1 Runtime 外部契约（保持兼容）
-
-- 路径、方法、请求/响应 JSON 结构、SSE 行为与现有实现一致。
-- 错误码沿用现有语义：如 `NMX040002`（AppKey 缺失/无效/Client 停用过期，401）、`NMX040003`（Route 未授权，403）、`NMX130002`（Alias 未发布/Ingress 不匹配，404）、`NMX020005`（无可用候选，503）、`NMX100001`（配额超限，429）、`NMX100002`（限流，429 + `Retry-After`）、`NMX060001`（上游 5xx/网络/超时，502）、`NMX010001`（不支持 Tools/协议，400）。
-- 上游 4xx 原样透传；`x-request-id` 与请求日志 `request_id` 一致。
-
-### 7.2 Console API 与权限
-
-- 概念路径保留 `/api/d/**`，便于与旧功能清单逐页对照验收；响应封装、分页与错误码按 comlino 规范收敛，页面数据源随 `nm-console` 同步改造。
-- 身份与权限复用 comlino Admin realm：`Identity`、`IAM`、`Resource`、`Navigation`、`Audit` 预设；`bootstrap/{roles,users}.yaml` 初始化管理员与只读角色（对应旧 `admin` / `guest` 演示角色）。
-- 资源码统一为 `nexmux.<entity>:<action>`（如 `nexmux.provider:read`、`nexmux.route:publish`、`nexmux.client:rotate-secret`、`nexmux.settings:update`），由 `nm-console` 的 `resource-catalog.yaml` 声明一次；端点 `access: resource` 与页面 `scope` 使用同一资源码，二者分别校验。
-- 业务配置审计（前后快照、Diff）仍由 `nexmux.core` 的 `audit` 域拥有，不替代 comlino 框架级操作审计。
-
-## 8. 数据与迁移策略
-
-- 不迁移旧库数据；旧 `mux_*` 数据只留在归档参考与旧部署库中。
-- 表结构与实体按 comlino 规范重新设计，沿用 `mux_` 业务前缀与核心对象映射，便于对照旧文档：
-
-| 旧表 | 新归属实体 |
+| 项 | 设计 |
 |---|---|
-| `mux_provider` / `mux_provider_credential` | `Provider` 及其凭证字段/关联实体 |
-| `mux_model` | `Model`（含默认参数、Binding、定价） |
-| `mux_route` | `Route`（草稿规格、已发布规格、版本） |
-| `mux_client` / `mux_client_template` | `Client` / `ClientTemplate`（授权、配额、限流、策略修订） |
-| `mux_platform_setting` | `PlatformSetting` |
-| `mux_config_audit_log` | `ConfigAuditLog` |
-| `mux_request_log` | `RequestLog`（含 Pricing Snapshot、金额字段） |
-| `mux_binding_health` | `BindingHealth` |
+| Mock 载体 | `packages/nm-console/src/server/mock/`：按 feature 拆分的 fixtures（种子数据）与内存 store |
+| 端点 | `src/server/<feature>/endpoint/*.endpoint.ts`，一个文件注册一个 `/api/d/**` 路由，统一走 `ApiRegistry` |
+| 数据范围 | 覆盖全部页面的 dataSources 与交互：列表、详情、新增、编辑、启停、发布、回滚、授权配置、模板、设置、日志与成本查询、调试模拟、导出等 |
+| 变更语义 | GET 返回 mock 列表/详情；POST/PUT/PATCH/DELETE 在内存 store 中模拟成功/校验失败/冲突/未找到等分支；进程重启后恢复初始 fixtures |
+| 数据形态 | 字段与现有页面契约对齐即可，不追求旧 Java 后端/DDL 完全一致；页面原型变化时同步调整 fixtures 与端点，不产生数据库迁移负担 |
+| 无状态依赖 | 不连接数据库、不访问真实上游供应商、不写日志文件；调试台返回模拟响应与 mock 调用日志 |
+| 确定性 | fixtures 固定种子；时间、ID 可注入固定时钟/序列，测试可复现 |
+| 隔离与安全 | mock 数据仅用于本地与演示；不包含真实密钥；不承诺真实 IAM/租户/配额执行 |
 
-- 每个实体按 comlino 实体规范声明主键（3 位 `idPrefix`）、审计列与索引；金额字段保留 `standard_usd`、`billing_usd`、`cost_usd` 语义。
-- 三方言（SQLite / MySQL / PostgreSQL）迁移脚本由各包 `migrations/` 提供，生产迁移通过 `comlino db migrate` 独立执行，不依赖应用启动 `createSchema`。
-- 本地默认 SQLite；生产推荐 MySQL，兼容 PostgreSQL。
+### 6.3 页面清单（第一阶段迁移与优化范围）
 
-## 9. 运行形态：单壳集成与后续拆分
+以旧 `nexmux-ui` 页面为基线迁移到 `packages/nm-console`，并做功能与交互优化：
 
-### 9.1 现阶段（单壳）
+| 菜单 | 页面 | 主要 mock 接口（概念路径） |
+|---|---|---|
+| 首页 | 仪表盘 `/` | `GET /api/d/stats-dashboard` |
+| 模型资产 | 供应商列表/新增/详情/编辑 | `/api/d/providers/**`、`provider-options`、`pull-models`、连接测试 |
+| 模型资产 | 模型列表/新增/详情/编辑 | `/api/d/models/**`、`model-options`、模型调用测试 |
+| 模型路由 | 路由列表/新增/详情/编辑 | `/api/d/routes/**`、版本列表、回滚、模拟调用 |
+| 访问治理 | 客户端列表/新建/详情/编辑 | `/api/d/clients/**`、启用/停用、Rotate Secret |
+| 访问治理 | 客户端模板列表/新建/详情/编辑 | `/api/d/client-templates/**`、已创建客户端 |
+| 运行管理 | 调用日志列表/详情 | `/api/d/call-logs/**`、`request-log-model-options` |
+| 运行管理 | 模型用量、供应商用量、客户端用量 | `stats-model-usage`、`stats-provider-usage`、`stats-client-usage`、CSV 导出由 mock 生成 |
+| 运行管理 | 可靠性、成本明细列表/详情 | `stats-provider-availability`、`/api/d/costs/**` |
+| 调试台 | 客户端调试、模型调试 | `/api/d/debug/**`（返回模拟结果与模拟调用日志） |
+| 系统管理 | 服务设置、审计列表/详情 | `/api/d/service-settings`、`/api/d/audit-logs/**`、`audit-operators` |
 
-- 一个 Cordis 应用进程（`apps/shell`，admin realm），一个 HTTP 端口（默认 `8082`，可配置），同源提供控制台 UI、`/api/d/**`、`/v1/**`。
-- 启动时加载 `nexmux.core` → `nexmux.console` → `nexmux.runtime`，Runtime 初始化快照并启动探活/校准/清理调度。
-- 配置发布语义保持：Console 写配置 → 校验引用 → 递增 `config_revision` → 写配置审计；Runtime 从内存快照读取（周期刷新 + 发布后失效），`/v1` 热路径不逐条查询配置表；发布失败不回写旧快照。
-- Prompt/Response 策略与超时等设置通过近实时设置缓存读取，不等待完整路由快照。
+页面迁移要求：
 
-### 9.2 后续拆分（预留，不在本次实施）
+- 页面 YAML 放 `src/pages/<feature>/`；`src/pages/sitemap.yaml` 只声明页面路由；菜单只在 `apps/shell` 的应用级 sitemap 定义。
+- 现有自定义组件（chip-filter、status-badge、debug-chat、card-links、theme-switcher 等）迁入 `src/client/shared/` 或对应 feature；皮肤静态资源（晨雾奶芙、苔径深林、宣纸墨韵）迁入模块或壳的 `public/`。
+- 页面使用 `PageHeader` 作为首块、列表操作列用文本链接、表单使用 `Form` + `Field` 等 Comlino/Pactor 页面规范；功能与原型可随时按最新要求调整。
+- 页面 dataSources 与 mock 端点一一对应；端点缺失或形状不一致时先修 mock 契约与页面，不引入真实后端。
+- 第一阶段不要求页面与旧 `nexmux-ui` 逐像素一致，允许按最新页面原型优化；以页面可用、交互闭环、mock 闭环为验收。
 
-拆分时仅新增壳，不改业务包：
+## 7. 包职责与边界（第一阶段）
+
+### 7.1 依赖方向
 
 ```text
-apps/console（admin）     ──▶ nm-console ──▶ nm-core
-apps/runtime（standalone）──▶ nm-runtime ──▶ nm-core
+apps/shell ──▶ @nexmux/nm-console ──▶ @comlino/*（npm 版本）
+（nm-core / nm-runtime 第一阶段为占位目录，不被装配）
 ```
 
-- `config/extensions.console.yaml` 与 `config/extensions.runtime.yaml` 分别声明扩展目标。
-- `nm-runtime` 已声明 `standalone` target，直接可被独立壳装配。
-- 两个进程共享同一数据库与快照轮询机制，恢复“Console 离线不影响已加载流量”的隔离语义。
+- `nm-console` 不依赖 `nm-runtime`，`nm-runtime` 不依赖 `nm-console`；长期方向仍为二者仅依赖 `nm-core`。
+- 第一阶段不得在 `nm-core`/`nm-runtime` 中创建实体、迁移、服务或 Runtime 管线代码；只保留目录与 README 占位，避免把未定型后端固化进工程。
+- `@comlino/*` 与 `@pactor-app/*` 版本由根 `pnpm-workspace.yaml` 的 `catalog` / `overrides` 统一，`pnpm-lock.yaml` 锁定；初版基线对齐 comlino `0.5.x` 与 Pactor `1.76.x`。
+- 技能归属不变：后端/Comlino 装配遵循 `../comlino/skills` 的 `cml-*` 技能；页面与模块打包遵循 `../pactor/skills` 的 `pactor-*` 技能（详见 README/AGENTS）。
 
-## 10. 配置、构建与发布
+### 7.2 `nm-console`（第一阶段唯一业务扩展包）
 
-- 应用配置：`apps/shell/config/application.{dev,prod}.yaml`；敏感值由环境变量注入（comlino 主密钥、认证密钥、数据库连接）。
-- 扩展编排：`pnpm build` 打包三个扩展 → 安装到 `extensions/` → `plan` / `apply` 写入 `config/extensions.admin.lock.yaml` → 重启生效；不支持在线热装。
-- 发布：`comlino release` 产出单壳 tgz 与 SHA-256，`scripts/` 补充服务启停脚本与本地/生产启动封装。
-- 环境基线：Node 22 LTS、pnpm 11.x、TypeScript strict ESM。
+| 部分 | 第一阶段内容 |
+|---|---|
+| `src/pages` | 全部控制台页面 YAML 与 `sitemap.yaml`（页面路由声明） |
+| `src/client` | 迁移并优化后的 feature 组件、模型、样式、i18n 消息、`index.tsx` 聚合 |
+| `src/server/mock` | 各 feature 的 seed fixtures 与内存 store（列表、详情、统计、设置等） |
+| `src/server/<feature>/endpoint` | mock `/api/d/**` 端点，一个文件一个路由 |
+| `src/server/<feature>/domain/{request,vo}` | 仅 mock 契约所需的请求/响应类型，不映射数据库实体 |
+| `src/server/component.ts` | Cordis 插件入口：注册 mock 端点、返回清理 |
+| `extension.yaml` / `pactor.module.json` / `resource-catalog.yaml` | 扩展身份、targets、模块契约、资源目录（`nexmux.<entity>:<action>`） |
 
-## 11. 实施阶段与验收
+### 7.3 `nm-core` / `nm-runtime`（第一阶段占位）
 
-| 阶段 | 内容 | 退出条件 |
+- 只创建目录与 README 说明“后续阶段实现领域核心 / 模型网关”，不写实体、迁移、仓储、服务、Runtime 管线代码。
+- 不加入 `config/extensions.admin.yaml` 的启用列表；不进入 `apps/shell` 的组件装配。
+- 后续阶段再用 `cml-design` 重新评审契约、权限、数据模型与迁移方案。
+
+## 8. 对外契约与权限（第一阶段口径）
+
+- **页面/API 路径**：沿用 `/api/d/**` 概念路径，便于与旧功能清单逐页对照；路径与响应形状可随页面优化调整，mock 与页面同步即可。
+- **页面数据源**：全部 `type: http`，不得 `type: service`；URL 必须对应存在的 mock 端点。
+- **权限**：第一阶段不落地真实 IAM/登录校验；页面/端点先保留 access 声明与资源码占位，真实权限模型、资源码授权与审计在后续阶段设计并替换 mock。
+- **Runtime `/v1/**`**：第一阶段不实现、不注册，外部模型调用与 OpenAI 兼容协议留到后续阶段。
+- **错误语义**：mock 端点返回统一结构，覆盖成功、参数错误、未找到与冲突等分支；错误码规范后续按 Comlino 状态码标准收敛。
+- **配置发布**：第一阶段不做真实 `config_revision`、快照与回滚；页面上“发布/回滚”等操作由 mock store 模拟并返回结果。
+
+## 9. 工程脚手架与构建
+
+第一阶段工程初始化：
+
+- pnpm workspace：`apps/*`、`packages/*`；根 `package.json` 提供 `dev`、`typecheck`、`test`、`build` 脚本。
+- TypeScript strict ESM，Node 22 LTS，pnpm 11。
+- `apps/shell`：最小 Cordis 应用配置（无 DB 组件），启动 Pactor host + `nexmux.console` mock 插件。
+- `packages/nm-console`：四文件契约（`extension.yaml`、`package.json`、`pactor.module.json`、`resource-catalog.yaml`）+ 页面/客户端/mock 源码。
+- Comlino 扩展生命周期沿用 `validate → pack → install → plan → apply`；第一阶段不执行 migrate；`plan` 无副作用，`apply` 只写 lock，重启生效。
+- 文档与测试：`README.md`、`AGENTS.md` 已重写并指向本方案；各包 README 与页面-接口契约测试随实施补齐。
+
+## 10. 第一阶段实施步骤与验收
+
+| 步骤 | 内容 | 退出条件 |
 |---|---|---|
-| 0 分支与归档 | `git mv` 旧代码/旧文档到 `archive/legacy/`，清理根目录，搭建新 workspace 骨架 | 根目录无 Java/Next.js 遗留；归档不被构建；`pnpm install` 通过 |
-| 1 工程骨架 | comlino 依赖接入、`apps/shell`、三扩展包清单与锁文件、Admin 登录/IAM/资源目录、迁移基线 | 空壳可启动，登录可用，迁移可执行，`pnpm build`/`test`/`typecheck` 通过 |
-| 2 配置域切片 | Provider → Model → Route → Client/模板 → Settings 的 core 服务、`/api/d` 端点、Pactor 页面与配置审计 | 所有配置页可完成增删改查/发布/回滚，页面-API 契约测试通过 |
-| 3 Runtime 等价 | 调用管线、AppKey 鉴权、配额/限流、选路、协议适配、快照/探活/保留、`/v1/**` | 旧错误码与流式行为契约测试通过，端测重点项复现通过 |
-| 4 可观测与调试 | 请求日志、成本、用量、可靠性、Dashboard、客户端/模型调试台 | 对应页面与导出 CSV/下钻可用 |
-| 5 等价验收与拆分预案 | 旧 100 个端测检查点逐项映射、发布包验证、双壳拆分操作手册 | 等价矩阵全部有结论（PASS 或记录差异并确认），发布脚本可用 |
+| 1. 工程骨架 | 初始化根 workspace、tsconfig、vitest、scripts；创建 `apps/shell`、`packages/nm-console`、`packages/nm-core`（占位）、`packages/nm-runtime`（占位）、`config`、`docs` 目录与基础清单 | 目录完整；`pnpm install` 成功；不出现数据库/实体/迁移目录 |
+| 2. 最小应用可运行 | 搭建 shell 最小 Cordis 应用（无数据库/无真实 IAM），接入 Pactor host 与静态资源；启动 `pnpm dev` 可打开外壳页面 | 本地启动成功，进程无数据库与外部依赖；冒烟测试通过 |
+| 3. Mock 数据层 | 在 `nm-console` 实现 Cordis mock 插件、内存 store 与各 feature fixtures；按页面清单实现 `/api/d/**` mock 端点 | 所有页面所需 dataSources 均有 mock 端点；mock 端点测试覆盖成功/失败分支 |
+| 4. 页面迁移与优化 | 从 `archive/legacy/code/nexmux-ui` 迁移页面 YAML、客户端组件、皮肤与 sitemap 到 `nm-console`；按最新要求优化页面交互，接入 mock 端点 | 全部页面可打开、主要交互（筛选/详情/新建/编辑/启停/调试/设置）mock 闭环；页面-接口契约测试通过 |
+| 5. 验收与收口 | `pnpm typecheck`、`pnpm test`、`pnpm build`；浏览器逐页冒烟；核对无数据库/无 Java 迁移/无 Runtime 实现 | 门禁全绿；README/AGENTS/本方案与实现一致；记录 mock 范围与后续真实后端替换点 |
 
-验收口径：
+第一阶段验收清单：
 
-- 功能等价以旧 `docs/nexmux-functional-catalog.md` 页面清单与 `docs/nexmux-console-runtime-e2e-plan.md` 100 个检查点为基线，迁移期间随新仓库另建等价矩阵。
-- 测试分层：domain/service 单元测试、端点与 OpenAPI 契约测试、迁移三方言测试、页面-API 契约测试、端到端冒烟。
-- 不再保留旧后端 340 个 Java 测试本身，但测试场景逐项对应到 TypeScript 测试。
+- [ ] 最小应用服务可在无数据库、无外部依赖下启动，页面与 mock 接口同源可用。
+- [ ] 页面全部来自 `nm-console` 的 Pactor 页面与客户端组件，`apps/shell` 仅做壳。
+- [ ] 所有 `/api/d/**` 返回 mock 数据，含列表/详情/统计/设置/调试/静态导出所需的读写行为。
+- [ ] 仓库不存在数据库配置、DDL、迁移脚本、Entity/Repository/Service 与 Runtime `/v1` 实现。
+- [ ] `nm-core`、`nm-runtime` 仅占位，不启用、不装配。
+- [ ] 归档目录只读且不参与构建；技能与规范引用保持有效。
+
+## 11. 后续阶段（暂不设计，待页面定型）
+
+| 后续主题 | 说明 |
+|---|---|
+| 领域核心 `nm-core` | 基于最终页面与功能重新设计 entity/仓储/服务/状态码；全局表使用 Comlino `globalRepository` |
+| 数据库 | 三方言迁移（SQLite/MySQL/PostgreSQL），生产迁移独立执行；不迁旧库数据 |
+| 真实 Console API 与 IAM | 替换 mock 端点，接入 Comlino Admin IAM/Resource/Audit，资源码与页面权限落地 |
+| Runtime 网关 `nm-runtime` | `/v1/**`、AppKey 鉴权、配额/限流、选路、协议适配、快照、探活、日志保留 |
+| 可观测与调试 | 请求日志、成本、用量、可靠性与真实上游调试 |
+| 拆壳 | 在业务包边界不变的前提下将 `nm-runtime` 迁入独立 `standalone` 壳进程 |
 
 ## 12. 风险与前置条件
 
 | 风险/前置 | 影响 | 应对 |
 |---|---|---|
-| `@comlino/*` 尚未发布到 npm registry | 阶段 1 依赖无法解析 | 实施前完成 comlino 发布流水线或私有 registry；nexmux 只消费固定版本，不改为 `link:` 或 vendor |
-| comlino 能力需覆盖 nexmux 特有场景（AppKey/service 鉴权、SSE、自定义 Pactor 客户端组件、动态资源） | 可能阻塞阶段 3/4 | 阶段 1 做能力验证 spike，缺口记录为 comlino 上游议题并纳入版本升级计划 |
-| 单壳同进程下控制台故障可能影响网关流量 | 可用性隔离弱于旧双进程 | 先交付单壳；按第 9.2 节拆分预案，在业务包边界已隔离的前提下拆壳成本可控 |
-| Next.js 定制组件迁移到 Pactor 模块的差异 | 页面行为不完全一致 | 逐页建立迁移验收项，优先复用 comlino `ui-shared` 与 Pactor 原生组件，仅对复杂调试台保留自定义客户端组件 |
-| 数据库从 H2 改为 SQLite/MySQL/PostgreSQL | 方言差异 | 迁移脚本三方言齐全并由方言测试覆盖；本地 SQLite、生产 MySQL 演练 |
-| 旧数据不迁移 | 旧环境数据不可继续使用 | 方案明确全新部署；旧数据保留在归档与旧部署库，只读可查 |
+| 页面原型/功能变化频繁 | mock 契约与 fixtures 随之变化 | 第一阶段刻意不固化数据库与实体；按 feature 维护 fixtures 与端点，页面-接口契约测试同步更新 |
+| mock 与未来真实后端行为偏差 | 后续替换成本 | mock 端点按页面契约分组、统一响应结构；后续阶段逐 feature 替换并保留契约测试作为回归基线 |
+| `@comlino/*` 尚未发布到 npm registry | 阶段 1 依赖无法解析 | 实施前完成 Comlino 发布流水线或私有 registry；nexmux 只消费固定版本，不改为 `link:` 或 vendor |
+| 无数据库/无 IAM 下部分页面（登录、权限、审计写入）能力简化 | 页面行为不完整 | 第一阶段以 mock 模拟登录态/写操作结果；真实鉴权与持久化列为后续阶段 |
+| 页面从 Next.js 迁入 Pactor 模块的差异 | 页面行为不完全一致 | 按页面清单逐项迁移验收，复用 Comlino `ui-shared` 与 Pactor 组件，复杂调试台自定义组件按 feature 收入 |
+| `nm-core`/`nm-runtime` 过早固化实现 | 与后续页面定型冲突 | 第一阶段只建占位目录，禁止实体/迁移/服务/Runtime 代码进入 |
 
 ## 13. 本轮交付
 
-- 分支：`refactor/comlino`（基于 `develop`）。
-- 文档：`docs/refactor-design.md`（本文件）。
-- 未改动任何现有代码、文档与旧 `.gitignore` 工作区改动。
+- 分支：`refactor/comlino`。
+- 文档：`docs/refactor-design.md`（本文件，已调整为第一阶段页面端 + mock 方案）。
+- 说明：`README.md`、`AGENTS.md` 同步补充第一阶段口径；本阶段仅做方案调整与工程设计，不执行具体工程建设。

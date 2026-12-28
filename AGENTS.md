@@ -2,7 +2,9 @@
 
 Nexmux 是基于 Comlino + Pactor 的模型网关与 Model Console。服务端以 Cordis 为组件运行时，前端使用 Pactor 原生 Modules；业务通过扩展包装配，不 Fork 框架、不把业务写进框架包。
 
-本仓库当前处于重构期（分支 `refactor/comlino`）：旧 Java 与 `nexmux-ui` 已归档在 `archive/legacy/`，新工程骨架尚未落地。设计与目标结构以 [docs/refactor-design.md](docs/refactor-design.md) 为准。
+本仓库当前处于重构期（分支 `refactor/comlino`）：旧 Java 与 `nexmux-ui` 已归档在 `archive/legacy/`，新工程骨架尚未落地。
+
+**当前为第一阶段：页面端功能优化 + 全量 mock 数据。** 页面原型与功能仍可能变化，后端接口与数据库结构不冻结：页面 `dataSources` 全部指向 `/api/d/**` 的 mock 端点，数据来自 `nm-console` 的内存 mock store；不引入数据库，不迁移原始 Java 代码/核心实体/迁移逻辑，不实现 Runtime `/v1/**` 网关。设计与目标结构以 [docs/refactor-design.md](docs/refactor-design.md) 为准。
 
 ## 1. 先加载技能与规范
 
@@ -98,7 +100,9 @@ archive/legacy/              # 旧代码与旧文档，只读参考
 
 新建任何模块或扩展包（`nm-*` 或新增 `packages/<name>`）时，先通过 `cml-design` 明确边界与契约，再用 `cml-scaffold` / `pactor-module` 落完整骨架，最后才写业务代码。**不得跳过结构建设直接堆代码文件。**
 
-最小交付骨架：
+**第一阶段（页面 + mock）范围例外**：`nm-console` 是唯一业务扩展包，服务端只建 `src/server/mock/`（内存 store 与 fixtures）与 `src/server/<feature>/{domain/{request,vo},endpoint,mapper}`，端点返回 mock 数据；**不建** `migrations/`、`entity/`、`repository/`、`service/`、`database/` 配置与真实 IAM/Runtime。`nm-core`、`nm-runtime` 仅建占位目录与 README，不装配、不写业务代码。mock 端点仍须通过 Cordis 插件与 `ApiRegistry` 注册，并保持一个端点文件一个路由。
+
+最小交付骨架（后续真实后端阶段完整适用）：
 
 1. **包与清单**：`package.json`、`tsconfig.json`、`extension.yaml`（ID、版本、targets、依赖、生命周期）、`resource-catalog.yaml`（`catalogId`、域/功能模块/资源的本地化 `view`/`operation` 定义）。
 2. **服务端结构**（`nm-core` / `nm-console` / `nm-runtime`）：

@@ -7,7 +7,8 @@ Nexmux 是一个企业级模型网关与 Model Console：统一管理上游模�
 本仓库正在基于 [Comlino](../comlino)（TypeScript 全栈扩展框架）与 [Pactor](../pactor)（Server-Driven UI 运行时）重构，分支为 `refactor/comlino`。
 
 - 旧 Java（Maven / Spring / H2）技术栈与 `nexmux-ui`（Next.js）已归档到 [`archive/legacy/`](./archive/legacy/)，**只读参考**，不参与构建、测试与发布。
-- 重构方案见 [`docs/refactor-design.md`](./docs/refactor-design.md)；目标工程骨架将在实施阶段按方案落地。
+- **当前为第一阶段：页面端功能优化 + 全量 mock 数据**。页面原型与功能仍可能变化，后端真实接口与数据库结构暂不冻结：页面 `dataSources` 全部使用 `/api/d/**` mock 端点与内存 mock 数据；不引入数据库、不迁移原始 Java 代码/核心实体、不实现 Runtime 网关。
+- 重构方案见 [`docs/refactor-design.md`](./docs/refactor-design.md)；目标工程骨架将在第一阶段实施时按方案落地。
 - 当前根目录尚未初始化 pnpm workspace；下文“目标结构”“命令”均指重构后的工程形态。
 
 ## 目标形态
@@ -17,9 +18,9 @@ nexmux/
 ├── apps/
 │   └── shell/              # 唯一运行壳（admin realm）：登录、布局、菜单、Pactor host、装配
 ├── packages/
-│   ├── nm-core/            # 领域核心：实体、仓储、服务、迁移（无 HTTP/UI）
-│   ├── nm-console/         # 控制台：/api/d/** 端点 + Pactor 页面 + 客户端组件
-│   └── nm-runtime/         # 模型网关：/v1/** 入口、调用管线、协议适配、快照、探活
+│   ├── nm-core/            # 领域核心（第一阶段仅占位，无实体/迁移/服务）
+│   ├── nm-console/         # 第一阶段核心：页面 + 客户端组件 + /api/d/** mock 端点
+│   └── nm-runtime/         # 模型网关（第一阶段仅占位，无网关实现）
 ├── config/                 # 扩展期望状态与 lock（extensions.admin.yaml / lock）
 ├── database/               # 数据库方言与迁移说明
 ├── docs/                   # 重构方案与新架构文档
@@ -88,8 +89,8 @@ apps/shell ──▶ @nexmux/nm-console ──┐
 3. **新建模块必须做完整工程结构建设**：先落目录骨架、清单与约定文件，再写业务代码。至少包含：
    - 包清单与 manifest：`package.json`、`tsconfig.json`、`extension.yaml`（ID、targets、依赖、生命周期）、`resource-catalog.yaml`；
    - 前端模块：`pactor.module.json`、`src/pages/sitemap.yaml`、`src/pages/<feature>/*.page.yaml`、`src/client/<feature>/{components,models,styles.css,<feature>.messages.ts}`、`src/client/index.tsx`；
-   - 服务端：`src/server/<feature>/{domain,endpoint,mapper,service,repository}`、`component.ts`、`resources/i18n/<locale>.json`；
-   - 数据：`migrations/{sqlite,mysql,postgresql}/`、实体/仓储/服务、`src/` 导出与 `index.ts`；
+   - 服务端：`src/server/<feature>/{domain,endpoint,mapper,service,repository}`、`component.ts`、`resources/i18n/<locale>.json`（第一阶段 mock 模式：仅 `src/server/<feature>/{domain,endpoint,mapper}` 与 `src/server/mock/`，不建 service/repository/entity）；
+   - 数据：`migrations/{sqlite,mysql,postgresql}/`、实体/仓储/服务、`src/` 导出与 `index.ts`（**第一阶段不建数据库、不建迁移/实体/仓储/服务**，`nm-core`、`nm-runtime` 仅保留目录占位）；
    - 测试：包内 `test/`、页面/端点契约测试；
    - 接入：`config/extensions.admin.yaml` 期望状态、`extensions.admin.lock.yaml`、`apps/shell` 装配与菜单引用。
 4. **feature-first，禁止全局大桶**：按业务能力组织目录（`provider`、`model`、`route`、`access`、`ops`、`stats`、`audit`、`settings`、`debug` 等），禁止全局 `components/`、`endpoints/`、`pages/`、`services/`。

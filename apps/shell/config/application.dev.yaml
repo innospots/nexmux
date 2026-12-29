@@ -1,0 +1,38 @@
+schemaVersion: '1.0'
+application:
+  id: nexmux-console
+  name: Nexmux Model Console
+  realm: admin
+  profile: dev
+  defaultLocale: zh-CN
+  timezone: UTC
+server:
+  host: 127.0.0.1
+  port: 8082
+  cors:
+    enabled: false
+    origins: []
+    credentials: false
+  trustedProxies: []
+database:
+  driver: sqlite
+  connection:
+    filename: ../../data/application.db
+  options:
+    journalMode: WAL
+    busyTimeoutMs: 5000
+web:
+  enabled: true
+  mode: development
+  resourceRoot: ./src/server/yaml
+  publicRoot: ./public
+  hmr: true
+  modules: []
+  defaultLayout: admin
+  loginPath: /console/login
+logging:
+  level: info
+  format: pretty
+extensionsRoot: ../../extensions
+extensionsFile: ../../config/extensions.admin.yaml
+lockFile: ../../config/extensions.admin.lock.yaml

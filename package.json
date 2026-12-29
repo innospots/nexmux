@@ -1,0 +1,35 @@
+{
+  "name": "nexmux-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nexmux Model Console — Comlino + Pactor workspace (phase 1: pages + mock)",
+  "engines": {
+    "node": ">=22.11.0"
+  },
+  "scripts": {
+    "build:console": "pnpm --filter @nexmux/nm-console build",
+    "setup": "pnpm build:console && node scripts/install-extension.mjs",
+    "dev": "pnpm setup && pnpm --filter @nexmux/shell dev",
+    "build": "pnpm setup && pnpm --filter @nexmux/shell build",
+    "start": "pnpm --filter @nexmux/shell start",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm setup && vitest run",
+    "test:shell": "pnpm --filter @nexmux/shell test",
+    "test:console": "pnpm --filter @nexmux/nm-console test",
+    "extension:validate": "pnpm exec comlino extension validate packages/nm-console",
+    "extension:explain": "pnpm exec comlino extension explain packages/nm-console"
+  },
+  "dependencies": {
+    "@comlino/base": "catalog:",
+    "@comlino/core": "catalog:",
+    "@comlino/extensions": "catalog:",
+    "@comlino/service": "catalog:"
+  },
+  "devDependencies": {
+    "@comlino/cli": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "yaml": "catalog:"
+  }
+}

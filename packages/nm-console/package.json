@@ -1,0 +1,63 @@
+{
+  "name": "@nexmux/nm-console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nexmux Model Console: Pactor pages, client components, actions and full mock /api/d endpoints",
+  "files": [
+    "dist",
+    "dist-module",
+    "extension.yaml",
+    "README.md",
+    "resource-catalog.yaml",
+    "resources"
+  ],
+  "exports": {
+    "./manifest": "./dist-module/manifest.json",
+    "./client": "./dist-module/client/index.js",
+    "./styles.css": "./dist-module/client/index.css"
+  },
+  "scripts": {
+    "build": "pnpm clean && pnpm build:server && pnpm build:client",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build:client": "pactor module build",
+    "pack": "pnpm build && comlino extension pack . --format tgz",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "clean": "rm -rf dist dist-module"
+  },
+  "peerDependencies": {
+    "@comlino/base": "^0.5.0",
+    "@comlino/service": "^0.5.0",
+    "@pactor-app/ui": "^1.80.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "@pactor-app/appearance": "^1.80.0"
+  },
+  "dependencies": {
+    "@comlino/base": "catalog:",
+    "@comlino/service": "catalog:",
+    "cordis": "catalog:"
+  },
+  "devDependencies": {
+    "@comlino/cli": "catalog:",
+    "@comlino/core": "catalog:",
+    "@pactor-app/appearance": "catalog:",
+    "@pactor-app/cli": "catalog:",
+    "@pactor-app/core": "catalog:",
+    "@pactor-app/runtime": "catalog:",
+    "@pactor-app/schema": "catalog:",
+    "@pactor-app/theme": "catalog:",
+    "@pactor-app/ui": "catalog:",
+    "@tailwindcss/cli": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "yaml": "catalog:"
+  }
+}

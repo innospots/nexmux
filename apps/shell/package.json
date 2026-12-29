@@ -1,0 +1,46 @@
+{
+  "name": "@nexmux/shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nexmux minimal shell: Cordis composition root, Pactor host and static web assets",
+  "scripts": {
+    "dev": "tsx src/server/dev.ts",
+    "build": "vite build && tsc -p tsconfig.server.json",
+    "start": "COMLINO_PROFILE=prod node dist/server/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@comlino/base": "catalog:",
+    "@comlino/core": "catalog:",
+    "@comlino/extensions": "catalog:",
+    "@comlino/service": "catalog:",
+    "@comlino/ui-modules": "catalog:",
+    "@comlino/web": "catalog:",
+    "@nexmux/nm-console": "workspace:*",
+    "@pactor-app/app": "catalog:",
+    "@pactor-app/appearance": "catalog:",
+    "@pactor-app/chart": "catalog:",
+    "@pactor-app/theme": "catalog:",
+    "@pactor-app/ui": "catalog:",
+    "better-sqlite3": "catalog:",
+    "cordis": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@comlino/cli": "catalog:",
+    "@fastify/middie": "catalog:",
+    "@types/better-sqlite3": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "yaml": "catalog:"
+  }
+}

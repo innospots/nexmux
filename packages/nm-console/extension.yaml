@@ -1,0 +1,34 @@
+schemaVersion: '1.0'
+id: nexmux.console
+name: Nexmux Console
+version: 0.1.0
+description: Nexmux Model Console pages, client components and full mock /api/d APIs
+publisher: nexmux
+license: Apache-2.0
+category: fullstack
+targets:
+  - admin
+compatibility:
+  comlino: ^0.5.0
+  cordis: '>=4.0.0-rc.0'
+  pactor: ^1.76.0
+  databases:
+    - sqlite
+    - mysql
+    - postgresql
+dependencies:
+  extensions: {}
+  optionalExtensions: {}
+backend:
+  contributions: ./dist/server/contributions.js
+  components:
+    admin: ./dist/server/component.js
+frontend:
+  modules:
+    - id: nexmux.console
+      package: '@nexmux/nm-console'
+      targets:
+        - admin
+lifecycle:
+  activation: restart
+  preserveData: true

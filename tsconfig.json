@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx"
+  },
+  "include": ["apps/*/src/**/*.ts", "apps/*/src/**/*.tsx", "packages/*/src/**/*.ts", "packages/*/src/**/*.tsx", "apps/*/test/**/*.ts", "packages/*/test/**/*.ts", "vitest.config.ts"],
+  "exclude": ["node_modules", "**/dist", "**/dist-module", "archive"]
+}

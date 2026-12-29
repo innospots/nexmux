@@ -1,0 +1,150 @@
+import type { AuditRecord } from '../audit/domain/vo/audit.vo.js'
+import type { ClientRecord, ClientTemplateRecord } from '../access/domain/vo/access.vo.js'
+import type { CallLogRecord, CostRecord } from '../ops/domain/vo/ops.vo.js'
+import type { ModelRecord } from '../model/domain/vo/model.vo.js'
+import type { ProviderRecord } from '../provider/domain/vo/provider.vo.js'
+import type { RouteDecisionVo, RouteGroupRecord, RouteGroupTemplateVo, RouteMetricSeed } from '../route/domain/vo/route-group.vo.js'
+import type { RouteRecord, RouteVersionVo } from '../route/domain/vo/route.vo.js'
+import type { ServiceSettingsVo } from '../settings/domain/vo/settings.vo.js'
+import type {
+  AvailabilityResult,
+  ClientUsageRow,
+  DashboardData,
+  ModelUsageRow,
+  ProviderUsageRow
+} from '../stats/domain/vo/stats.vo.js'
+import { createAccessFixtures } from './fixtures/access.fixture.js'
+import { createAppearanceFixture } from './fixtures/appearance.fixture.js'
+import { createAuditFixtures } from './fixtures/audits.fixture.js'
+import { createCallLogFixtures, createCostFixtures } from './fixtures/ops.fixture.js'
+import { createModelFixtures } from './fixtures/models.fixture.js'
+import { createProviderFixtures } from './fixtures/providers.fixture.js'
+import { createRouteFixtures } from './fixtures/routes.fixture.js'
+import { createRouteGroupsFixture } from './fixtures/route-groups.fixture.js'
+import { createSettingsFixture } from './fixtures/settings.fixture.js'
+import {
+  createAvailabilityFixture,
+  createClientUsageFixture,
+  createDashboardFixture,
+  createModelUsageFixture,
+  createProviderUsageFixture
+} from './fixtures/stats.fixture.js'
+
+export interface MockUsageState<T> {
+  items: T[]
+  total: number
+  summary: { standard: string; billed: string; cost: string }
+}
+
+/** All in-memory mock state. Restored to fixtures on process restart / reset(). */
+export interface MockState {
+  providers: ProviderRecord[]
+  models: ModelRecord[]
+  routes: RouteRecord[]
+  routeVersions: Record<string, RouteVersionVo[]>
+  routeGroups: RouteGroupRecord[]
+  routeGroupTemplates: RouteGroupTemplateVo[]
+  routeDecisions: RouteDecisionVo[]
+  routeMetrics: RouteMetricSeed[]
+  clients: ClientRecord[]
+  templates: ClientTemplateRecord[]
+  callLogs: CallLogRecord[]
+  costs: CostRecord[]
+  audits: AuditRecord[]
+  settings: ServiceSettingsVo
+  appearance: unknown
+  dashboard: DashboardData
+  modelUsage: MockUsageState<ModelUsageRow>
+  providerUsage: MockUsageState<ProviderUsageRow>
+  clientUsage: MockUsageState<ClientUsageRow>
+  availability: AvailabilityResult
+}
+
+/** Deterministic initial state factory. */
+export function createInitialMockState(): MockState {
+  const access = createAccessFixtures()
+  const routeSeed = createRouteFixtures()
+  const routeGroupSeed = createRouteGroupsFixture()
+  return {
+    providers: createProviderFixtures(),
+    models: createModelFixtures(),
+    routes: routeSeed.routes,
+    routeVersions: routeSeed.versions,
+    routeGroups: routeGroupSeed.groups,
+    routeGroupTemplates: routeGroupSeed.templates,
+    routeDecisions: routeGroupSeed.decisions,
+    routeMetrics: routeGroupSeed.routeMetrics,
+    clients: access.clients,
+    templates: access.templates,
+    callLogs: createCallLogFixtures(),
+    costs: createCostFixtures(),
+    audits: createAuditFixtures(),
+    settings: createSettingsFixture(),
+    appearance: createAppearanceFixture(),
+    dashboard: createDashboardFixture(),
+    modelUsage: createModelUsageFixture(),
+    providerUsage: createProviderUsageFixture(),
+    clientUsage: createClientUsageFixture(),
+    availability: createAvailabilityFixture()
+  }
+}
+
+/**
+ * In-memory mock store: deterministic seeds, serial IDs and a fixed clock.
+ *
+ * No timers, sockets or files are created; `dispose()` simply clears the state
+ * reference so an unloaded Cordis component leaves nothing behind.
+ */
+export class MockStore {
+  state: MockState
+  private sequence = 0
+  private clock = 0
+  private disposed = false
+
+  constructor() {
+    this.state = structuredClone(createInitialMockState())
+  }
+
+  nextId(prefix: string): string {
+    if (this.disposed) throw new Error('Mock store has been disposed')
+    this.sequence += 1
+    return `${prefix}-${String(this.sequence).padStart(4, '0')}`
+  }
+
+  now(): string {
+    this.clock += 1
+    const minute = 30 + (this.clock % 25)
+    const second = (this.clock * 7) % 60
+    const hour = 10 + Math.floor(this.clock / 25)
+    return `2026-12-28 ${String(Math.min(23, hour)).padStart(2, '0')}:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}`
+  }
+
+  nowIso(): string {
+    return this.now().replace(' ', 'T')
+  }
+
+  assertOpen(): void {
+    if (this.disposed) throw new Error('Mock store has been disposed')
+  }
+
+  reset(): void {
+    this.assertOpen()
+    this.state = structuredClone(createInitialMockState())
+    this.sequence = 0
+    this.clock = 0
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.state = {
+      ...this.state,
+      callLogs: [],
+      costs: [],
+      audits: []
+    }
+  }
+}
+
+export function createMockStore(): MockStore {
+  return new MockStore()
+}

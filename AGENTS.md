@@ -2,9 +2,9 @@
 
 Nexmux 是基于 Comlino + Pactor 的模型网关与 Model Console。服务端以 Cordis 为组件运行时，前端使用 Pactor 原生 Modules；业务通过扩展包装配，不 Fork 框架、不把业务写进框架包。
 
-本仓库当前处于重构期（分支 `refactor/comlino`）：旧 Java 与 `nexmux-ui` 已归档在 `archive/legacy/`，新工程骨架尚未落地。
+本仓库当前处于重构期（分支 `refactor/comlino`）：旧 Java 与 `nexmux-ui` 已归档在 `archive/legacy/`，第一阶段工程骨架已落地（`apps/shell`、`packages/nm-console`、`packages/nm-core`/`nm-runtime` 占位、`config/` 扩展期望状态与 lock）。
 
-**当前为第一阶段：页面端功能优化 + 全量 mock 数据。** 页面原型与功能仍可能变化，后端接口与数据库结构不冻结：页面 `dataSources` 全部指向 `/api/d/**` 的 mock 端点，数据来自 `nm-console` 的内存 mock store；不引入数据库，不迁移原始 Java 代码/核心实体/迁移逻辑，不实现 Runtime `/v1/**` 网关。设计与目标结构以 [docs/refactor-design.md](docs/refactor-design.md) 为准。
+**当前为第一阶段：页面端功能优化 + 全量 mock 数据。** 页面原型与功能仍可能变化，后端接口与数据库结构不冻结：页面 `dataSources` 全部指向 `/api/d/**` 的 mock 端点，数据来自 `nm-console` 的内存 mock store；shell 启动时仅打开本地 SQLite 基线文件 `data/application.db`（无实体/无业务表/无迁移），不迁移原始 Java 代码/核心实体/迁移逻辑，不实现 Runtime `/v1/**` 网关。设计与目标结构以 [docs/refactor-design.md](docs/refactor-design.md) 为准。
 
 ## 1. 先加载技能与规范
 
@@ -100,7 +100,7 @@ archive/legacy/              # 旧代码与旧文档，只读参考
 
 新建任何模块或扩展包（`nm-*` 或新增 `packages/<name>`）时，先通过 `cml-design` 明确边界与契约，再用 `cml-scaffold` / `pactor-module` 落完整骨架，最后才写业务代码。**不得跳过结构建设直接堆代码文件。**
 
-**第一阶段（页面 + mock）范围例外**：`nm-console` 是唯一业务扩展包，服务端只建 `src/server/mock/`（内存 store 与 fixtures）与 `src/server/<feature>/{domain/{request,vo},endpoint,mapper}`，端点返回 mock 数据；**不建** `migrations/`、`entity/`、`repository/`、`service/`、`database/` 配置与真实 IAM/Runtime。`nm-core`、`nm-runtime` 仅建占位目录与 README，不装配、不写业务代码。mock 端点仍须通过 Cordis 插件与 `ApiRegistry` 注册，并保持一个端点文件一个路由。
+**第一阶段（页面 + mock）范围例外**：`nm-console` 是唯一业务扩展包，服务端只建 `src/server/mock/`（内存 store 与 fixtures）与 `src/server/<feature>/{domain/{request,vo},endpoint,mapper}`，端点返回 mock 数据；**不建** `migrations/`、`entity/`、`repository/`、`service/`、`database/` 配置与真实 IAM/Runtime（`apps/shell` 仅保留本地 SQLite 启动基线，无表结构）。`nm-core`、`nm-runtime` 仅建占位目录与 README，不装配、不写业务代码。mock 端点仍须通过 Cordis 插件与 `ApiRegistry` 注册，并保持一个端点文件一个路由。
 
 最小交付骨架（后续真实后端阶段完整适用）：
 
@@ -165,7 +165,19 @@ pnpm build
 - realm/权限/页面：`cml-check` 的浏览器验收与页面-API 契约测试；
 - 提交前：`cml-check` 审查清单，`git diff --check`。
 
-不把“构建成功”当作功能完成；页面、端点、权限、错误路径与清理都必须有对应测试/验证证据。当前重构期尚无新增测试命令，实施阶段按 `docs/refactor-design.md` 的阶段计划补齐。
+不把“构建成功”当作功能完成；页面、端点、权限、错误路径与清理都必须有对应测试/验证证据。第一阶段测试与本地工作流：
+
+```bash
+pnpm setup                       # 构建 nm-console → extension validate/pack/install/plan/apply
+pnpm --filter @nexmux/nm-console test   # mock 端点 + 页面/扩展契约测试
+pnpm --filter @nexmux/shell test        # 最小应用启动、sitemap、页面与 mock 冒烟
+pnpm typecheck && pnpm test && pnpm build
+pnpm dev                         # setup + shell dev（8082，本地 SQLite 基线/无真实 IAM）
+```
+
+- 模块 `basePath` 为 `/console`，页面路由相对 `/console`；应用级菜单仅在 `apps/shell/src/server/yaml/sitemap.yaml`，引用全局 `pageId: nexmux.console:<pageId>`。整体导航使用 Pactor 最新 `NavigationProvider`/`NavigationShell` 元素，配置来自 `@pactor-app/appearance`；`外观与导航` 页面（`nexmux.console:appearance-settings`）持久化于 mock 端点 `/api/d/appearance-settings`。业务菜单采用二级结构（模型与路由：供应商/路由/路由组/网关入口/网关入口模板；观测监控：路由监控/调用日志/用量与可用性；调试；系统）；原 `client` 对客户入口的场景统一以「网关入口」表述，路由组可通过 `/api/d/route-groups` 与发布端点下发到绑定网关入口，路由监控来自 `/api/d/route-monitor`。
+- mock 端点统一在 `packages/nm-console/src/server/<feature>/endpoint/*.endpoint.ts` 一个文件一个路由注册，`src/server/component.ts` 为 Cordis 插件入口；mock 端点当前 `access: public`，写操作语义由内存 `MockStore` 模拟。
+- 实施计划与验收记录见 `docs/superpowers/plans/2026-12-28-nexmux-phase1.md`。
 
 ## 8. 归档与提交约定
 

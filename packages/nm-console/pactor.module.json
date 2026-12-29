@@ -1,0 +1,13 @@
+{
+  "id": "nexmux.console",
+  "name": "nexmux-console",
+  "basePath": "/console",
+  "yamlRoot": "src/pages",
+  "sitemap": "sitemap.yaml",
+  "clientEntry": "src/client/index.tsx",
+  "actions": [],
+  "publicDir": "public",
+  "target": "innospots-web-shell@2",
+  "access": { "default": "public" },
+  "tailwind": { "enabled": true }
+}

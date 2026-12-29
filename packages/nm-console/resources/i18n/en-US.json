@@ -1,0 +1,21 @@
+{
+  "nexmux.console.resource.provider.view": "View providers",
+  "nexmux.console.resource.provider.manage": "Manage providers",
+  "nexmux.console.resource.model.view": "View models",
+  "nexmux.console.resource.model.manage": "Manage models",
+  "nexmux.console.resource.route.view": "View routes",
+  "nexmux.console.resource.route.manage": "Manage routes",
+  "nexmux.console.resource.route.publish": "Publish routes",
+  "nexmux.console.resource.client.view": "View clients",
+  "nexmux.console.resource.client.manage": "Manage clients",
+  "nexmux.console.resource.client.rotate-secret": "Rotate client secret",
+  "nexmux.console.resource.client-template.view": "View client templates",
+  "nexmux.console.resource.client-template.manage": "Manage client templates",
+  "nexmux.console.resource.ops.view": "View operations data",
+  "nexmux.console.resource.debug.invoke": "Invoke debug calls",
+  "nexmux.console.resource.settings.manage": "Manage service settings",
+  "nexmux.console.resource.audit.view": "View audit logs",
+  "nexmux.console.mock.notFound": "Mock record not found",
+  "nexmux.console.mock.conflict": "Business key already exists",
+  "nexmux.console.mock.validation": "Mock request validation failed"
+}

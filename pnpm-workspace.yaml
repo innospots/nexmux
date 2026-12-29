@@ -1,0 +1,69 @@
+packages:
+  - apps/*
+  - packages/*
+
+catalog:
+  '@comlino/base': 0.5.1
+  '@comlino/cli': 0.5.1
+  '@comlino/core': 0.5.1
+  '@comlino/extensions': 0.5.1
+  '@comlino/service': 0.5.1
+  '@comlino/ui-modules': 0.5.1
+  '@comlino/web': 0.5.1
+  '@pactor-app/app': 1.80.0
+  '@pactor-app/appearance': 1.80.0
+  '@pactor-app/chart': 1.80.0
+  '@pactor-app/cli': 1.80.0
+  '@pactor-app/core': 1.80.0
+  '@pactor-app/runtime': 1.80.0
+  '@pactor-app/schema': 1.80.0
+  '@pactor-app/theme': 1.80.0
+  '@pactor-app/ui': 1.80.0
+  '@types/better-sqlite3': ^7.6.13
+  '@types/node': ^22.15.0
+  '@types/react': ^19.2.0
+  '@types/react-dom': ^19.2.0
+  '@vitejs/plugin-react': ^6.3.1
+  '@fastify/middie': ^9.4.0
+  better-sqlite3: ^13.2.0
+  cordis: 4.0.0-rc.14
+  react: ^19.2.0
+  react-dom: ^19.2.0
+  tsx: ^4.20.0
+  typescript: ^5.9.2
+  vite: ^8.4.1
+  vitest: ^3.2.4
+  yaml: ^2.8.1
+  tailwindcss: ^4.1.0
+  '@tailwindcss/cli': ^4.1.0
+
+overrides:
+  '@pactor-app/app': 1.80.0
+  '@pactor-app/appearance': 1.80.0
+  '@pactor-app/blocks': 1.80.0
+  '@pactor-app/chat': 1.80.0
+  '@pactor-app/chart': 1.80.0
+  '@pactor-app/cli': 1.80.0
+  '@pactor-app/core': 1.80.0
+  '@pactor-app/expression': 1.80.0
+  '@pactor-app/markdown': 1.80.0
+  '@pactor-app/module-pack': 1.80.0
+  '@pactor-app/permission': 1.80.0
+  '@pactor-app/resource': 1.80.0
+  '@pactor-app/router': 1.80.0
+  '@pactor-app/runtime': 1.80.0
+  '@pactor-app/schema': 1.80.0
+  '@pactor-app/theme': 1.80.0
+  '@pactor-app/ui': 1.80.0
+  react: 19.3.1
+  react-dom: 19.3.1
+  '@types/react': 19.3.4
+  '@types/react-dom': 19.2.3
+  better-sqlite3: ^13.2.0
+  cordis: 4.0.0-rc.14
+
+allowBuilds:
+  esbuild: true
+  '@tailwindcss/oxide': true
+  better-sqlite3: true
+  '@parcel/watcher': true

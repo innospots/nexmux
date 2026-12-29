@@ -1,0 +1,185 @@
+apiVersion: comlino.resources/v1
+kind: ResourceCatalog
+metadata:
+  catalogId: nexmux.console
+  version: 0.1.0
+  displayName:
+    zh-CN: Nexmux Model Console
+    en-US: Nexmux Model Console
+  description:
+    zh-CN: 控制台页面、客户端组件与 mock 端点资源声明（第一阶段占位）
+    en-US: Console pages, client components and mock endpoint resource declarations (phase 1 placeholders)
+domains:
+  - key: model-assets
+    displayName:
+      zh-CN: 模型资产
+      en-US: Model assets
+    orderIndex: 10
+    modules:
+      - key: provider
+        displayName:
+          zh-CN: 供应商
+          en-US: Providers
+        orderIndex: 10
+        resources:
+          - code: nexmux.console.provider:view
+            displayName:
+              zh-CN: 查看供应商
+              en-US: View providers
+            group: view
+            orderIndex: 10
+          - code: nexmux.console.provider:manage
+            displayName:
+              zh-CN: 管理供应商
+              en-US: Manage providers
+            group: operation
+            orderIndex: 20
+      - key: model
+        displayName:
+          zh-CN: 模型
+          en-US: Models
+        orderIndex: 20
+        resources:
+          - code: nexmux.console.model:view
+            displayName:
+              zh-CN: 查看模型
+              en-US: View models
+            group: view
+            orderIndex: 10
+          - code: nexmux.console.model:manage
+            displayName:
+              zh-CN: 管理模型
+              en-US: Manage models
+            group: operation
+            orderIndex: 20
+  - key: routing
+    displayName:
+      zh-CN: 模型路由
+      en-US: Routing
+    orderIndex: 20
+    modules:
+      - key: route
+        displayName:
+          zh-CN: 路由
+          en-US: Routes
+        resources:
+          - code: nexmux.console.route:view
+            displayName:
+              zh-CN: 查看路由
+              en-US: View routes
+            group: view
+            orderIndex: 10
+          - code: nexmux.console.route:manage
+            displayName:
+              zh-CN: 管理路由
+              en-US: Manage routes
+            group: operation
+            orderIndex: 20
+          - code: nexmux.console.route:publish
+            displayName:
+              zh-CN: 发布路由
+              en-US: Publish routes
+            group: operation
+            orderIndex: 30
+  - key: access-governance
+    displayName:
+      zh-CN: 访问治理
+      en-US: Access governance
+    orderIndex: 30
+    modules:
+      - key: client
+        displayName:
+          zh-CN: 客户端
+          en-US: Clients
+        resources:
+          - code: nexmux.console.client:view
+            displayName:
+              zh-CN: 查看客户端
+              en-US: View clients
+            group: view
+            orderIndex: 10
+          - code: nexmux.console.client:manage
+            displayName:
+              zh-CN: 管理客户端
+              en-US: Manage clients
+            group: operation
+            orderIndex: 20
+          - code: nexmux.console.client:rotate-secret
+            displayName:
+              zh-CN: 轮换客户端密钥
+              en-US: Rotate client secret
+            group: operation
+            orderIndex: 30
+      - key: client-template
+        displayName:
+          zh-CN: 客户端模板
+          en-US: Client templates
+        resources:
+          - code: nexmux.console.client-template:view
+            displayName:
+              zh-CN: 查看客户端模板
+              en-US: View client templates
+            group: view
+            orderIndex: 10
+          - code: nexmux.console.client-template:manage
+            displayName:
+              zh-CN: 管理客户端模板
+              en-US: Manage client templates
+            group: operation
+            orderIndex: 20
+  - key: operations
+    displayName:
+      zh-CN: 运行管理
+      en-US: Operations
+    orderIndex: 40
+    modules:
+      - key: ops
+        displayName:
+          zh-CN: 日志与用量
+          en-US: Logs and usage
+        resources:
+          - code: nexmux.console.ops:view
+            displayName:
+              zh-CN: 查看运行数据
+              en-US: View operations data
+            group: view
+            orderIndex: 10
+      - key: debug
+        displayName:
+          zh-CN: 调试台
+          en-US: Debug console
+        resources:
+          - code: nexmux.console.debug:invoke
+            displayName:
+              zh-CN: 发起调试调用
+              en-US: Invoke debug calls
+            group: operation
+            orderIndex: 10
+  - key: system
+    displayName:
+      zh-CN: 系统管理
+      en-US: System
+    orderIndex: 50
+    modules:
+      - key: settings
+        displayName:
+          zh-CN: 服务设置
+          en-US: Service settings
+        resources:
+          - code: nexmux.console.settings:manage
+            displayName:
+              zh-CN: 管理服务设置
+              en-US: Manage service settings
+            group: operation
+            orderIndex: 10
+      - key: audit
+        displayName:
+          zh-CN: 审计
+          en-US: Audit
+        resources:
+          - code: nexmux.console.audit:view
+            displayName:
+              zh-CN: 查看审计日志
+              en-US: View audit logs
+            group: view
+            orderIndex: 10

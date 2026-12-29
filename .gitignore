@@ -37,3 +37,12 @@ logs
 out/
 logsscripts/__pycache__/
 nexmux-ui/tsconfig.tsbuildinfo
+/.openidea/
+
+# Nexmux workspace (phase 1)
+extensions/
+data/
+*.tsbuildinfo
+.module-pack-*
+.plan.json
+dist-module/

@@ -1,0 +1,164 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  background: var(--background, #f8fafc);
+  color: var(--foreground, #0f172a);
+}
+
+.comlino-loading,
+.comlino-not-found,
+.comlino-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 2rem;
+  font-size: 0.95rem;
+  color: var(--muted-foreground, #475569);
+}
+
+.comlino-error {
+  color: var(--destructive, #b91c1c);
+}
+
+/* Nexmux latest Pactor Navigation shell */
+.nexmux-shell {
+  height: 100dvh;
+  width: 100%;
+  background: var(--background, #f8fafc);
+  color: var(--foreground, #0f172a);
+}
+
+.nexmux-shell-content {
+  min-width: 0;
+  overflow: auto;
+  background: var(--background, #f8fafc);
+}
+
+.nexmux-shell-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.15rem 0.25rem;
+  font-weight: 650;
+  color: var(--foreground, #0f172a);
+}
+
+.nexmux-shell-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: 0 0 auto;
+  border-radius: 0.5rem;
+  background: var(--primary, #111827);
+  color: var(--primary-foreground, #ffffff);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.nexmux-shell-brand-title {
+  font-size: 0.95rem;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nexmux-shell-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.nexmux-shell-footer-link {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 0;
+  border-radius: var(--radius-md, 0.5rem);
+  background: transparent;
+  color: var(--muted-foreground, #64748b);
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nexmux-shell-footer-link:hover,
+.nexmux-shell-footer-link[data-active='true'] {
+  background: var(--accent, rgba(15, 23, 42, 0.06));
+  color: var(--foreground, #0f172a);
+}
+
+.nexmux-shell-user {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.45rem 0.5rem;
+  border-top: 1px solid var(--border, rgba(15, 23, 42, 0.08));
+}
+
+.nexmux-shell-user-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--muted, rgba(15, 23, 42, 0.06));
+  color: var(--muted-foreground, #64748b);
+}
+
+.nexmux-shell-user-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.nexmux-shell-user-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--foreground, #0f172a);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nexmux-shell-user-email {
+  font-size: 0.68rem;
+  color: var(--muted-foreground, #64748b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Align the embedded Pactor AppearanceStudio with the page PageHeader */
+.nexmux-appearance-studio .pactor-appearance-page {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.nexmux-appearance-studio .pactor-appearance-head {
+  justify-content: flex-end;
+}
+
+.nexmux-appearance-studio .pactor-appearance-head > div {
+  display: none;
+}

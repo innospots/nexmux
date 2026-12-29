@@ -1,0 +1,13 @@
+dsl: '1.0'
+body:
+  type: NexmuxAppShell
+  props:
+    menus: ${data.session.menus}
+    user: ${data.session.user}
+  events:
+    onNavigate:
+      - action: navigate
+        params:
+          to: ${event}
+  children:
+    - type: PageOutlet

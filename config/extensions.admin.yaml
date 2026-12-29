@@ -1,0 +1,6 @@
+schemaVersion: "1.0"
+extensions:
+  nexmux.console:
+    version: 0.1.0
+    targets:
+      admin: true

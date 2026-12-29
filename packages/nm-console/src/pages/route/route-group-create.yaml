@@ -1,0 +1,225 @@
+dsl: '1.0'
+page:
+  id: route-group-create
+  title: 新建路由组
+  name: routeGroupCreate
+  description: 创建路由组：选择客户、调度策略、路由编排与目标网关入口
+body:
+  type: Page
+  children:
+  - type: Button
+    props:
+      text: 返回
+      variant: link
+      icon: arrow-left
+    events:
+      onClick:
+      - action: navigate
+        params:
+          to: /route-groups
+  - type: PageHeader
+    props:
+      title: 新建路由组
+      description: 按客户组织路由策略；保存后可在详情页发布到绑定的网关入口。
+  - type: Form
+    props:
+      layout: vertical
+      initialValues:
+        strategy: PRIORITY
+        primaryRouteCode: general-chat
+        fallbackRouteCode: finance-pool
+        entranceCode: mobile-app
+    events:
+      onSubmit:
+      - id: createResult
+        action: util.request
+        params:
+          method: POST
+          url: /api/d/route-groups
+          body: ${event}
+      - action: if
+        params:
+          condition: ${actions.createResult == null || actions.createResult.ok == false}
+          then:
+          - action: message
+            params:
+              messageType: error
+              text: '${actions.createResult != null && actions.createResult.error != null ? actions.createResult.error.message : ''创建失败''}'
+      - action: if
+        params:
+          condition: ${actions.createResult != null && actions.createResult.ok != false}
+          then:
+          - action: message
+            params:
+              messageType: success
+              text: 路由组「${event.name}」已创建
+          - action: navigate
+            params:
+              to: /route-groups/${actions.createResult.data.code}
+    children:
+    - type: Card
+      props:
+        title: 基本信息
+      children:
+      - type: Grid
+        props:
+          columns: 2
+          gap: 16
+        children:
+        - type: Field
+          props:
+            label: 路由组名称
+            required: true
+          children:
+          - type: Input
+            props:
+              name: name
+              className: w-full
+              placeholder: 如 企业通用对话
+              rules:
+              - required: true
+                message: 请输入路由组名称
+        - type: Field
+          props:
+            label: 客户
+            required: true
+          children:
+          - type: Input
+            props:
+              name: customerName
+              className: w-full
+              placeholder: 如 星河科技
+              rules:
+              - required: true
+                message: 请输入客户名称
+        - type: Field
+          props:
+            label: 路由组标识（可选）
+            labelHint: 留空自动生成；创建后不可修改
+          children:
+          - type: Input
+            props:
+              name: code
+              className: w-full
+              placeholder: 小写 + 数字 + 连字符，如 enterprise-general
+        - type: Field
+          props:
+            label: 调度策略
+            required: true
+          children:
+          - type: Select
+            props:
+              name: strategy
+              className: w-full [&>span]:w-full [&_[data-slot=select-trigger]]:w-full
+              options:
+              - label: 优先级（主路由优先，失败降级）
+                value: PRIORITY
+              - label: 故障切换（永不卡住）
+                value: FAILOVER
+              - label: 成本优先
+                value: CHEAPEST
+              - label: 最快响应
+                value: FASTEST
+              - label: 均匀分担
+                value: BALANCED
+        - type: Field
+          props:
+            label: 描述
+            className: '[&]:col-span-full'
+          children:
+          - type: Textarea
+            props:
+              name: description
+              className: w-full
+              rows: 3
+              placeholder: 描述该路由组服务的客户与路由策略
+    - type: Card
+      props:
+        title: 路由与网关入口
+      children:
+      - type: Grid
+        props:
+          columns: 2
+          gap: 16
+        children:
+        - type: Field
+          props:
+            label: 主路由
+            required: true
+          children:
+          - type: Select
+            props:
+              name: primaryRouteCode
+              className: w-full [&>span]:w-full [&_[data-slot=select-trigger]]:w-full
+              options:
+              - label: 通用对话路由（general-chat）
+                value: general-chat
+              - label: 金融多模型池（finance-pool）
+                value: finance-pool
+              - label: 代码审查草稿（code-review）
+                value: code-review
+              rules:
+              - required: true
+                message: 请选择主路由
+        - type: Field
+          props:
+            label: 备用路由
+            labelHint: 主路由失败或限流时自动切换
+          children:
+          - type: Select
+            props:
+              name: fallbackRouteCode
+              className: w-full [&>span]:w-full [&_[data-slot=select-trigger]]:w-full
+              options:
+              - label: 无备用路由
+                value: ''
+              - label: 通用对话路由（general-chat）
+                value: general-chat
+              - label: 金融多模型池（finance-pool）
+                value: finance-pool
+              - label: 代码审查草稿（code-review）
+                value: code-review
+        - type: Field
+          props:
+            label: 目标网关入口
+            className: '[&]:col-span-full'
+          children:
+          - type: Select
+            props:
+              name: entranceCode
+              className: w-full [&>span]:w-full [&_[data-slot=select-trigger]]:w-full
+              options:
+              - label: 移动 App 网关入口（星河科技）
+                value: mobile-app
+              - label: Web 门户网关入口（星河科技）
+                value: web-portal
+              - label: Agent 机器人网关入口（轻舟数据）
+                value: agent-bot
+              - label: 数据批处理网关入口（轻舟数据）
+                value: data-job
+      - type: Alert
+        props:
+          showIcon: true
+          variant: info
+          message: 创建后可在详情页点击「发布到网关入口」，将路由组的路由编排发布给绑定的客户网关入口。
+    - type: Flex
+      props:
+        justify: end
+        gap: middle
+      children:
+      - type: Button
+        props:
+          text: 取消
+        events:
+          onClick:
+          - action: navigate
+            params:
+              to: /route-groups
+      - type: Button
+        props:
+          text: 创建路由组
+          icon: save
+          variant: primary
+          submit: true
+access:
+  type: public

@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 已调整（第一阶段：页面端优先 + 全 mock 数据；方案设计阶段） |
+| 状态 | 已实施（第一阶段：页面端优先 + 全量 mock 数据） |
 | 日期 | 2026-12-28 |
 | 分支 | `refactor/comlino`（基于 `develop`） |
 | 输入 | 现有 `nexmux` Java 实现与 `nexmux-ui`、同级 `comlino` / `pactor` 框架工程 |
@@ -248,14 +248,20 @@ apps/shell ──▶ @nexmux/nm-console ──▶ @comlino/*（npm 版本）
 | 4. 页面迁移与优化 | 从 `archive/legacy/code/nexmux-ui` 迁移页面 YAML、客户端组件、皮肤与 sitemap 到 `nm-console`；按最新要求优化页面交互，接入 mock 端点 | 全部页面可打开、主要交互（筛选/详情/新建/编辑/启停/调试/设置）mock 闭环；页面-接口契约测试通过 |
 | 5. 验收与收口 | `pnpm typecheck`、`pnpm test`、`pnpm build`；浏览器逐页冒烟；核对无数据库/无 Java 迁移/无 Runtime 实现 | 门禁全绿；README/AGENTS/本方案与实现一致；记录 mock 范围与后续真实后端替换点 |
 
-第一阶段验收清单：
+第一阶段验收清单（已完成，证据见实施计划与测试）：
 
-- [ ] 最小应用服务可在无数据库、无外部依赖下启动，页面与 mock 接口同源可用。
-- [ ] 页面全部来自 `nm-console` 的 Pactor 页面与客户端组件，`apps/shell` 仅做壳。
-- [ ] 所有 `/api/d/**` 返回 mock 数据，含列表/详情/统计/设置/调试/静态导出所需的读写行为。
-- [ ] 仓库不存在数据库配置、DDL、迁移脚本、Entity/Repository/Service 与 Runtime `/v1` 实现。
-- [ ] `nm-core`、`nm-runtime` 仅占位，不启用、不装配。
-- [ ] 归档目录只读且不参与构建；技能与规范引用保持有效。
+- [x] 最小应用服务可在无数据库、无外部依赖下启动，页面与 mock 接口同源可用（`apps/shell/src/server/app.ts` 使用 `coreServices: false` + 最小 logging/i18n，仅装配 API/Web/HTTP；`apps/shell/test/app.test.ts`）。
+- [x] 页面全部来自 `nm-console` 的 Pactor 页面与客户端组件，`apps/shell` 仅做壳（35 页迁移至 `packages/nm-console/src/pages/`，应用菜单在 `apps/shell/src/server/yaml/sitemap.yaml`）。
+- [x] 所有 `/api/d/**` 返回 mock 数据，含列表/详情/统计/设置/调试/静态导出所需的读写行为（`packages/nm-console/src/server/<feature>/endpoint/` 共 65 条路由；`mock-endpoints.test.ts`、`contract.test.ts`）。
+- [x] 仓库不存在数据库配置、DDL、迁移脚本、Entity/Repository/Service 与 Runtime `/v1` 实现（`src/server` 仅 `mock/` + feature `domain/endpoint/mapper`；contract 边界测试）。
+- [x] `nm-core`、`nm-runtime` 仅占位，不启用、不装配（仅 README，`config/extensions.admin.yaml` 只启用 `nexmux.console`）。
+- [x] 归档目录只读且不参与构建；技能与规范引用保持有效。
+
+实施补充说明：
+
+- Pactor 模块要求非根 `basePath`，`nm-console` 使用 `basePath: /console`；应用访问 `/` 时由 `apps/shell/src/web/main.tsx` 重定向到 `/console` 仪表盘，模块内导航在打包时自动加 `/console` 前缀（`CardLink` 组件同步处理）。
+- Mock 端点当前统一 `access: public`，资源码先在 `resource-catalog.yaml` 与 `contributions.ts` 占位声明；真实 IAM/权限在后续阶段替换。
+- 扩展生命周期：`pnpm setup` = 构建 `nm-console` → `validate/pack/install/plan/apply`（不执行 `migrate`），lock 写入 `config/extensions.admin.lock.yaml`，`apply` 不重启进程。
 
 ## 11. 后续阶段（暂不设计，待页面定型）
 
@@ -282,5 +288,24 @@ apps/shell ──▶ @nexmux/nm-console ──▶ @comlino/*（npm 版本）
 ## 13. 本轮交付
 
 - 分支：`refactor/comlino`。
-- 文档：`docs/refactor-design.md`（本文件，已调整为第一阶段页面端 + mock 方案）。
-- 说明：`README.md`、`AGENTS.md` 同步补充第一阶段口径；本阶段仅做方案调整与工程设计，不执行具体工程建设。
+- 文档：`docs/refactor-design.md`（本文件，第一阶段页面端 + 全量 mock 方案与实施状态）、`docs/superpowers/plans/2026-12-28-nexmux-phase1.md`（实施计划）。
+- 工程：根 pnpm workspace + `apps/shell` 最小运行壳 + `packages/nm-console` 全量页面/客户端/内存 mock 端点 + `packages/nm-core`/`nm-runtime` 占位 + `config/extensions.admin.yaml` 与 `config/extensions.admin.lock.yaml`。
+- 说明：第一阶段不引入数据库、不迁移 Java 代码/数据、不实现真实 IAM 与 Runtime `/v1` 网关；`README.md`、`AGENTS.md` 已同步第一阶段实现口径。
+
+
+## 11. 补充记录（2026-12-28）
+
+- Pactor 依赖统一升级至 `1.80.0`（含新增的 `@pactor-app/appearance`）。
+- 本地启动按用户要求打开本地 SQLite 基线文件 `data/application.db`（WAL/外键 pragma），仅作为启动基线；无实体、无业务表、无迁移，页面数据仍来自 `nm-console` 内存 mock store。
+- 应用整体导航改为 Pactor 最新导航元素：`apps/shell/src/web/host/navigation-shell.tsx` 使用 `NavigationProvider` + `NavigationShell`（`@pactor-app/ui/ui`），`admin.layout.yaml` 改为 `NexmuxAppShell` 布局。
+- 新增「外观与导航」菜单与页面 `packages/nm-console/src/pages/settings/appearance-settings.page.yaml`（`/console/appearance-settings`），客户端通过 `@pactor-app/appearance/react` 的 `AppearanceStudio` 提供外观（颜色模式、主题皮肤、密度、字体）与导航（展开式/轨式/Dock、结构、容器背景等）设置；设置文档由 mock 端点 `GET/POST /api/d/appearance-settings` 读写，并由 `NexmuxAppearanceProvider` 应用到文档与导航。
+
+
+### 菜单与监控重构（2026-12-29）
+
+- 按用户新一轮反馈收敛菜单为两级：一级为 监控概览、模型与路由、观测监控、调试、系统；原独立「模型」菜单移除，模型管理收敛到供应商详情/拉取模型；配置功能保持轻量。
+- 供应商支持「快速接入供应商」表单（仅必要字段），保留详情内模型拉取与模型引用检查。
+- `client` 场景更名为「网关入口」：页面标题/菜单/路由路径（`/gateways`、`/gateway-templates`、`/gateway-debug`）及页面文案统一更名；网关入口数据扩展客户、路由组、网关类型、入口地址等字段（mock 端点内部路径保持兼容）。
+- 新增路由组：`route-group-list/create/detail/edit` 页面与 `/api/d/route-groups` `list/read/create/save`、`POST /api/d/route-groups/:code/publish` mock 端点；支持策略模板、客户路由组、绑定网关入口与发布（发布时同步授权路由到网关入口 mock 数据）。
+- 新增路由监控：`route-monitor` 页面与 `/api/d/route-monitor`，展示路由组健康、路由质量、24h 请求/成功率/延迟/Failover、网关入口与最近路由决策；路由组详情同时展示路由编排、绑定入口及最近决策。
+- 网关入口模板页面强化为按客户类型预置模板（含目标客户类型、网关类型与路由组策略），用于为客户生成专属网关入口。

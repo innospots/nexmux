@@ -1,0 +1,21 @@
+{
+  "nexmux.console.resource.provider.view": "查看供应商",
+  "nexmux.console.resource.provider.manage": "管理供应商",
+  "nexmux.console.resource.model.view": "查看模型",
+  "nexmux.console.resource.model.manage": "管理模型",
+  "nexmux.console.resource.route.view": "查看路由",
+  "nexmux.console.resource.route.manage": "管理路由",
+  "nexmux.console.resource.route.publish": "发布路由",
+  "nexmux.console.resource.client.view": "查看客户端",
+  "nexmux.console.resource.client.manage": "管理客户端",
+  "nexmux.console.resource.client.rotate-secret": "轮换客户端密钥",
+  "nexmux.console.resource.client-template.view": "查看客户端模板",
+  "nexmux.console.resource.client-template.manage": "管理客户端模板",
+  "nexmux.console.resource.ops.view": "查看运行数据",
+  "nexmux.console.resource.debug.invoke": "发起调试调用",
+  "nexmux.console.resource.settings.manage": "管理服务设置",
+  "nexmux.console.resource.audit.view": "查看审计日志",
+  "nexmux.console.mock.notFound": "Mock 记录不存在",
+  "nexmux.console.mock.conflict": "业务键已存在",
+  "nexmux.console.mock.validation": "Mock 参数校验失败"
+}

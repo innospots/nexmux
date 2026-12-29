@@ -7,24 +7,25 @@ Nexmux 是一个企业级模型网关与 Model Console：统一管理上游模�
 本仓库正在基于 [Comlino](../comlino)（TypeScript 全栈扩展框架）与 [Pactor](../pactor)（Server-Driven UI 运行时）重构，分支为 `refactor/comlino`。
 
 - 旧 Java（Maven / Spring / H2）技术栈与 `nexmux-ui`（Next.js）已归档到 [`archive/legacy/`](./archive/legacy/)，**只读参考**，不参与构建、测试与发布。
-- **当前为第一阶段：页面端功能优化 + 全量 mock 数据**。页面原型与功能仍可能变化，后端真实接口与数据库结构暂不冻结：页面 `dataSources` 全部使用 `/api/d/**` mock 端点与内存 mock 数据；不引入数据库、不迁移原始 Java 代码/核心实体、不实现 Runtime 网关。
-- 重构方案见 [`docs/refactor-design.md`](./docs/refactor-design.md)；目标工程骨架将在第一阶段实施时按方案落地。
-- 当前根目录尚未初始化 pnpm workspace；下文“目标结构”“命令”均指重构后的工程形态。
+- **当前为第一阶段：页面端功能优化 + 全量 mock 数据**。页面原型与功能仍可能变化，后端真实接口与数据库结构暂不冻结：页面 `dataSources` 全部使用 `/api/d/**` mock 端点与内存 mock 数据；服务启动仅打开本地 SQLite 基线文件（`data/application.db`，无实体/无业务表/无迁移），不迁移原始 Java 代码/核心实体、不实现 Runtime 网关。
+- 重构方案见 [`docs/refactor-design.md`](./docs/refactor-design.md)。
+- 第一阶段工程骨架已按方案落地：pnpm workspace、最小可运行 `apps/shell`（端口 `8082`，本地 SQLite 基线、无真实 IAM）、`packages/nm-console`（41 个 Pactor 页面 + 客户端组件/动作 + 全量 `/api/d/**` 内存 mock 端点）、`packages/nm-core` / `packages/nm-runtime` 占位目录、`config/extensions.admin.yaml` 与 lock。
+- 模块 `basePath` 为 `/console`（访问 `/` 自动进入 `/console` 仪表盘）；mock 数据来自 `packages/nm-console/src/server/mock/`，进程重启恢复 fixtures。整体导航采用 Pactor 1.80 最新 Navigation 元素，并新增「外观与导航」页面（基于 `@pactor-app/appearance` 的 AppearanceStudio，支持主题、字体、导航形态与容器背景配置）。业务菜单按两级收敛为「模型与路由 / 观测监控 / 调试 / 系统」：重点提供供应商快速接入、路由组与网关入口（原客户端）发布、路由监控与网关入口用量；原独立模型菜单收敛到供应商详情中的模型管理。第一阶段不包含业务表/迁移/实体/仓储/服务层与 Runtime `/v1/**`。
+- 第一阶段实施计划与验收记录见 [`docs/superpowers/plans/2026-12-28-nexmux-phase1.md`](./docs/superpowers/plans/2026-12-28-nexmux-phase1.md)。
 
 ## 目标形态
 
 ```text
 nexmux/
 ├── apps/
-│   └── shell/              # 唯一运行壳（admin realm）：登录、布局、菜单、Pactor host、装配
+│   └── shell/              # 唯一运行壳（admin realm）：最小 Cordis 组合根、布局/菜单、Pactor host、静态资源
 ├── packages/
 │   ├── nm-core/            # 领域核心（第一阶段仅占位，无实体/迁移/服务）
-│   ├── nm-console/         # 第一阶段核心：页面 + 客户端组件 + /api/d/** mock 端点
+│   ├── nm-console/         # 第一阶段核心：41 个页面 + 客户端组件/动作 + /api/d/** mock 端点
 │   └── nm-runtime/         # 模型网关（第一阶段仅占位，无网关实现）
-├── config/                 # 扩展期望状态与 lock（extensions.admin.yaml / lock）
-├── database/               # 数据库方言与迁移说明
-├── docs/                   # 重构方案与新架构文档
-├── scripts/                # 构建、扩展安装、发布与端测脚本
+├── config/                 # 扩展期望状态与 lock（extensions.admin.yaml / extensions.admin.lock.yaml）
+├── docs/                   # 重构方案、实施计划与新架构文档
+├── scripts/                # 扩展打包/安装/apply 脚本（install-extension.mjs）
 └── archive/legacy/         # 旧代码与旧文档（只读）
 ```
 
@@ -102,16 +103,21 @@ apps/shell ──▶ @nexmux/nm-console ──┐
 
 完整规范索引见 [`../comlino/skills/cml-check/references/README.md`](../comlino/skills/cml-check/references/README.md)（GitHub：<https://github.com/innospots/comlino/blob/main/skills/cml-check/references/README.md>）。
 
-## 常用命令（目标工程初始化后）
+## 常用命令
 
 ```bash
 pnpm install
+pnpm setup          # 构建 nm-console → validate/pack/install/plan/apply 扩展（不执行 migrate）
+pnpm dev            # setup + shell dev（Vite middleware + API，单端口 8082，本地 SQLite 基线）
 pnpm typecheck
 pnpm test
-pnpm build
-comlino extension plan --target admin
-comlino db migrate
+pnpm build          # setup + shell 生产构建（dist/web + dist/server）
+pnpm start          # 生产模式启动 dist/server/main.js（读取 config/extensions.admin.lock.yaml）
+pnpm exec comlino extension validate packages/nm-console
+pnpm exec comlino extension explain packages/nm-console
 ```
+
+> 本阶段没有业务数据表与迁移步骤（不使用 `comlino db migrate`）；启动时仅打开本地 SQLite 基线 `data/application.db`，扩展 `apply` 只写 lock，重启生效。
 
 ## 文档与归档
 

@@ -1359,6 +1359,38 @@ function createProviderModelActions(): Record<string, DebugAction> {
       // 失败项作为数据返回（非动作失败），供 DSL 分别提示成功/失败
       return { ok: true, data: { created, failures } };
     },
+    /**
+     * 应用拉取结果（params.providerCode）：未勾选时拉取全部，勾选时仅启用选中的动态模型。
+     * data = { mode, appliedModelIds, created, enabled, cached, selectedModelIds }
+     */
+    "providerModels.applyPull": async (action, ctx) => {
+      const providerCode = str(action.params?.providerCode);
+      const selected = readSelected(ctx).map((row) => row.id);
+      try {
+        const response = await fetch(
+          `/api/d/providers/${encodeURIComponent(providerCode)}/pull-models/apply`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ selectedModelIds: selected }),
+          }
+        );
+        const payload = (await response.json().catch(() => ({}))) as {
+          success?: boolean;
+          data?: unknown;
+          message?: string;
+          error?: string;
+        };
+        if (!response.ok || payload.success === false) {
+          throw new Error(payload.message ?? payload.error ?? `HTTP ${response.status}`);
+        }
+        ctx.context.state.set({ pullSelected: [] });
+        return { ok: true, data: payload.data ?? { mode: selected.length > 0 ? "selected" : "all", appliedModelIds: selected } };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e : new Error(String(e)) };
+      }
+    },
     /** 导入单个模型（params.values 表单值 + params.providerCode） */
     "providerModels.importOne": async (action) => {
       const p = action.params ?? {};

@@ -120,7 +120,7 @@ describe('page and mock API contract', () => {
   const pages = pageFiles.map((file) => ({ file, data: readYaml<Record<string, unknown>>(file) }))
 
   it('declares every module page in sitemap and migrates all legacy pages', () => {
-    expect(sitemap.pages.length).toBe(41)
+    expect(sitemap.pages.length).toBe(43)
     const pageIds = new Set(pages.map(({ data }) => (data.page as { id: string }).id))
     for (const entry of sitemap.pages) {
       expect(pageIds.has(entry.id)).toBe(true)
@@ -128,6 +128,8 @@ describe('page and mock API contract', () => {
     expect(pageIds.has('login')).toBe(true)
     expect(pageIds.has('dashboard')).toBe(true)
     expect(pageIds.has('provider-detail')).toBe(true)
+    expect(pageIds.has('provider-catalog')).toBe(true)
+    expect(pageIds.has('provider-connect')).toBe(true)
     expect(pageIds.has('route-edit')).toBe(true)
     expect(pageIds.has('client-template-edit')).toBe(true)
     expect(pageIds.has('service-settings')).toBe(true)

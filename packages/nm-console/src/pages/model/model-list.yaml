@@ -40,7 +40,7 @@ body:
   - type: PageHeader
     props:
       title: 模型
-      description: 维护对网关入口暴露的模型。从目录导入，或新建空白模型。
+      description: 维护对网关入口暴露的模型；在供应商详情中获取最新模型列表后同步。
   - type: Card
     children:
     - type: Flex
@@ -50,23 +50,16 @@ body:
       children:
       - type: Flex
         props:
-          align: center
-          gap: small
-          className: h-9 rounded-md border bg-background px-3
           style:
             flex: 1
         children:
-        - type: Icon
-          props:
-            name: search
-            className: text-muted-foreground
         - type: Input
           props:
             value: ${state.keyword}
+            search: true
+            allowClear: true
             placeholder: 搜索模型编码或名称
-            className: border-0 bg-transparent px-0 shadow-none focus-visible:ring-0
-            style:
-              flex: 1
+            className: w-full
           events:
             onChange:
             - action: setState
@@ -186,7 +179,7 @@ body:
                   className: text-base
               - type: Text
                 props:
-                  text: 从目录导入，或新建空白模型
+                  text: 通过供应商详情获取最新模型，或新建空白模型
                   type: secondary
                   className: text-sm
           - type: Flex
@@ -196,105 +189,7 @@ body:
             children:
             - type: Button
               props:
-                text: 导入
-                icon: download
-                variant: default
-                style:
-                  flex: 1
-              events:
-                onClick:
-                - id: importResult
-                  action: overlay.open
-                  params:
-                    overlay:
-                      type: modal
-                      title: 导入模型
-                      width: 560
-                      content:
-                        type: Form
-                        props:
-                          name: importWizard
-                        events:
-                          onSubmit:
-                          - action: overlay.close
-                            params:
-                              payload:
-                                ok: true
-                        children:
-                        - type: Alert
-                          props:
-                            showIcon: true
-                            variant: info
-                            className: mb-4
-                            message: 从已配置 Provider 的模型目录批量导入：选择 Provider 与模型类型后，从目录勾选模型并批量创建。
-                        - type: Field
-                          props:
-                            label: Provider
-                            required: true
-                          children:
-                          - type: Select
-                            props:
-                              name: provider
-                              options:
-                              - label: 阿里云百炼
-                                value: dashscope
-                              - label: Google Gemini
-                                value: gemini
-                              - label: OpenAI
-                                value: openai
-                              controlClassName: w-full [&_[data-slot=select-trigger]]:w-full
-                              rules:
-                              - required: true
-                                message: 请选择 Provider
-                        - type: Field
-                          props:
-                            label: 模型类型
-                            required: true
-                          children:
-                          - type: Select
-                            props:
-                              name: modelType
-                              value: LLM
-                              options:
-                              - label: 大语言模型
-                                value: LLM
-                              - label: 文生图
-                                value: Image
-                              - label: 音频
-                                value: Audio
-                              - label: Embedding
-                                value: Embedding
-                              controlClassName: w-full [&_[data-slot=select-trigger]]:w-full
-                              rules:
-                              - required: true
-                                message: 请选择模型类型
-                        - type: Flex
-                          props:
-                            justify: end
-                            gap: middle
-                          children:
-                          - type: Button
-                            props:
-                              text: 取消
-                            events:
-                              onClick:
-                              - action: overlay.close
-                          - type: Button
-                            props:
-                              text: 下一步：选择目录模型
-                              variant: primary
-                              submit: true
-                - action: if
-                  params:
-                    condition: ${actions.importResult.ok}
-                    then:
-                    - action: message
-                      params:
-                        messageType: info
-                        text: 目录模型批量导入暂未开放（后端目录端点未建，已列入任务清单）；可先在 Provider 详情页拉取/导入单个模型
-            - type: Button
-              props:
-                text: 新建
+                text: 新建模型
                 icon: plus
                 variant: primary
                 style:
@@ -546,6 +441,6 @@ body:
     when: ${data.models.items != null && data.models.items.length == 0}
     props:
       title: 无匹配模型
-      description: 调整类型或厂商筛选后重试；也可以从已配置的 Provider 导入模型
+      description: 调整类型或厂商筛选后重试；也可以新建空白模型
 access:
   type: public

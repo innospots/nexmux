@@ -2,7 +2,7 @@ import type { AuditRecord } from '../audit/domain/vo/audit.vo.js'
 import type { ClientRecord, ClientTemplateRecord } from '../access/domain/vo/access.vo.js'
 import type { CallLogRecord, CostRecord } from '../ops/domain/vo/ops.vo.js'
 import type { ModelRecord } from '../model/domain/vo/model.vo.js'
-import type { ProviderRecord } from '../provider/domain/vo/provider.vo.js'
+import type { ProviderRecord, PullModelRowVo } from '../provider/domain/vo/provider.vo.js'
 import type { RouteDecisionVo, RouteGroupRecord, RouteGroupTemplateVo, RouteMetricSeed } from '../route/domain/vo/route-group.vo.js'
 import type { RouteRecord, RouteVersionVo } from '../route/domain/vo/route.vo.js'
 import type { ServiceSettingsVo } from '../settings/domain/vo/settings.vo.js'
@@ -36,9 +36,19 @@ export interface MockUsageState<T> {
   summary: { standard: string; billed: string; cost: string }
 }
 
+export interface ProviderModelCacheEntry {
+  items: PullModelRowVo[]
+  fetchedAt: string
+  expiresAt: string
+  expiresAtMs: number
+  ttlSeconds: number
+}
+
 /** All in-memory mock state. Restored to fixtures on process restart / reset(). */
 export interface MockState {
   providers: ProviderRecord[]
+  /** Per-provider upstream model catalog cache (prototype: in-memory, TTL 5 min). */
+  providerModelCache: Record<string, ProviderModelCacheEntry>
   models: ModelRecord[]
   routes: RouteRecord[]
   routeVersions: Record<string, RouteVersionVo[]>
@@ -67,6 +77,7 @@ export function createInitialMockState(): MockState {
   const routeGroupSeed = createRouteGroupsFixture()
   return {
     providers: createProviderFixtures(),
+    providerModelCache: {},
     models: createModelFixtures(),
     routes: routeSeed.routes,
     routeVersions: routeSeed.versions,

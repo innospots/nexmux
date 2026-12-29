@@ -100,12 +100,24 @@ menus:
     type: page
     pageId: nexmux.console:audit-list
     title: 审计
+- id: provider-catalog
+  type: page
+  pageId: nexmux.console:provider-catalog
+  hidden: true
+  activeMenu: providers
+  title: 供应商库
+- id: provider-connect
+  type: page
+  pageId: nexmux.console:provider-connect
+  hidden: true
+  activeMenu: providers
+  title: 接入供应商
 - id: provider-create
   type: page
   pageId: nexmux.console:provider-create
   hidden: true
   activeMenu: providers
-  title: 快速接入供应商
+  title: 自定义供应商
 - id: provider-detail
   type: page
   pageId: nexmux.console:provider-detail
@@ -118,6 +130,12 @@ menus:
   hidden: true
   activeMenu: providers
   title: 编辑供应商
+- id: model-list
+  type: page
+  pageId: nexmux.console:model-list
+  hidden: true
+  activeMenu: providers
+  title: 模型
 - id: model-create
   type: page
   pageId: nexmux.console:model-create

@@ -22,6 +22,16 @@ pages:
   title: 供应商
   version: 1
   lazy: true
+- id: provider-catalog
+  path: /providers/catalog
+  title: 供应商库
+  version: 1
+  lazy: true
+- id: provider-connect
+  path: /providers/connect/:template
+  title: 接入供应商
+  version: 1
+  lazy: true
 - id: provider-create
   path: /providers/new
   title: 快速接入供应商

@@ -15,6 +15,10 @@ export function registerPullProviderModelsEndpoint(context: Context, store: Mock
     tags: ['nexmux-console', 'provider'],
     access: { type: 'public' },
     schema: {},
-    handler: (request) => pullProviderModels(store, paramsOf(request).code ?? "")
+    handler: (request) => {
+      const query = queryOf(request)
+      const refresh = query.refresh === true || query.refresh === 'true' || query.refresh === '1'
+      return pullProviderModels(store, paramsOf(request).code ?? '', { refresh })
+    }
   })
 }

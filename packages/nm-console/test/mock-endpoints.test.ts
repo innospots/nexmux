@@ -27,6 +27,59 @@ describe('mock provider endpoints', () => {
 
     const keyword = await invoke(api, { method: 'GET', path: '/api/d/providers', query: { keyword: 'anthropic' } })
     expect((keyword.result as { items: Array<{ code: string }> }).items.map((item) => item.code)).toEqual(['anthropic'])
+
+    const rows = (all.result as { items: Array<{ code: string; available: boolean; availableModelCount: number; modelCount: number }> }).items
+    const openai = rows.find((item) => item.code === 'openai')
+    expect(openai).toMatchObject({ available: true, availableModelCount: 2 })
+    const dashscope = rows.find((item) => item.code === 'dashscope')
+    expect(dashscope).toMatchObject({ available: false, availableModelCount: 0 })
+  })
+
+  it('lists curated provider templates and connects one with prefilled basics', async () => {
+    const { api } = setup()
+    const catalog = await invoke(api, { method: 'GET', path: '/api/d/provider-templates', query: { category: 'relay' } })
+    const catalogBody = catalog.result as {
+      items: Array<{ code: string; installed: boolean; icon: string; models: string[]; category: string }>
+      counts: { all: number; installed: number; available: number }
+      filters: { category: Array<{ value: string }> }
+    }
+    expect(catalogBody.items.length).toBeGreaterThan(0)
+    expect(catalogBody.items.every((item) => item.category === 'relay' && item.installed === false && item.icon !== '')).toBe(true)
+    expect(catalogBody.filters.category.map((item) => item.value)).toEqual(['all', 'vendor', 'cloud', 'relay', 'local'])
+    expect(catalogBody.counts.installed).toBe(6)
+
+    const detail = await invoke(api, { method: 'GET', path: '/api/d/provider-templates/openai' })
+    expect(detail.result).toMatchObject({ code: 'openai', installed: true, icon: 'zap', protocol: 'openai-responses' })
+    await expectError(invoke(api, { method: 'GET', path: '/api/d/provider-templates/missing' }), 'RESOURCE.NOT_FOUND')
+
+    const created = await invoke(api, {
+      method: 'POST',
+      path: '/api/d/ops/provider-create',
+      body: { templateCode: 'google-gemini', apiKey: 'gemini-secret' }
+    })
+    const provider = created.result as { code: string; icon: string; protocol: string; available: boolean; availableModelCount: number; status: string; keyStatus: string }
+    expect(provider).toMatchObject({
+      code: 'google-gemini',
+      icon: 'globe',
+      protocol: 'google-generative-ai',
+      available: true,
+      availableModelCount: 2,
+      status: 'enabled',
+      keyStatus: 'configured'
+    })
+    const after = await invoke(api, { method: 'GET', path: '/api/d/provider-templates/google-gemini' })
+    expect(after.result).toMatchObject({ installed: true, installedProviderCode: 'google-gemini', installedAvailable: true })
+    const duplicated = await invoke(api, {
+      method: 'POST',
+      path: '/api/d/ops/provider-create',
+      body: { templateCode: 'google-gemini', apiKey: 'again' }
+    })
+    expect(duplicated.result).toMatchObject({
+      code: 'google-gemini-2',
+      displayName: 'Google Gemini 2',
+      available: true,
+      availableModelCount: 2
+    })
   })
 
   it('supports provider detail, create conflict and status toggles', async () => {
@@ -54,9 +107,178 @@ describe('mock provider endpoints', () => {
     expect((disabled.result as { status: string }).status).toBe('disabled')
     const enabled = await invoke(api, { method: 'POST', path: '/api/d/ops/provider-enable', query: { code: 'acme' } })
     expect((enabled.result as { status: string }).status).toBe('enabled')
+
+    const custom = await invoke(api, {
+      method: 'POST',
+      path: '/api/d/ops/provider-create',
+      body: {
+        displayName: 'Relay X',
+        baseUrl: 'https://relay.example.com/v1',
+        defaultProtocol: 'anthropic-messages',
+        icon: 'network',
+        apiKey: 'relay-secret',
+        models: 'claude-sonnet-4, claude-haiku-4',
+        priceMultiplier: '1.2',
+        retryCount: 2
+      }
+    })
+    expect(custom.result).toMatchObject({
+      code: 'relay-x',
+      icon: 'network',
+      protocol: 'anthropic-messages',
+      available: true,
+      availableModelCount: 2,
+      advanced: { priceMultiplier: '1.2', retryCount: 2 }
+    })
+
+    const saved = await invoke(api, {
+      method: 'POST',
+      path: '/api/d/ops/provider-save',
+      query: { code: 'openai' },
+      body: {
+        displayName: 'OpenAI',
+        contextWindow: '256k',
+        priceMultiplier: '1.5',
+        keyItems: [
+          { id: 'k1', name: '主密钥', masked: 'sk-••••••••a1', enabled: true },
+          { id: 'k2', name: '备用密钥', masked: 'sk-••••••••b2', enabled: false }
+        ],
+        headers: 'X-Tenant-Id: demo',
+        timeMultipliers: [
+          { id: 'slot-1', days: ['mon', 'wed'], start: '22:00', end: '06:00', rate: '0.8', scope: 'all', modelIds: [] },
+          { id: 'slot-2', days: [], start: '09:00', end: '12:00', rate: '1.5', scope: 'models', modelIds: ['gpt-4o'] }
+        ]
+      }
+    })
+    expect(saved.result).toMatchObject({
+      code: 'openai',
+      maskedKey: '•••••••• (1/2 个密钥生效)',
+      advanced: { contextWindow: '256k', priceMultiplier: '1.5', headers: 'X-Tenant-Id: demo' }
+    })
+    expect((saved.result as { advanced: { keyItems: Array<{ enabled: boolean }>; timeMultipliers: unknown[] } }).advanced.keyItems.length).toBe(2)
+    expect((saved.result as { advanced: { timeMultipliers: unknown[] } }).advanced.timeMultipliers.length).toBe(2)
+    expect((saved.result as { timeMultipliersText: string }).timeMultipliersText).toContain('周一、周三 22:00-06:00 ×0.8 · 整体')
+    expect((saved.result as { timeMultipliersText: string }).timeMultipliersText).toContain('每天 09:00-12:00 ×1.5 · 指定模型（gpt-4o）')
   })
 
-  it('returns raw connection-test results and pull-model rows', async () => {
+  it('supports quick onboarding: detect protocol, validate key/model, discover models and fetch icon', async () => {
+    const { api } = setup()
+    const detected = await invoke(api, { method: 'POST', path: '/api/d/ops/provider-detect-protocol', body: { baseUrl: 'https://api.anthropic.com/v1' } })
+    expect(detected.result).toMatchObject({ protocol: 'anthropic-messages', label: 'Anthropic 兼容' })
+
+    const ok = await invoke(api, {
+      method: 'POST',
+      path: '/api/d/ops/provider-quick-test',
+      body: { baseUrl: 'https://api.openai.com/v1', protocol: 'openai-responses', apiKey: 'sk-valid-key' }
+    })
+    expect(ok.result).toMatchObject({ ok: true, protocolOk: true, keyOk: true, modelOk: true })
+
+    const badKey = await invoke(api, {
+      method: 'POST',
+      path: '/api/d/ops/provider-quick-test',
+      body: { baseUrl: 'https://api.openai.com/v1', protocol: 'openai-responses', apiKey: 'invalid-key' }
+    })
+    expect(badKey.result).toMatchObject({ ok: false, protocolOk: true, keyOk: false })
+
+    const badModel = await invoke(api, {
+      method: 'POST',
+      path: '/api/d/ops/provider-quick-test',
+      body: { baseUrl: 'https://api.openai.com/v1', protocol: 'openai-responses', apiKey: 'sk-valid-key', model: 'invalid-model' }
+    })
+    expect(badModel.result).toMatchObject({ ok: false, keyOk: true, modelOk: false })
+
+    const discovered = await invoke(api, {
+      method: 'POST',
+      path: '/api/d/ops/provider-discover-models',
+      body: { baseUrl: 'https://api.openai.com/v1', protocol: 'openai-completions', apiKey: 'sk-valid-key' }
+    })
+    expect((discovered.result as { items: Array<{ id: string }> }).items.map((item) => item.id)).toContain('gpt-4o')
+
+    const icon = await invoke(api, { method: 'POST', path: '/api/d/ops/provider-fetch-icon', body: { baseUrl: 'https://api.anthropic.com/v1' } })
+    expect(icon.result).toMatchObject({ icon: 'sparkles', host: 'api.anthropic.com' })
+  })
+
+  it('exposes grouped model catalog view with manual add, model test and cache clear', async () => {
+    const { api } = setup()
+    const view = await invoke(api, { method: 'GET', path: '/api/d/providers/openai/models-view' })
+    const body = view.result as {
+      groups: Array<{ label: string; models: Array<{ id: string; selected: boolean; contextLabel: string }> }>
+      filters: Array<{ value: string }>
+      total: number
+      selectedCount: number
+      cached: boolean
+    }
+    expect(body.filters.map((item) => item.value)).toEqual(['all', 'selected'])
+    expect(body.groups.length).toBeGreaterThan(1)
+    expect(body.total).toBeGreaterThanOrEqual(2)
+    expect(body.selectedCount).toBeGreaterThan(0)
+    expect(body.cached).toBe(false)
+
+    const selectedOnly = await invoke(api, { method: 'GET', path: '/api/d/providers/openai/models-view', query: { filter: 'selected' } })
+    const selectedBody = selectedOnly.result as { groups: Array<{ models: Array<{ selected: boolean }> }>; filteredTotal: number }
+    expect(selectedBody.groups.flatMap((group) => group.models).every((model) => model.selected)).toBe(true)
+
+    const checkOk = await invoke(api, { method: 'POST', path: '/api/d/providers/openai/models-check', body: { modelId: 'gpt-4o' } })
+    expect(checkOk.result).toMatchObject({ id: 'gpt-4o', ok: true })
+    const checkFail = await invoke(api, { method: 'POST', path: '/api/d/providers/openai/models-check', body: { modelId: 'invalid-model' } })
+    expect(checkFail.result).toMatchObject({ id: 'invalid-model', ok: false })
+
+    const added = await invoke(api, { method: 'POST', path: '/api/d/providers/openai/models-add', body: { modelId: 'gpt-5-preview' } })
+    expect(added.result).toMatchObject({ id: 'gpt-5-preview', name: 'gpt-5-preview', selected: true })
+
+    const savedSettings = await invoke(api, {
+      method: 'POST',
+      path: '/api/d/providers/openai/models-settings',
+      body: {
+        modelId: 'gpt-4o',
+        settings: {
+          displayName: 'GPT-4o 主力',
+          aliasOf: 'gpt-4o',
+          contextWindow: '256000',
+          maxOutput: '32768',
+          reasoningEffort: 'high',
+          priceInput: '2.5',
+          priceOutput: '10',
+          priceCacheRead: '1.25',
+          priceCacheWrite: '0',
+          priceLongContext: '5',
+          supportsImage: true,
+          protocol: 'openai-responses',
+          thinkingLevels: ['medium', 'high'],
+          headers: [{ key: 'X-Tenant', value: 'demo' }],
+          systemPrompt: '你是模型路由助手'
+        }
+      }
+    })
+    expect(savedSettings.result).toMatchObject({
+      id: 'gpt-4o',
+      name: 'GPT-4o 主力',
+      configured: true,
+      settings: {
+        displayName: 'GPT-4o 主力',
+        reasoningEffort: 'high',
+        supportsImage: true,
+        protocol: 'openai-responses',
+        thinkingLevels: ['medium', 'high']
+      }
+    })
+    const viewAfterSave = await invoke(api, { method: 'GET', path: '/api/d/providers/openai/models-view' })
+    const gpt4o = (viewAfterSave.result as { groups: Array<{ models: Array<{ id: string; configured: boolean; name: string }> }> }).groups
+      .flatMap((group) => group.models)
+      .find((model) => model.id === 'gpt-4o')
+    expect(gpt4o).toMatchObject({ configured: true, name: 'GPT-4o 主力' })
+
+    const tested = await invoke(api, { method: 'POST', path: '/api/d/providers/openai/models-test', body: {} })
+    expect(tested.result).toMatchObject({ failed: 0 })
+    expect((tested.result as { passed: number; results: unknown[] }).results.length).toBeGreaterThan(0)
+
+    await invoke(api, { method: 'GET', path: '/api/d/providers/openai/pull-models' })
+    await invoke(api, { method: 'POST', path: '/api/d/providers/openai/model-cache/clear', body: {} })
+    const afterClear = await invoke(api, { method: 'GET', path: '/api/d/providers/openai/models-view' })
+    expect((afterClear.result as { cached: boolean }).cached).toBe(false)
+  })
+
+  it('returns raw connection-test results and cached pull-model catalog with dynamic selection', async () => {
     const { api } = setup()
     const ok = await invoke(api, { method: 'POST', path: '/api/d/ops/provider-connection-test', query: { code: 'openai' } })
     expect(ok.result).toMatchObject({ ok: true })
@@ -64,9 +286,44 @@ describe('mock provider endpoints', () => {
     expect(fail.result).toMatchObject({ ok: false })
 
     const pull = await invoke(api, { method: 'GET', path: '/api/d/providers/openai/pull-models' })
-    const rows = pull.result as Array<{ id: string; local: string }>
-    expect(rows.length).toBeGreaterThan(0)
-    expect(rows.every((row) => row.local === '已存在' || row.local === '新增')).toBe(true)
+    const first = pull.result as {
+      items: Array<{ id: string; local: string; enabled?: boolean }>
+      total: number
+      cached: boolean
+      ttlSeconds: number
+    }
+    expect(first.items.length).toBeGreaterThan(0)
+    expect(first.items.every((row) => row.local === '已存在' || row.local === '新增')).toBe(true)
+    expect(first.cached).toBe(false)
+    expect(first.ttlSeconds).toBe(300)
+
+    const cached = await invoke(api, { method: 'GET', path: '/api/d/providers/openai/pull-models' })
+    expect((cached.result as { cached: boolean }).cached).toBe(true)
+    const refreshed = await invoke(api, { method: 'GET', path: '/api/d/providers/openai/pull-models', query: { refresh: 'true' } })
+    expect((refreshed.result as { cached: boolean }).cached).toBe(false)
+
+    // Empty selection => pull and enable all catalog models.
+    const all = await invoke(api, { method: 'POST', path: '/api/d/providers/openai/pull-models/apply', body: { selectedModelIds: [] } })
+    expect(all.result).toMatchObject({ providerCode: 'openai', mode: 'all', selectedModelIds: [], cached: true })
+    expect((all.result as { enabled: number }).enabled).toBe(first.total)
+
+    // Non-empty selection => provider only uses the chosen dynamic models.
+    const selected = await invoke(api, {
+      method: 'POST',
+      path: '/api/d/providers/openai/pull-models/apply',
+      body: { selectedModelIds: ['gpt-4.1', 'o3-mini'] }
+    })
+    expect(selected.result).toMatchObject({
+      providerCode: 'openai',
+      mode: 'selected',
+      appliedModelIds: ['gpt-4.1', 'o3-mini'],
+      selectedModelIds: ['gpt-4.1', 'o3-mini']
+    })
+    const detail = await invoke(api, { method: 'GET', path: '/api/d/providers/openai' })
+    const record = detail.result as { availableModelCount: number; modelCount: number; advanced: { selectedModelIds: string[] } }
+    expect(record.availableModelCount).toBe(2)
+    expect(record.modelCount).toBe(first.total)
+    expect(record.advanced.selectedModelIds).toEqual(['gpt-4.1', 'o3-mini'])
   })
 })
 

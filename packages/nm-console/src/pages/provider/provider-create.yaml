@@ -1,198 +1,30 @@
 dsl: '1.0'
 page:
   id: provider-create
-  title: 快速接入供应商
+  title: 自定义供应商
   name: providerForm
-  description: 模型与路由 / 供应商：简化配置，填写必要凭证即可快速接入
+  description: 模型与路由 / 供应商：快速验证并接入自定义供应商
 body:
   type: Page
   children:
-  - type: Button
-    props:
-      text: 返回
-      variant: link
-      icon: arrow-left
-    events:
-      onClick:
-      - action: navigate
-        params:
-          to: /providers
   - type: PageHeader
     props:
-      title: 快速接入供应商
-      description: 只填必要信息即可接入上游模型供应商；高级协议与代理配置可在保存后按需调整。
-  - type: Alert
-    props:
-      showIcon: true
-      variant: info
-      message: 接入流程：填写供应商名称、Base URL 与 API Key → 保存 → 在详情页拉取模型 → 在路由组中发布到客户网关入口。
-  - type: Form
-    props:
-      layout: vertical
-      initialValues:
-        providerType: CLOUD
-        defaultProtocol: openai-completions
-        status: enabled
-        timeoutMs: 60000
-        capabilityExtension: "{\n  \"supports_streaming\": true\n}"
-        description: ''
-    events:
-      onSubmit:
-      - id: createResult
-        action: util.request
-        params:
-          method: POST
-          url: /api/d/ops/provider-create
-          body: ${event}
-      - action: if
-        params:
-          condition: ${actions.createResult == null || actions.createResult.ok == false}
-          then:
-          - action: message
-            params:
-              messageType: error
-              text: '${actions.createResult != null && actions.createResult.error != null ? actions.createResult.error.message : ''接入失败''}'
-      - action: if
-        params:
-          condition: ${actions.createResult != null && actions.createResult.ok != false}
-          then:
-          - action: message
-            params:
-              messageType: success
-              text: 供应商「${event.displayName}」已接入，请继续拉取模型
-          - action: navigate
-            params:
-              to: /providers/${actions.createResult.data.code}
+      title: 自定义供应商
+      description: 快速完成名称、Base URL、协议、API Key、图标与模型验证；验证通过后立即接入，高级参数可在编辑页继续设置。
     children:
-    - type: Card
+    - type: Button
       props:
-        title: 接入信息
-      children:
-      - type: Grid
-        props:
-          columns: 2
-          gap: 16
-          className: '[&>[data-slot=grid-item]:last-child]:col-span-full'
-        children:
-        - type: Field
-          props:
-            label: 供应商标识
-            required: true
-            labelHint: 小写字母/数字/连字符，创建后不可修改
-          children:
-          - type: Input
-            props:
-              name: providerCode
-              className: w-full
-              placeholder: 如 openai、deepseek
-              rules:
-              - required: true
-                message: 请输入供应商标识
-        - type: Field
-          props:
-            label: 供应商名称
-            required: true
-          children:
-          - type: Input
-            props:
-              name: displayName
-              className: w-full
-              placeholder: 如 OpenAI
-              rules:
-              - required: true
-                message: 请输入供应商名称
-        - type: Field
-          props:
-            label: Base URL
-            required: true
-          children:
-          - type: Input
-            props:
-              name: baseUrl
-              className: w-full
-              placeholder: https://api.openai.com/v1
-              rules:
-              - required: true
-                message: 请输入 Base URL
-        - type: Field
-          props:
-            label: API Key
-            required: true
-            labelHint: 保存后不可查看明文
-          children:
-          - type: Input
-            props:
-              name: apiKey
-              className: w-full
-              type: password
-              placeholder: 填写上游 API Key
-              rules:
-              - required: true
-                message: 请输入 API Key
-        - type: Field
-          props:
-            label: 接入模板
-            labelHint: 默认使用 OpenAI 兼容协议
-          children:
-          - type: Select
-            props:
-              name: providerType
-              className: w-full [&>span]:w-full [&_[data-slot=select-trigger]]:w-full
-              options:
-              - label: OpenAI 兼容（云服务）
-                value: CLOUD
-              - label: 私有化 / 本地部署
-                value: PRIVATE
-              - label: 自定义
-                value: CUSTOM
-        - type: Field
-          props:
-            label: 默认协议
-          children:
-          - type: Select
-            props:
-              name: defaultProtocol
-              className: w-full [&>span]:w-full [&_[data-slot=select-trigger]]:w-full
-              options:
-              - label: OpenAI / Chat Completions
-                value: openai-completions
-              - label: OpenAI / Responses
-                value: openai-responses
-              - label: Anthropic / Messages
-                value: anthropic-messages
-              - label: Google Gemini
-                value: google-generative-ai
-        - type: Field
-          props:
-            label: 备注
-            className: '[&]:col-span-full'
-          children:
-          - type: Textarea
-            props:
-              name: description
-              className: w-full
-              rows: 2
-              placeholder: 可选，说明用途或接入范围
-    - type: Flex
-      props:
-        justify: end
-        gap: middle
-        className: mt-4
-      children:
-      - type: Button
-        props:
-          text: 取消
-          icon: x
-        events:
-          onClick:
-          - action: navigate
-            params:
-              to: /providers
-      - type: Button
-        props:
-          text: 快速接入并保存
-          icon: save
-          variant: primary
-          submit: true
+        text: 从供应商库选择
+        variant: outline
+        size: small
+        icon: library
+      events:
+        onClick:
+        - action: navigate
+          params:
+            to: /providers/catalog
+  - type: Card
+    children:
+    - type: ProviderQuickCreate
 access:
   type: public

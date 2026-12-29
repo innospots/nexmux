@@ -1,0 +1,178 @@
+dsl: '1.0'
+page:
+  id: provider-catalog
+  title: 供应商库
+  name: providerCatalog
+  description: 模型与路由 / 供应商库：选择市面已有供应商，使用预置配置快速接入
+state:
+  keyword: ''
+  category: all
+  page: 1
+dataSources:
+  templates:
+    type: http
+    autoLoad: true
+    request:
+      method: GET
+      url: /api/d/provider-templates
+      params:
+        keyword: ${state.keyword}
+        category: ${state.category}
+        page: ${state.page}
+        pageSize: 40
+body:
+  type: Page
+  children:
+  - type: PageHeader
+    props:
+      title: 供应商库
+      description: 选择市面常用模型供应商，预置图标、Base URL、协议与默认模型；同一供应商可重复添加。
+    children:
+    - type: Button
+      props:
+        text: 返回供应商
+        variant: outline
+        size: small
+        icon: arrow-left
+      events:
+        onClick:
+        - action: navigate
+          params:
+            to: /providers
+  - type: Card
+    children:
+    - type: Flex
+      props:
+        align: center
+        gap: middle
+      children:
+      - type: Flex
+        props:
+          style:
+            flex: 1
+        children:
+        - type: Input
+          props:
+            value: ${state.keyword}
+            search: true
+            allowClear: true
+            placeholder: 搜索供应商、协议、模型或能力
+            className: w-full
+          events:
+            onChange:
+            - action: setState
+              params:
+                keyword: ${event}
+            - action: setState
+              params:
+                page: 1
+            - action: reload
+              params:
+                dataSource: templates
+      - type: Text
+        props:
+          text: 共 ${data.templates.total} 个供应商
+          type: secondary
+          className: tabular-nums text-sm
+    - type: Flex
+      props:
+        align: center
+        gap: small
+        style:
+          flexWrap: wrap
+        className: mt-4
+      children:
+      - type: ChipFilter
+        props:
+          mode: single
+          value: ${state.category}
+          items: ${data.templates.filters.category}
+        events:
+          onChange:
+          - action: setState
+            params:
+              category: ${event}
+          - action: setState
+            params:
+              page: 1
+          - action: reload
+            params:
+              dataSource: templates
+  - type: For
+    props:
+      items: ${data.templates.items}
+      keyField: code
+      columns: 4
+      gap: 12
+    children:
+    - type: Card
+      props:
+        className: provider-template-card provider-template-compact
+      children:
+      - type: Flex
+        props:
+          align: center
+          gap: small
+        children:
+        - type: Flex
+          props:
+            align: center
+            justify: center
+            className: size-9 shrink-0 rounded-lg bg-(--muted)
+          children:
+          - type: Icon
+            props:
+              name: ${row.icon}
+              size: 18
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 0
+            style:
+              flex: 1
+              minWidth: 0
+          children:
+          - type: Text
+            props:
+              text: ${row.name}
+              strong: true
+              className: text-sm truncate
+          - type: Text
+            props:
+              text: '${row.categoryLabel} · ${row.protocolLabel}'
+              type: secondary
+              className: text-xs truncate
+      - type: Text
+        props:
+          text: ${row.description}
+          type: secondary
+          className: text-xs provider-template-models
+      - type: Flex
+        props:
+          align: center
+          justify: space-between
+          gap: small
+        children:
+        - type: Text
+          props:
+            text: '${row.models.length} 个模型'
+            type: secondary
+            className: text-xs tabular-nums
+        - type: Button
+          props:
+            text: 接入
+            icon: download
+            variant: primary
+            size: small
+          events:
+            onClick:
+            - action: navigate
+              params:
+                to: /providers/connect/${row.code}
+  - type: Empty
+    when: ${data.templates.items != null && data.templates.items.length == 0}
+    props:
+      title: 未找到匹配的供应商
+      description: 调整搜索关键词或分类后重试；也可以返回供应商列表自定义接入。
+access:
+  type: public

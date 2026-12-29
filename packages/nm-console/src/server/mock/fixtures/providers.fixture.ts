@@ -9,6 +9,8 @@ export function createProviderFixtures(): ProviderRecord[] {
     routeSummary: '未关联路由',
     modelCount: 0,
     enabledModelCount: 0,
+    available: false,
+    availableModelCount: 0,
     capabilityExtension: '',
     createdAt: '2026-09-18 10:00',
     updatedAt: '2026-09-20 09:30',
@@ -35,7 +37,14 @@ export function createProviderFixtures(): ProviderRecord[] {
       capabilities: ['text', 'vision', 'tools', 'reasoning'],
       description: 'OpenAI 官方兼容接入，支持 Responses / Chat Completions。',
       upstreamEndpoint: 'https://api.openai.com/v1',
-      secretLastRotatedAt: '2026-09-19 15:12'
+      secretLastRotatedAt: '2026-09-19 15:12',
+      advanced: {
+        keyItems: [
+          { id: 'key-openai-1', name: '主密钥', masked: 'sk-••••••••4f2a', enabled: true },
+          { id: 'key-openai-2', name: '备用密钥', masked: 'sk-••••••••9b1c', enabled: true },
+          { id: 'key-openai-3', name: '测试密钥', masked: 'sk-••••••••c7d3', enabled: false }
+        ]
+      }
     },
     {
       ...base,
@@ -84,7 +93,7 @@ export function createProviderFixtures(): ProviderRecord[] {
       code: 'deepseek',
       name: 'DeepSeek',
       displayName: 'DeepSeek',
-      icon: 'cpu',
+      icon: 'brain',
       providerType: 'CLOUD',
       protocol: 'openai-completions',
       family: 'deepseek',
@@ -99,7 +108,12 @@ export function createProviderFixtures(): ProviderRecord[] {
       capabilities: ['text', 'reasoning', 'tools'],
       description: 'DeepSeek 推理与对话模型。',
       upstreamEndpoint: 'https://api.deepseek.com/v1',
-      secretLastRotatedAt: '2026-09-22 08:45'
+      secretLastRotatedAt: '2026-09-22 08:45',
+      advanced: {
+        keyItems: [
+          { id: 'key-deepseek-1', name: '主密钥', masked: 'sk-••••••••a81e', enabled: true }
+        ]
+      }
     },
     {
       ...base,
@@ -126,7 +140,7 @@ export function createProviderFixtures(): ProviderRecord[] {
       code: 'ollama',
       name: '本地 Ollama',
       displayName: '本地 Ollama',
-      icon: 'server',
+      icon: 'terminal',
       providerType: 'PRIVATE',
       protocol: 'openai-completions',
       family: 'ollama',

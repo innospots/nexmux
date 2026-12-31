@@ -208,7 +208,7 @@ interface ConfigSnapshot {
   clients: Record<string, ClientSnapshot>           // 网关配置、授权路由、配额/限流规则、AppKey 摘要
   appKeys: Record<string, AppKeySnapshot>           // appKeyId -> clientId + secret 摘要校验材料
   serviceSettings: ServiceSettingsSnapshot          // 从框架 Settings（nexmux.service.*）读取：超时、币种、精度、Token 显示等
-  priceBooks: Record<string, PriceBookSnapshot>     // 按 code 解析出的 ACTIVE 版本：purpose、version、tier、时段倍率、currency
+  priceBooks: Record<string, PriceBookSnapshot>     // 按 code 解析出的 ACTIVE 版本：priceDomain、purpose、version、tier、时段倍率、currency
 }
 ```
 
@@ -274,7 +274,7 @@ interface ConfigSnapshot {
 | 可观测 | Pino + prom-client + HdrHistogramJS + OTel trace 兼容 | 指定选型；日志/指标/实时直方图覆盖 | 指标标签基数治理要求高 |
 | 治理库 | Cockatiel + P-Queue + rate-limiter-flexible | 分治：韧性策略/排队/限流配额 | 多库组合需统一抽象与测试 |
 | 模型目录与选路 | 不建逻辑模型/ModelCatalog 表；`provider_model` 即供应商模型目录，按 `model_family` 聚合为只读目录视图；路由成员直接引用 `providerModelId` | 选路只有路由一层，避免路由与逻辑模型两级选路重复；供应商目录与可调用实例一致 | 跨供应商同型号统一展示/默认参数靠 `model_family` 约定与模板，不保存全局主数据 |
-| 定价模型 | 成本价属 `provider_model`（引用 COST `price_book` + `cost_rate`）；售价属路由/成员（引用 SELL `price_book`）；价格方案版本化 | 保留供应商真实成本差异；统一对外售价通过共享 SELL 方案实现，不强制挂逻辑模型；历史按请求快照可追溯 | 需要维护价格方案版本与激活流程，改价触发快照重建 |
+| 定价模型 | `price_book` 含 `price_domain`（当前 `MODEL_GATEWAY`）+ `purpose`（COST/SELL）；成本价属 `provider_model`（引用 `MODEL_GATEWAY/COST` + `cost_rate`），售价属路由/成员（引用 `MODEL_GATEWAY/SELL`）；价格方案版本化 | 保留供应商真实成本差异；统一对外售价通过共享 SELL 方案实现，不强制挂逻辑模型；历史按请求快照可追溯 | 需要维护价格方案版本与激活流程，改价触发快照重建 |
 | 数据存储 | 开发/测试：嵌入式 SQLite；生产：MySQL（MikroORM 双引擎） | 开发环境零外部依赖、嵌入式运行；生产使用 MySQL 承载多实例与容量要求；保持 SQLite/MySQL 行为一致 | 双引擎 SQL/JSON/迁移差异需测试覆盖，不引入 PostgreSQL |
 
 ## 8. 阶段落地路径与验收

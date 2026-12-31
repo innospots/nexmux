@@ -94,10 +94,10 @@
 | POST | `/api/d/providers/:code/connection-test` | 连接测试/校验密钥 | 不返回密钥；超时/错误脱敏摘要 |
 | GET | `/api/d/model-catalog` | 模型目录（只读聚合） | 按 `model_family` 聚合 `provider_model`；`keyword,typeChip,provChips,pageNo,pageSize`；返回分页+筛选项（型号、供应商实例数、能力、路由引用摘要） |
 | GET | `/api/d/model-catalog/:family` | 型号目录详情（只读） | 列出各供应商的 `provider_model` 实例、默认参数/能力、成本方案引用、被哪些路由/成员引用；不提供写操作 |
-| GET/POST | `/api/d/price-books` | 价格方案列表/新建 | 按 `purpose=COST|SELL` 筛选；新建生成初始 DRAFT 版本；资源 `pricing:view` / `pricing:manage` |
-| GET | `/api/d/price-books/:code` | 价格方案详情/版本历史 | 返回各版本档位/时段/状态/生效时间与当前 ACTIVE 版本 |
+| GET/POST | `/api/d/price-books` | 价格方案列表/新建 | 按 `priceDomain`（当前 `MODEL_GATEWAY`，预留 `TOOL_INVOKE`/`PLUGIN_SERVICE`）+ `purpose=COST|SELL` 筛选；新建必须指定 `priceDomain/purpose/code` 并生成初始 DRAFT 版本；`code` 全局唯一；资源 `pricing:view` / `pricing:manage` |
+| GET | `/api/d/price-books/:code` | 价格方案详情/版本历史 | 返回 `priceDomain`、`purpose`、各版本档位/时段/状态/生效时间与当前 ACTIVE 版本 |
 | POST | `/api/d/price-books/:code/versions` | 新建价格版本 | 已发布版本不可修改；创建 DRAFT；提交审计 |
-| POST | `/api/d/price-books/:code/versions/:version/activate` | 激活价格版本 | 校验 purpose/引用兼容；旧 ACTIVE → ARCHIVED；写框架审计并触发配置快照刷新；`pricing:manage` |
+| POST | `/api/d/price-books/:code/versions/:version/activate` | 激活价格版本 | 校验 `priceDomain + purpose` 与引用方兼容（provider_model 仅 `MODEL_GATEWAY/COST`、路由/成员仅 `MODEL_GATEWAY/SELL`）；旧 ACTIVE → ARCHIVED；写框架审计并触发配置快照刷新；`pricing:manage` |
 | POST | `/api/d/price-books/:code/versions/:version/archive` | 归档版本 | 不可归档唯一 ACTIVE（需先激活新版本）；写审计 |
 | GET | `/api/d/provider-options`、`/api/d/route-member-options` | 选项数据源 | `route-member-options` 直接返回供应商模型实例（`providerModelId`、provider、`modelFamily`、`upstreamModelId`、启用状态、可选售价方案），不经过逻辑模型 |
 

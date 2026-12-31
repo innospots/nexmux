@@ -79,7 +79,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 ### 2.4 `BillingEvent`（计费）
 
-字段对应 `request_log.cost_json` 与成本标量（见 02 文档）：`requestId`, `costPriceBookCode/costPriceVersion`, `sellPriceBookCode/sellPriceVersion`, `currency`, token 分项, `tierIndex/tierPrices`, `timeMultiplier`, 分项成本/总成本/计费/毛利, `priced`, `pricingSnapshot`, `formulaVersion`；标量 `cost/billed/margin/currency/priced` 同步写入 `request_log` 便于汇总。
+字段对应 `request_log.cost_json` 与成本标量（见 02 文档）：`requestId`, `priceDomain`, `costPriceBookCode/costPriceVersion`, `sellPriceBookCode/sellPriceVersion`, `currency`, token 分项, `tierIndex/tierPrices`, `timeMultiplier`, 分项成本/总成本/计费/毛利, `priced`, `pricingSnapshot`, `formulaVersion`；标量 `cost/billed/margin/currency/priced` 同步写入 `request_log` 便于汇总。
 
 ### 2.5 `PayloadEvent`（正文留存，按策略）
 
@@ -143,7 +143,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 ### 5.1 定价快照与计算流程
 
-1. **请求开始**：按命中的 `providerModelId` 解析成本方案（`provider_model.cost_price_book_code` 的 COST ACTIVE 版本 + `cost_rate`），按路由 `pricing.sellPriceBookCode`/成员覆盖解析售价方案（SELL ACTIVE 版本）；分别固化版本、币种、档位表、时段倍率（当前星期/时间）为 `PricingSnapshot`。成本或售价任一缺失则 `priced=false`（不按 0 计费）。
+1. **请求开始**：按命中的 `providerModelId` 解析成本方案（`provider_model.cost_price_book_code` 在 `price_domain=MODEL_GATEWAY`、`purpose=COST` 下的 ACTIVE 版本 + `cost_rate`），按路由 `pricing.sellPriceBookCode`/成员覆盖解析售价方案（`price_domain=MODEL_GATEWAY`、`purpose=SELL` 的 ACTIVE 版本）；分别固化 `priceDomain`、code、版本、币种、档位表、时段倍率（当前星期/时间）为 `PricingSnapshot`。领域/用途不匹配或成本/售价缺失则 `priced=false`（不按 0 计费）。
 2. **请求完成**：采集 usage tokens（优先上游 `usage` 字段；缺失时按估算器估算并标记 `usage_source=ESTIMATED`；流式从最终 chunk/累计事件提取，取消/中断时按已产生 usage 或估算）。
 3. **计费计算**（Decimal.js，禁止浮点直接算金额）：
    - 按 `input_tokens` 落入 `UPTO` 档位（多档累计规则需与产品定价语义一致；当前产品定价表按 `UPTO` 分档、最后一行 ∞，实现按对应档位单价乘用量；若采用分段累计需在 formulaVersion 固定并测试）。

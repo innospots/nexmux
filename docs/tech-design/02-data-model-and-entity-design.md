@@ -40,16 +40,17 @@
 
 #### Q3：`price_book` 是做什么的？跟谁关联、在哪使用、为什么单独定义？
 
-- **定位**：价格方案（版本化价格表），不是模型目录，也不存模型身份/能力。一行是一个不可变版本，包含 `purpose`（`COST` 成本 / `SELL` 对客售价）、币种、生效时间、分档单价与时段倍率。详见 §4.2。
-- **跟谁关联、如何关联**：不挂逻辑模型（已无 `model` 表），也不在业务表保存 `price_book_id`；业务表保存稳定的方案 `code`，解析时按 `purpose + code` 取 ACTIVE 版本：
-  - `provider_model.cost_price_book_code` → COST 方案：每个供应商模型实例选择自己的成本方案，可叠加 `cost_rate` 调整倍率；同一 COST 方案可被多个模型实例复用；
-  - `route.config_json.pricing.sellPriceBookCode`（路由默认）/ 成员 `sellPriceBookCode`（成员覆盖）→ SELL 方案：多个路由/成员共享同一 SELL code 即统一对外售价，也可各自使用不同方案；
+- **定位**：价格方案（版本化价格表），不是模型目录，也不存模型身份/能力。一行是一个不可变版本，包含两个独立分类字段：`price_domain`（业务定价领域，如 `MODEL_GATEWAY`）与 `purpose`（`COST` 成本 / `SELL` 对客售价），以及币种、生效时间、分档单价与时段倍率。详见 §4.2。
+- **`code` / `version` 是什么**：`price_book.code` 是**价格方案自身**的业务编码（如 `cost-openai-o4-mini`、`sell-o4-mini`），与 `provider.code`、`route.code`、模型/型号编码是不同命名空间，互不复用；`version` 是同一 `code` 内递增的版本号。`provider_model` 和路由/成员只保存 `price_book.code`，不保存 version；ACTIVE version 由快照解析时确定，请求计费时把 `code + version` 写入 `request_log.cost_json`。
+- **跟谁关联、如何关联**：不挂逻辑模型（已无 `model` 表），也不在业务表保存 `price_book_id`；业务表保存稳定的方案 `code`，解析时按 `price_domain + purpose + code` 取 ACTIVE 版本：
+  - `provider_model.cost_price_book_code` → `price_domain=MODEL_GATEWAY` + `purpose=COST` 方案：每个供应商模型实例选择自己的成本方案，可叠加 `cost_rate` 调整倍率；同一 COST 方案可被多个模型实例复用；
+  - `route.config_json.pricing.sellPriceBookCode`（路由默认）/ 成员 `sellPriceBookCode`（成员覆盖）→ `price_domain=MODEL_GATEWAY` + `purpose=SELL` 方案：多个路由/成员共享同一 SELL code 即统一对外售价，也可各自使用不同方案；
   - 关联为领域层逻辑关联（非物理 FK）：保存 code 而非 `price_book_id`，升版/改价时不需要批量改引用；`request_log.cost_json` 记录请求实际命中的 code + version，形成证据快照。
 
 ```text
-provider_model.cost_price_book_code ──(code + purpose=COST)──▶ price_book.code（解析 ACTIVE 版本）
-route.pricing.sellPriceBookCode / members[].sellPriceBookCode ──(code + purpose=SELL)──▶ price_book.code（解析 ACTIVE 版本）
-request_log.cost_json ──(记录 cost/sell priceBookCode + version 快照，不建 FK)──▶ 请求时实际使用的价格
+provider_model.cost_price_book_code ──(domain=MODEL_GATEWAY + purpose=COST + code)──▶ price_book（解析 ACTIVE 版本）
+route.pricing.sellPriceBookCode / members[].sellPriceBookCode ──(domain=MODEL_GATEWAY + purpose=SELL + code)──▶ price_book（解析 ACTIVE 版本）
+request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + version 快照，不建 FK)──▶ 请求时实际使用的价格
 ```
 
 - **在哪里使用**：
@@ -63,7 +64,8 @@ request_log.cost_json ──(记录 cost/sell priceBookCode + version 快照，�
   2. **版本化与证据链**：调价新建版本并激活，已发布版本不可修改；请求按开始时版本计费，历史可复核/对账；
   3. **成本与售价解耦**：供应商成本各自不同（COST 方案 + `cost_rate`），对外售价可统一也可差异化（共享/不同 SELL 方案），不强行绑在某个“逻辑模型”上；
   4. **结构稳定**：档位、时段倍率、币种、生效时间集中校验并由一套 `PricingResolver` 解析，避免在 provider/route 配置 JSON 中各自定义价格结构。
-- **约束**：`provider_model` 只能引用 `purpose=COST` 的方案，路由/成员只能引用 `purpose=SELL` 的方案；同一 `code` 的版本共享同一 purpose；同 code 仅一个 ACTIVE；被引用中的方案不可删除，可停用/归档历史版本。
+- **不同业务领域如何区分**：`price_domain` 标识定价所属业务领域，`purpose` 标识该领域内的成本/售价，两者正交。当前模型网关领域为 `MODEL_GATEWAY`（供应商模型成本与路由售价都属它）；后续工具调用 `TOOL_INVOKE`、插件服务 `PLUGIN_SERVICE` 等领域各自使用独立 `price_domain` 与独立定价配置，不混入模型 token 计价。`PricingResolver.resolve(priceDomain, purpose, code)` 统一校验领域与用途。
+- **约束**：`provider_model` 只能引用 `price_domain=MODEL_GATEWAY` 且 `purpose=COST` 的方案，路由/成员只能引用 `price_domain=MODEL_GATEWAY` 且 `purpose=SELL` 的方案；`code` 在所有领域内全局唯一，同一 `code` 的版本共享同一 `price_domain` 与 `purpose`；同 code 仅一个 ACTIVE；被引用中的方案不可删除，可停用/归档历史版本。
 
 #### Q4：路由和模型成员关系为什么直接放路由里，不单独建 `route_member` 表？
 
@@ -101,7 +103,7 @@ request_log.cost_json ──(记录 cost/sell priceBookCode + version 快照，�
 | --- | --- |
 | 主键 | **业务命名主键**，禁止裸 `id`：每个实体声明 `<entity>_id`（如 `provider_id`、`route_id`、`app_key_id`）；类型 `varchar(32)`（`FIELD_LENGTH.id`）；值为 `<3 位前缀>_<12 位 Base36 Snowflake>`（生成 16 位），每个实体覆写唯一 3 位 `static idPrefix()`（`prv_` provider、`pcr_` credential、`pmd_` provider_model、`pbr_` price_book、`rte_` route、`rts_` route_version、`clt_` client、`cak_` app_key、`ctp_` client_template、`rlg_` request_log、`rpl_` request_payload、`mag_` metric_aggregate、`alr_` alert_rule、`ale_` alert_event、`pin_` plugin_instance） |
 | 外键/引用 | 引用列使用 `<entity>_id` 命名，`varchar(32)`，按查询需要建索引；使用应用层逻辑关联（不建物理 FOREIGN KEY），删除/停用前服务层校验引用 |
-| 业务编码 | `provider.code`、`route.code`、`route.alias`、`client.code`、`client_template.code` 唯一索引；`price_book` 以 `(code, version)` 唯一；业务编码独立于主键 |
+| 业务编码 | `provider.code`、`route.code`、`route.alias`、`client.code`、`client_template.code` 唯一索引；`price_book` 以 `(code, version)` 唯一（`code` 全局唯一，版本共享 `price_domain/purpose`）；业务编码独立于主键 |
 | 时间 | `DATETIME(3)` UTC；`created_at/updated_at` 由实体基类维护；业务时间显式命名 |
 | 审计列 | 配置实体带 `created_by/updated_by/created_at/updated_at`；实际审计记录由框架 Audit 负责 |
 | 金额/Token | 金额 `DECIMAL(20,8)` + `currency`；Token `BIGINT`；延迟 `INT` 毫秒；Decimal.js 计算 |
@@ -130,7 +132,7 @@ request_log.cost_json ──(记录 cost/sell priceBookCode + version 快照，�
 | Provider（3） | `provider` | `provider_id` | 供应商主数据与连接/高级配置（`advanced_json`） |
 | | `provider_credential` | `credential_id` | 供应商凭证（密文/提示/权重/轮换状态），安全敏感独立 |
 | | `provider_model` | `provider_model_id` | 供应商模型目录/模型实例（`model_family` 聚合键、目录元数据/默认参数、成本定价引用）；路由成员直接引用 |
-| Pricing（1） | `price_book` | `price_book_id` | 价格方案版本（`COST`/`SELL`，档位/时段倍率内聚 JSON，单表版本化；被 provider_model/route 按 code 引用） |
+| Pricing（1） | `price_book` | `price_book_id` | 价格方案版本（`price_domain` 业务定价领域 + `COST`/`SELL` 用途，档位/时段倍率内聚 JSON，单表版本化；被 provider_model/route 按 code 引用） |
 | Route（2） | `route` | `route_id` | 路由主数据 + 当前配置（`config_json` 含成员/规则/意图/策略/调度/上下文/会话/内容处理/售价方案引用） |
 | | `route_version` | `route_version_id` | 不可变发布快照（含成员/规则）与变更摘要，用于发布/回滚/历史 |
 | Access（3） | `client` | `client_id` | 网关主数据 + 配置（`config_json` 含路由授权/配额/限流规则） |
@@ -234,7 +236,7 @@ erDiagram
 
 ### 4.2 Pricing 域
 
-> `price_book` 与业务表按 **`purpose + code`** 逻辑关联（非物理 FK）：`provider_model.cost_price_book_code` 指向 COST 方案；`route.config_json.pricing.sellPriceBookCode` 与成员 `sellPriceBookCode` 指向 SELL 方案。关联说明与设计理由见 §1.2 Q3。
+> `price_book` 与业务表按 **`price_domain + purpose + code`** 逻辑关联（非物理 FK）：`provider_model.cost_price_book_code` 指向 `MODEL_GATEWAY + COST` 方案；`route.config_json.pricing.sellPriceBookCode` 与成员 `sellPriceBookCode` 指向 `MODEL_GATEWAY + SELL` 方案。关联说明、`code/version` 含义与领域隔离见 §1.2 Q3。
 
 #### `price_book`（价格方案版本）
 
@@ -243,7 +245,8 @@ erDiagram
 | `price_book_id` | varchar(32) | PK | 价格方案版本主键（前缀 `pbr_`） |
 | `code` | varchar(64) | NOT NULL | 价格方案业务编码（跨版本稳定，如 `sell-o4-mini`、`cost-openai-o4-mini`）；业务表引用的就是这个 code |
 | `name` | varchar(128) | | 方案名称 |
-| `purpose` | varchar(8) | INDEX | `COST`（成本，供 `provider_model.cost_price_book_code` 引用）/ `SELL`（对客售价，供路由/成员 `sellPriceBookCode` 引用） |
+| `price_domain` | varchar(32) | INDEX | **业务定价领域**：`MODEL_GATEWAY`（模型网关；当前）、`TOOL_INVOKE`（工具调用，预留）、`PLUGIN_SERVICE`（插件服务，预留）等；同 code 版本共享 |
+| `purpose` | varchar(8) | INDEX | **领域内用途**：`COST`（成本，供 `provider_model.cost_price_book_code` 引用）/ `SELL`（对客售价，供路由/成员 `sellPriceBookCode` 引用） |
 | `version` | int | | 版本号（同 code 内递增） |
 | `status` | varchar(16) | INDEX | `DRAFT` / `ACTIVE` / `ARCHIVED` |
 | `currency` | varchar(8) | | `USD` / `CNY` / `EUR` |
@@ -253,7 +256,7 @@ erDiagram
 | `note` | varchar(512) | | 变更说明 |
 | `created_by` / `created_at` | varchar(64)/datetime(3) | | 通用 |
 
-唯一索引：`uk_pbook_code_version(code, version)`；查询索引：`idx_pbook_code_purpose_status(code, purpose, status, effective_at)`。同 code 的版本共享同一 purpose；已发布版本不可修改，调价新建版本并激活；同 code 仅一个 ACTIVE 版本进入快照。**与谁关联**：不直接关联逻辑模型（无 model 表），按 code 被 `provider_model`（COST）与 `route`/成员（SELL）引用；请求开始时按 ACTIVE 版本固化到 `request_log.cost_json`（记录 code + version）。
+唯一索引：`uk_pbook_code_version(code, version)`；查询索引：`idx_pbook_domain_purpose_status(price_domain, purpose, status, effective_at)`。`code` 全局唯一（跨领域不重复），同 code 的版本共享同一 `price_domain` 与 `purpose`；已发布版本不可修改，调价新建版本并激活；同 code 仅一个 ACTIVE 版本进入快照。**与谁关联**：不直接关联逻辑模型（无 model 表），按 `price_domain + purpose + code` 被 `provider_model`（`MODEL_GATEWAY/COST`）与 `route`/成员（`MODEL_GATEWAY/SELL`）引用；请求开始时按 ACTIVE 版本固化到 `request_log.cost_json`（记录 `priceDomain + cost/sell priceBookCode + version`）。
 
 ### 4.3 Route 域
 
@@ -391,7 +394,7 @@ erDiagram
 | `project` | varchar(128) | | 项目标识（可空） |
 | `subject_json` | json | | 主体/路由/模型/供应商展示快照：clientCode/clientName、routeName/routeAlias/routeVersionId、requestedModel、resolvedProviderModel、providerCode/providerName、gatewayEntrance、routeGroupName 等 |
 | `usage_json` | json | | 用量扩展：`usageSource(UPSTREAM|ESTIMATED)`、`cacheReadTokens/cacheWriteTokens`、模型侧原始 usage 摘要 |
-| `cost_json` | json | | 计费/定价快照：`costPriceBookCode/costPriceVersion/sellPriceBookCode/sellPriceVersion/effectiveAt/tierIndex/tierPrices/timeMultiplier/formulaVersion/cost/billed/margin/pricingSnapshot` 等（完整证据链） |
+| `cost_json` | json | | 计费/定价快照：`priceDomain/costPriceBookCode/costPriceVersion/sellPriceBookCode/sellPriceVersion/effectiveAt/tierIndex/tierPrices/timeMultiplier/formulaVersion/cost/billed/margin/pricingSnapshot` 等（完整证据链） |
 | `trace_json` | json | | 执行追踪：`attempts[]`（每次上游尝试：provider/providerModelId/modelFamily/credentialId/status/httpStatus/errorCode/latencyMs/ttftMs/upstreamRequestId/时间/错误摘要）、`decision`（strategy/ruleCode/ruleName/ruleSummary/ruleDetail/steps[]/matchedRuleId/candidates摘要/fallbackChain/outcome/summary）、`clientIp/userAgent` |
 | `meta_json` | json | | 其他小型扩展元数据（不存正文/密钥） |
 
@@ -574,6 +577,7 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 
 ```json
 {
+  "priceDomain": "MODEL_GATEWAY",
   "costPriceBookCode": "cost-openai-o4-mini", "costPriceVersion": 2, "costRate": "1.0000",
   "sellPriceBookCode": "sell-o4-mini", "sellPriceVersion": 5, "effectiveAt": "2026-12-01T00:00:00Z",
   "tierIndex": 0, "tier": { "upto": 128000, "input": "2.50000000", "output": "10.00000000", "cacheRead": "1.25000000", "cacheWrite": null },

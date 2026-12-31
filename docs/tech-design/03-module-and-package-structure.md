@@ -161,7 +161,7 @@ packages/nm-console/
 packages/nm-runtime/
 ├── package.json
 ├── extension.yaml                        # 目标：id=nexmux.runtime、targets=[standalone/shared]（或 runtime）
-├── src/server/
+├── src/
 │   ├── contributions.ts
 │   ├── component.ts                      # Runtime 扩展入口：装配 GatewayServer、SnapshotRuntime、PolicyEngine、Telemetry
 │   ├── snapshot/
@@ -212,6 +212,7 @@ packages/nm-runtime/
 ```
 
 规范要点：
+- **不设 `src/server/` 分层**：`nm-runtime` 仅服务端运行时代码（无前端页面/客户端入口），目录直接为 `src/<feature>/`（`contributions.ts`、`component.ts` 在 `src/` 根），避免多余的 `src/server/` 包裹；`nm-console` 因同时包含 `src/client` 与 `src/pages` 才保留 `src/server`。
 - `nm-runtime` 不 import `nm-console`；只依赖 `nm-core` 契约/领域模型（以及 Comlino 服务/HTTP 基础能力）。
 - 协议适配器与插件契约分离：内置适配器实现在 `protocol/adapters`，第三方适配器通过 `ProviderAdapter` 插件注册到 `provider-adapter.registry`。
 - 热路径内禁止读取 `nm-console`/DB 配置：唯一读取配置入口是 `SnapshotRuntime`；定时器/后台任务统一挂到 `component` 生命周期并在 disposer 清理。
@@ -273,7 +274,7 @@ packages/plugin-sdk/
 | --- | --- | --- |
 | `nm-core` | 编译 JS + `.d.ts`（或 workspace TS 源码引用） | SQLite/MySQL 双引擎迁移随包发布目录；不打包页面 |
 | `nm-console` | `dist/server/*`、`dist-module/*`、`dist/nexmux.console-<ver>.tgz` | `pactor module build` 生成 dist-module 与 Manifest；Comlino pack 生成扩展 tgz |
-| `nm-runtime` | `dist/server/*`、扩展 tgz | 目标 `nexmux.runtime` 扩展；`/v1/**` 入口由 `apps/gateway` 应用加载 |
+| `nm-runtime` | `dist/*`（如 `dist/contributions.js`、`dist/component.js`）、扩展 tgz | 目标 `nexmux.runtime` 扩展；`/v1/**` 入口由 `apps/gateway` 应用加载 |
 | `apps/console` | `dist/web`、`dist/server` | 管理面应用（Admin realm + Pactor host）；`vite build` + `tsc`，生产资源由服务端托管 |
 | `apps/gateway` | 服务端产物 + 可选管理静态资源 | 数据面应用；不暴露 Console 页面 |
 

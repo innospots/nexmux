@@ -42,7 +42,7 @@
 
 | 能力 | 库/模块 | 实现位置 | 说明 |
 | --- | --- | --- | --- |
-| 熔断器 | Cockatiel `CircuitBreakerPolicy` | `nm-runtime/src/server/policy/circuit-breaker.ts` | 按 target（provider / provider+providerModel / credential）缓存策略实例；状态机 CLOSED/OPEN/HALF_OPEN；指标/日志记录状态 |
+| 熔断器 | Cockatiel `CircuitBreakerPolicy` | `nm-runtime/src/policy/circuit-breaker.ts` | 按 target（provider / provider+providerModel / credential）缓存策略实例；状态机 CLOSED/OPEN/HALF_OPEN；指标/日志记录状态 |
 | 重试 | Cockatiel `RetryPolicy` | `policy/retry.ts` | 与错误分类/退避/最大次数/预算结合；不重试不可重试错误；支持 AbortSignal |
 | 超时 | Cockatiel `TimeoutPolicy` + Undici 超时 | `policy/timeout.ts` / `provider/upstream-client.ts` | 连接/headers/body/idle 超时 + 首 token 超时（自建计时或 policy） |
 | 并发隔离 | Cockatiel `BulkheadPolicy`（可选） | `policy/bulkhead.ts` | 进程级按 provider/route 限制在途数量（与 P-Queue 协同，避免重复限制） |

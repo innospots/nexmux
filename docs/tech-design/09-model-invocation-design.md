@@ -45,7 +45,7 @@ POST /v1/chat/completions | /v1/responses | /v1/embeddings
 
 ### 3.1 内部中间表示（IR）
 
-为避免 N×M 协议互转爆炸，定义统一中间表示（`nm-runtime/src/server/protocol/ir.ts`）：
+为避免 N×M 协议互转爆炸，定义统一中间表示（`nm-runtime/src/protocol/ir.ts`）：
 
 ```ts
 interface GatewayRequestIR {

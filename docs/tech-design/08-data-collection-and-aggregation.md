@@ -89,7 +89,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 ### 3.1 Observer / Writer 管线
 
-- **Dispatcher**：`nm-runtime/src/server/telemetry/observer.ts` 实现有界队列（内存，容量按部署配置，如 10k 条或按字节）；异步批量消费。
+- **Dispatcher**：`nm-runtime/src/telemetry/observer.ts` 实现有界队列（内存，容量按部署配置，如 10k 条或按字节）；异步批量消费。
 - **内置 Writer**（实现 Observer 契约，优先于插件）：
   - 批量写 `nm_request_log`（标量 + `subject_json`/`usage_json`/`cost_json`/`trace_json`/`meta_json`）与 `nm_request_payload`（按策略）（使用 `nm-core` 服务/仓储，保留 `request_id` 幂等 upsert）；
   - 批大小/刷新间隔可配置（如 100 条或 200ms）；失败指数退避重试（如 3 次），之后写 Pino error + 指标 `write_failed_total`；账务关键记录可落本地/磁盘 spill 或重试队列（目标）。
@@ -109,7 +109,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 ### 4.1 数据结构
 
-`nm-runtime/src/server/telemetry/live-buffer.ts`：
+`nm-runtime/src/telemetry/live-buffer.ts`：
 
 - **全局窗口**：当前时间桶（5s）+ 最近 12 桶（60s）；每桶统计 `requests/errors/cost?` 等；`HdrHistogramJS` 记录延迟（用于 P95；可按 1s/5s 桶合并）。
 - **路由实时表**：`routeCode -> { rolling window (requests/success/failover/latency histogram/token), last update, recent events? }`；保留当前活跃路由（快照中路由集合初始化；无请求路由可保留 0 或仅在有请求时显示；产品仅展示运行中有调用路由/实时有流量）。

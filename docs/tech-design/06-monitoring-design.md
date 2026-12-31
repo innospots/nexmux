@@ -44,7 +44,7 @@
 
 | 组件 | 包/目录 | 职责 |
 | --- | --- | --- |
-| Metrics Registry | `nm-runtime/src/server/telemetry/metrics.ts` | 定义并使用 prom-client 指标（Counter/Gauge/Histogram）、默认标签约束、`/metrics` 输出；进程内单例 Registry |
+| Metrics Registry | `nm-runtime/src/telemetry/metrics.ts` | 定义并使用 prom-client 指标（Counter/Gauge/Histogram）、默认标签约束、`/metrics` 输出；进程内单例 Registry |
 | Rolling Histogram | `nm-runtime/.../telemetry/histogram.ts` | HdrHistogramJS 记录延迟/TTFT/上游耗时，按时间窗（1s/5s/60s）滚动取 P50/P95/P99；用于实时看板与内部诊断 |
 | Live Buffer | `nm-runtime/.../telemetry/live-buffer.ts` | 内存环形缓冲：全局/路由/模型/供应商实时统计、5s 桶（12 个=60s）、最近 N 条执行事件；仅保留最近窗口，按时间清理 |
 | Tracer | `nm-runtime/.../telemetry/tracing.ts` | W3C Trace Context 解析/注入；OTel API span（`gateway.request`、`route.resolve`、`policy.rate_limit`、`upstream.attempt` 等）；默认 noop，按部署启用 OTLP |

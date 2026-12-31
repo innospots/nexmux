@@ -182,7 +182,7 @@
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET | `/api/d/plugins` | 插件列表 | 按类型（provider/tool-skill/monitor/middleware；页面能力作为标签）/状态（READY/NEEDS_CONFIG/NEEDS_AUTH/ERROR/DISABLED）/内置或第三方筛选；返回名称、版本、状态、摘要、能力摘要；资源 `nexmux.console.plugins:view` |
+| GET | `/api/d/plugins` | 插件列表 | 按类型（provider/tool-skill/monitor/middleware；页面能力作为标签）/状态（READY/NEEDS_CONFIG/NEEDS_AUTH/ERROR/DISABLED）/官方或第三方筛选；返回名称、版本、状态、摘要、能力摘要；资源 `nexmux.console.plugins:view` |
 | GET | `/api/d/plugins/:id` | 插件详情/设置元数据 | 返回 `setup` 表单 schema（字段/类型/校验，secret 字段不返回值）、`auth` 定义与授权状态、实例列表、能力注册摘要、页面/插槽贡献、资源码；secret 只返回是否已配置与掩码 |
 | GET/POST/PUT | `/api/d/plugins/:id/instances[/:instanceKey]` | 插件实例配置读写/创建 | 非敏感配置写入 `nm_plugin_instance.config_json`；secret 字段加密/存引用（响应不回显明文）；Zod 校验 setup/config；状态更新（NEEDS_CONFIG/READY）；写框架审计；写后按插件机制刷新配置/提示重启（不热装扩展） |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/test` | 配置/连接校验 | 调用插件 `verify`/`testConnection`；超时限制；返回成功/失败摘要（不泄露密钥/内部敏感信息） |
@@ -192,12 +192,12 @@
 | POST | `/api/d/plugins/:id/instances/:instanceKey/refresh` | 手动刷新授权 | 调用插件 `refresh`/`status`（供应商 `refreshCredential`/`quotaProbe`）更新 Token/订阅状态；过期/失败置 ERROR/提示重新授权 |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/revoke` | 断开授权/吊销 | 调用插件 `revoke`（尽力）、清除/失效 Token、状态回 `NEEDS_AUTH`；写框架审计 |
 | GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token |
-| GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、关联页面、所属插件/内置；只读 |
+| GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、关联页面、所属插件；数据全部来自已启用插件注册表（核心不内置具体工具/技能/提示词/MCP 实现），无插件时为空；只读 |
 | POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/插件页面/模型调试） | 输入/输出 Zod 校验、资源 `invoke`（默认 `nexmux.plugin.<id>:invoke`）、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（source=DEBUG/PLUGIN 或按工具定义）与框架审计（敏感操作） |
 | GET | `/api/sitemap`、`/api/pages/:id` | 页面与导航（含插件页面/插槽） | Console 壳合并内置页面 + 已启用插件页面贡献（按访问权限/资源裁剪菜单）；DSL 页面服务端存储；组件页面引用插件前端模块组件；插件页面/插槽资源校验 |
 | — | 插件插槽组件渲染 | 宿主 `SlotOutlet` + 插件前端模块 | 组件随扩展前端模块装载（Pactor ComponentRegistry）；`SlotRegistry` 元数据由插件贡献提供；错误边界/降级；不提供任意 iframe/HTML 注入 |
 
-> 插件运行配置/授权状态落 `nm_plugin_instance`（非敏感配置、secret 引用/密文、auth 元数据、状态），Token/密钥明文存框架 SecretStore（或加密列）；不新建各插件独立配置/授权表。运行时工具/中间件执行入口还包括数据面内置工具调用通道（按插件定义与鉴权，不直接暴露管理 API）。
+> 插件运行配置/授权状态落 `nm_plugin_instance`（非敏感配置、secret 引用/密文、auth 元数据、状态），Token/密钥明文存框架 SecretStore（或加密列）；不新建各插件独立配置/授权表。运行时工具/中间件执行入口还包括数据面工具调用通道（按插件定义与鉴权，不直接暴露管理 API）。MCP 功能插件不新增核心表/接口，其 Server 配置走插件 `setup`，MCP tools/prompts 映射到同一工具/技能目录；插件全部停用或移除后 `/api/d/tools` 返回空集合，插件列表为空，系统其余管理与调用接口不受影响。
 
 ### 2.8 页面数据源契约
 

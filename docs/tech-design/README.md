@@ -18,7 +18,7 @@
 | 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 务实建模原则（表数量可控/单表不过宽）、15 张业务表清单与 `nm_price_book` 关联/使用说明（`nm_provider_model` 即供应商模型目录、按 `model_family` 的只读 ModelCatalog、`nm_price_book`（`price_domain` + COST/SELL 价格方案）、路由内成员直连 `providerModelId`、客户端主数据+配置+Key、请求日志聚合 JSON、框架 Settings 复用；业务命名主键/`varchar(32)`/2 的幂长度等 Comlino 库表规范；含 `nm_plugin_instance`）、合并后的字段/索引/状态机、JSON 结构、SQLite/MySQL 双引擎迁移；登录日志/操作审计/用户角色权限/设置复用 Comlino 基础框架不建表 |
 | 03 | [模块划分与包结构](./03-module-and-package-structure.md) | 模块与包结构 | workspace 布局、feature-first 目录、各包职责与依赖方向、`plugin-sdk` 包、模块边界与导入规则、构建产物 |
 | 04 | [接口与契约设计](./04-api-and-interface-design.md) | 接口设计 | 管理面 `/api/d/**` 与数据面 `/v1/**`、统一响应/错误码、DTO 与 Zod Schema、分页/幂等/并发控制、SSE 流式协议、插件配置/授权/工具/页面接口、OpenAPI 与页面契约 |
-| 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | Comlino Extension / Cordis Component / Pactor Module；`plugin/` 内置插件目录（providers/tools/monitors/middleware）；系统初始不预置供应商，默认供应商插件 `default-providers` 在一个插件内提供多个常用供应商模板/适配器（`ProviderTemplate`/`ProviderAdapter`）；四类插件统一基础机制与差异实现（供应商含订阅授权、工具/技能、监控、中间件）；页面作为任意插件可选通用能力（页面/插槽/工具页）；`@nexmux/plugin-sdk` 封装/安装后 setup 表单与 OAuth/API Key 授权；NPM/Git 安装；隐私搜索示例 |
+| 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | Comlino Extension / Cordis Component / Pactor Module；`plugins/` 官方插件目录（providers/tools/monitors/middleware）；核心包零内置可选能力——工具/技能/提示词/搜索/MCP 全部以 `plugins/tools/*` 独立插件提供，移除插件不影响系统运行；系统初始不预置供应商，默认供应商插件 `default-providers` 在一个插件内提供多个常用供应商模板/适配器（`ProviderTemplate`/`ProviderAdapter`）；四类插件统一基础机制与差异实现；页面作为任意插件可选通用能力；`@nexmux/plugin-sdk` 封装/安装后 setup 表单与 OAuth/API Key 授权；NPM/Git 安装；示例插件拆分 |
 | 06 | [监控体系设计](./06-monitoring-design.md) | 监控设计 | 指标体系（prom-client + HdrHistogramJS）、Trace、实时路由监控、Prometheus 拉取、看板查询、告警与健康检查 |
 | 07 | [日志与审计体系设计](./07-logging-and-audit.md) | 日志体系 | Pino 结构化日志、HTTP 访问日志、模型调用日志（nm_request_log 标量 + trace/cost JSON、nm_request_payload 按策略）；登录日志/操作审计复用 Comlino LoginAudit/Audit（Nexmux 不建表不写接口）；脱敏与留存 |
 | 08 | [数据采集与聚合设计](./08-data-collection-and-aggregation.md) | 数据采集 | Observer 采集链路、用量/费用核算、实时窗口与滚动聚合、Croner 定时任务、多实例聚合、对账与清理 |
@@ -46,7 +46,7 @@
 | 后端框架 | Comlino（Cordis + Fastify + ApiRegistry + MikroORM） | `@comlino/*` 以发布版本接入，不拷贝/fork 框架源码 |
 | 前端框架 | Pactor（页面 DSL + Module + Navigation） | 页面 YAML 仅服务端保存；目标管理端由 `apps/console` 承载（当前第一阶段暂由过渡壳 `apps/shell` 承载，目标不保留 shell） |
 | 数据库 | 开发/测试：嵌入式 SQLite；正式环境：MySQL | MikroORM 实体 + `migrations/{sqlite,mysql}` 双引擎；开发零外部依赖，生产 MySQL；不引入 PostgreSQL |
-| 扩展交付 | Comlino Extension（`extension.yaml` + lock）+ `@nexmux/plugin-sdk` | `validate → pack → install → plan → apply → migrate → restart`；内置插件在 `plugin/<type>/`；支持 NPM 包 / Git 仓库 / tgz 安装；可扩展后端能力与页面，支持安装后 setup 配置与 OAuth/API Key 授权 |
+| 扩展交付 | Comlino Extension（`extension.yaml` + lock）+ `@nexmux/plugin-sdk` | `validate → pack → install → plan → apply → migrate → restart`；官方插件在 `plugins/<type>/`；支持 NPM 包 / Git 仓库 / tgz 安装；可扩展后端能力与页面，支持安装后 setup 配置与 OAuth/API Key 授权 |
 | 校验 | Zod | 配置、请求 DTO、插件配置、外部输入统一校验 |
 
 ### 3.2 用户指定的运行库选型
@@ -79,7 +79,8 @@
 
 ## 4. 插件目录与基础框架复用（要点）
 
-- **插件目录**：仓库根 `plugin/` 放默认集成的官方插件，按类型分目录：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能）、`monitors/`、`middleware/`；第三方插件可放外部仓库，以 NPM/Git 安装。**默认供应商库**为 `plugin/providers/default-providers/`：一个插件内封装多个常用模型供应商模板（`ProviderTemplate`）与所需适配器，不按供应商逐个建插件；系统初始化不预置任何供应商，模板由插件注册表提供，用户从模板创建供应商实例。
+- **插件目录**：仓库根 `plugins/` 放官方可选插件（独立扩展包，不编入核心 package），按类型分目录：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能/提示词/MCP 功能）、`monitors/`、`middleware/`；第三方插件可放外部仓库，以 NPM/Git 安装。**默认供应商库**为 `plugins/providers/default-providers/`：一个插件内封装多个常用模型供应商模板（`ProviderTemplate`）与所需适配器，不按供应商逐个建插件；系统初始化不预置任何供应商，模板由插件注册表提供，用户从模板创建供应商实例。
+- **可选能力零内置**：常用工具、Prompt 技能/提示词、搜索（`web-search`/`privacy-search`）、MCP 功能插件（`mcp-connector`/`mcp-*`）等全部以 `plugins/tools/<name>/` 独立插件提供，核心 `nm-core`/`nm-console`/`nm-runtime` 只保留契约、registry、调用入口与页面容器；工具/技能/提示词定义按文件拆分、配置按能力拆文件、`nexmux.plugin.ts` 只聚合。停用/移除 `plugins/` 全部插件后系统仍可启动、配置、路由与基础调用，仅增强能力目录为空。
 - **四类插件 + 通用页面能力**：不同插件类型有各自的接口/执行机制（供应商适配与订阅授权、工具/技能、监控采集、中间件拦截），但共用统一的扩展交付、SDK 定义、registry 注册/清理、资源码、诊断与配置/授权状态机制；**页面不是独立插件类型**，任何插件有需要都可以按框架插件体系声明页面/插槽/工具页。
 - **安装后设置/授权**：需要初始化的插件声明 `setup` 字段与 `auth`（API Key/校验、OAuth2 点击授权/设备码/自定义）；状态与加密凭据引用于 `nm_plugin_instance`，Console 插件中心渲染设置表单与授权按钮，未 READY 前不启用运行时能力。
 - **基础框架复用**：用户、角色/权限、登录日志、操作审计复用 Comlino IAM/Identity/Audit/LoginAudit；服务设置/外观设置复用框架 Settings（不建独立表）；不重复建表/接口/页面后端。
@@ -92,7 +93,7 @@
 | 第一阶段（当前） | 页面端原型 + 全量 Mock | 过渡壳 `apps/shell` 同时集成 `nm-console`（过渡期方案，目标移除）；所有页面通过 `/api/d/**` 读取内存 `MockStore`；`nm-core`/`nm-runtime` 仅占位；无业务表/迁移 | 全部文档的“阶段落地”小节 |
 | 第二阶段 | 领域核心与运行时真实化 | `nm-core` 实体/仓储/服务/迁移；`nm-console` 接真实数据库与 IAM；`nm-runtime` 实现 `/v1/**`、协议适配、路由引擎、配置快照 | 01 / 02 / 03 / 04 / 09 / 10 / 11 |
 | 第三阶段 | 监控、日志与计费完善 | 请求日志/尝试/决策/计费落库；Prometheus/实时看板；成本核算；告警；清理任务 | 06 / 07 / 08 / 11 |
-| 第四阶段 | 插件体系落地 | `plugin/` 官方插件目录；`@nexmux/plugin-sdk` 与 registry；四类插件（供应商含订阅授权/工具技能/监控/中间件）+ 任意插件可选页面贡献；setup 配置与 OAuth/API Key 授权、插件中心；NPM/Git 安装；诊断与配置注入 | 05 / 03 / 04 / 12 |
+| 第四阶段 | 插件体系落地 | `plugins/` 官方插件目录（默认供应商/搜索/MCP/Prompt 技能等）；`@nexmux/plugin-sdk` 与 registry；四类插件（供应商含订阅授权、工具/技能/提示词/MCP、监控、中间件）+ 任意插件可选页面贡献；setup 配置与 OAuth/API Key 授权、插件中心；NPM/Git 安装；诊断与配置注入；移除全部插件核心仍可运行 | 05 / 03 / 04 / 12 |
 | 第五阶段 | 生产化与两应用 | 落地 `apps/console` 与 `apps/gateway` 两个应用（移除过渡 `apps/shell`，不设 shell 壳）；多实例无状态扩展；共享限流/配额存储；性能压测与故障演练 | 01 / 06 / 11 / 12 |
 
 

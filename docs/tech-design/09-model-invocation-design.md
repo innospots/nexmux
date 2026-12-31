@@ -154,9 +154,9 @@ type StreamEventIR =
 
 ### 4.6 工具与技能扩展（ToolRegistry）
 
-- 工具是给模型调用的代码工具封装定义（`id/title/description/inputSchema/outputSchema/handler`），由内置或插件 `tool` 类型注册到 `ToolRegistry`（见 [05](./05-extension-and-plugin-system.md)）；工具可作为模型请求的 `tools`/函数调用能力来源，也可由控制台/插件页面/工作流通过 `POST /api/d/tools/:toolId/invoke`（或运行时 `/v1/tools/:toolId/invoke`）调用。
+- 工具是给模型调用的代码工具封装定义（`id/title/description/inputSchema/outputSchema/handler`），**全部由 `plugins/tools/*` 插件注册到 `ToolRegistry`**（核心包不内置具体工具/技能/提示词/MCP/搜索实现，见 [05](./05-extension-and-plugin-system.md)）；MCP 功能插件将 MCP Server 的 tools 映射注册为工具。工具可作为模型请求的 `tools`/函数调用能力来源，也可由控制台/插件页面/工作流通过 `POST /api/d/tools/:toolId/invoke`（或运行时 `/v1/tools/:toolId/invoke`）调用；未安装/停用相关插件时工具目录为空，基础对话调用不受影响。
 - 模型请求侧：路由/模型配置可声明启用哪些工具（或透传客户端 tools，按安全策略白名单）；协议适配器负责 `tools/tool_calls` 字段在 IR 与上游/下游协议间映射；执行工具调用时（若网关/工作流执行）按工具 schema 校验入参/出参，受超时/取消/资源权限（`nexmux.plugin.<id>:invoke`）/限流配额约束，执行结果与错误写入请求上下文/追踪（不泄露插件内部密钥）；工具调用不应阻塞流式响应（可并行/异步执行）。
-- 提示词技能（Prompt Skill）：按路由/模型/场景选择并注入系统提示或模板变量；变量经 schema 校验，模板版本化；不直接持有密钥；可绑定可用工具列表。
+- 提示词技能（Prompt Skill）：按路由/模型/场景选择并注入系统提示或模板变量；由 `plugins/tools/*` 插件提供（如常见提示词包，一技能一文件），核心只提供契约/注册表；变量经 schema 校验，模板版本化；不直接持有密钥；可绑定可用工具列表；插件移除后技能目录为空且不影响基础调用。
 - 工具/技能错误分类与普通请求一致（校验失败 400、权限 403、超时 504、执行失败 502/500 映射）；工具执行不改变核心鉴权/计费/审计边界。
 
 ## 5. 上游调用（Undici + 凭证 + 流式解析）

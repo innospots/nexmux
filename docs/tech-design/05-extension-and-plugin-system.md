@@ -2,32 +2,36 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 技术设计稿（目标生产架构；当前第一阶段仅落 Comlino Extension / Cordis Component / Pactor Module，插件 SDK/registry/内置插件目录为后续阶段） |
+| 状态 | 技术设计稿（目标生产架构；当前第一阶段仅落 Comlino Extension / Cordis Component / Pactor Module，插件 SDK/registry/官方插件目录为后续阶段） |
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [模块与包结构](./03-module-and-package-structure.md) · [接口设计](./04-api-and-interface-design.md) · [数据模型](./02-data-model-and-entity-design.md) · [模型调用](./09-model-invocation-design.md) · [监控体系](./06-monitoring-design.md) · [开发规范](./12-development-standards.md) |
 
 ## 1. 目标与统一机制
 
 1. **一个插件可同时扩展后端能力与页面展示**，插件类型分为四类：**供应商、工具/技能、监控、中间件**；**页面不是独立插件类型**——任何插件有需要都可以通过框架的插件体系声明页面/插槽（页面是插件的可选通用能力）。不同插件类型有各自的扩展实现机制（各自的接口、注册表、执行点），但底层**扩展与插件基础机制完全统一**（Comlino Extension 交付 + Cordis 组件装配 + `@nexmux/plugin-sdk` 定义 + 统一注册/配置/授权/诊断/清理）。
-2. **默认内置插件目录**：仓库根目录新增 `plugin/`，默认集成的官方插件按四类放在该目录下（见第 2 节），可作为 Comlino 扩展被默认安装/启用（部分需安装后在页面完成配置或授权后才可用）。
-3. **工具与技能**：工具是"给模型调用的代码工具封装定义"（name/description/input schema/output schema/handler/UI）；技能（Prompt Skill）是可复用的提示词/能力模板，可绑定工具与适用模型；平台会内置一批通用技能与工具，也可由插件扩展。
+2. **官方插件目录 `plugins/`**：仓库根目录维护 `plugins/`，官方插件按类型放在该目录下（见第 2 节），每个插件是独立扩展包，可作为 Comlino 扩展安装/启用（部分需安装后在页面完成配置或授权后才可用）；**核心业务包（`nm-core`/`nm-console`/`nm-runtime`）只提供插件契约、注册表、调用入口与通用页面容器，不内置具体可选能力实现**。
+3. **工具与技能全部以插件提供**：工具是"给模型调用的代码工具封装定义"（name/description/input schema/output schema/handler/UI）；技能（Prompt Skill）是可复用的提示词/能力模板，可绑定工具与适用模型。常用工具、搜索、MCP 功能、提示词技能均由 `plugins/tools/*` 下的独立插件提供（每个插件可含相关多个工具/技能，但定义按文件拆分），核心包不定义任何具体工具/技能/提示词/搜索/MCP 实现。
 4. **中间件**：对请求上下文、输入/输出进行干预（加密/解密、脱敏/还原、增加提示词、封装/解包、结构调整等）。
 5. **安装后配置与授权**：插件可声明初始化设置表单（配置项）与授权方式（API Key/校验、OAuth2 点击授权、设备码等）；控制台插件中心/详情页根据声明自动渲染设置与授权入口，授权状态持久化，未完成配置/授权的插件不进入运行时就绪态。
 6. 安装来源支持 **NPM 包**、**Git 仓库**、本地 tgz/目录；沿用 Comlino 扩展 `validate → pack → install → plan → apply → [migrate] → restart` 不可变制品与 lock 机制，不绕过框架、不热装。
-7. **默认供应商由插件提供，不在系统初始数据中预置**：全新安装不写入任何 `nm_provider`/`nm_provider_model`/`nm_provider_credential`，也不建供应商模板表；仓库 `plugin/providers/default-providers/` 作为官方默认供应商插件，内含市面常用模型供应商的模板定义（`ProviderTemplate`）与所需 `ProviderAdapter`。**一个插件可包含多个供应商**，不按供应商逐个拆插件；用户从模板创建后才产生 `nm_provider` 实例。第三方也可用供应商插件贡献模板/适配器；模板 code 全局唯一（标准厂商 code 由默认插件占用，第三方使用命名空间前缀），冲突时插件加载失败，不得覆盖。
+7. **默认供应商由插件提供，不在系统初始数据中预置**：全新安装不写入任何 `nm_provider`/`nm_provider_model`/`nm_provider_credential`，也不建供应商模板表；仓库 `plugins/providers/default-providers/` 作为官方默认供应商插件，内含市面常用模型供应商的模板定义（`ProviderTemplate`）与所需 `ProviderAdapter`。**一个插件可包含多个供应商**，不按供应商逐个拆插件；用户从模板创建后才产生 `nm_provider` 实例。第三方也可用供应商插件贡献模板/适配器；模板 code 全局唯一（标准厂商 code 由默认插件占用，第三方使用命名空间前缀），冲突时插件加载失败，不得覆盖。
+8. **可选能力零内置、可整体移除**：工具、技能/提示词、搜索、MCP、监控扩展、可选中间件、默认供应商等全部位于 `plugins/` 独立插件包中，不写入 `packages/nm-core`、`packages/nm-console`、`packages/nm-runtime` 任何业务包源码/迁移/初始化数据；核心只保留契约、registry、执行/管理入口（如 `tools`/`promptSkills` 注册表、`/api/d/tools`、插件中心页面容器）。停用或彻底移除 `plugins/` 下所有插件后，系统仍可正常启动、管理配置、路由与基础模型调用，只是工具/技能/模板目录为空、相关增强能力不可用，不产生启动失败或核心故障。
 
-## 2. 仓库 `plugin/` 目录与内置插件
+## 2. 仓库 `plugins/` 目录与官方插件
 
 ```text
 nexmux/
-├── plugin/                                  # 默认集成的官方插件（可独立打包为 Comlino 扩展）
+├── plugins/                                  # 默认集成的官方插件（可独立打包为 Comlino 扩展）
 │   ├── README.md                            # 目录规范/类型说明/打包与启用方式
 │   ├── providers/                           # 供应商类插件（协议适配 + 供应商模板；含订阅/OAuth 授权型供应商）
 │   │   ├── default-providers/               # 官方默认供应商插件：一个插件内含多个常用供应商模板/适配器（OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、智谱、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等）
 │   │   └── subscription-oauth/              # 特殊授权型供应商插件示例（订阅账号/OAuth；普通厂商不单独建插件）
-│   ├── tools/                               # 工具 / 技能类插件（按需可附带页面/页签）
+│   ├── tools/                               # 工具 / 技能 / 提示词 / MCP 功能插件（独立扩展包；可按需附带页面/页签）
+│   │   ├── web-search/                      # Web 搜索工具插件（配置搜索服务/API Key/OAuth）
 │   │   ├── privacy-search/                  # 隐私搜索（tool + 可选页面/页签）
-│   │   ├── web-search/  prompt-skills/ ...
+│   │   ├── mcp-connector/                   # 通用 MCP 接入插件：连接 MCP Server，将 MCP tools/prompts 注册为平台工具/技能
+│   │   ├── mcp-github/ ...                  # 面向具体 MCP Server 的功能插件（按需独立成包）
+│   │   └── prompt-skills/                   # 常用 Prompt 技能插件（每个 skill 一个文件；可按主题拆多个插件）
 │   ├── monitors/                            # 监控类插件
 │   │   └── prometheus-exporter/  latency-insights/ ...
 │   └── middleware/                          # 中间件类插件
@@ -37,11 +41,14 @@ nexmux/
 │   └── plugin-sdk/                          # @nexmux/plugin-sdk 与 nexmux-plugin CLI
 ```
 
-- **workspace 接入**：根 `pnpm-workspace.yaml` 增加 `plugin/*/*`（或按类型分组纳入），每个插件是独立 npm 包（`@nexmux/plugin-<name>` 或独立 scope），可独立构建、测试、pack 为扩展 tgz。
-- **内置插件的默认集成**：应用部署时通过 `config/extensions.admin.yaml`（及目标 `extensions.runtime.yaml`）默认期望安装/启用所需内置插件；是否默认启用由扩展预设决定（需要外部凭据/授权的插件安装后状态为 `NEEDS_CONFIG`/`NEEDS_AUTH`，配置授权完成后 `READY`）。
+- **workspace 接入**：根 `pnpm-workspace.yaml` 增加 `plugins/*/*`（或按类型分组纳入），每个插件是独立 npm 包（`@nexmux/plugin-<name>` 或独立 scope），可独立构建、测试、pack 为扩展 tgz。
+- **官方插件的默认集成**：应用部署时通过 `config/extensions.admin.yaml`（及目标 `extensions.runtime.yaml`）默认期望安装/启用所需官方插件；是否默认启用由扩展预设决定（需要外部凭据/授权的插件安装后状态为 `NEEDS_CONFIG`/`NEEDS_AUTH`，配置授权完成后 `READY`）。
 - **默认供应商插件（`default-providers`）**：包名建议 `@nexmux/plugin-default-providers`、插件 id `default-providers`、targets 同时覆盖 `admin`（向 Console 供应商库注册模板）与 `gateway`（向 Runtime 注册适配器）；在一个插件内聚合多个 `defineProviderTemplate`（每个供应商一个模板文件，如 `src/server/providers/openai.ts`、`anthropic.ts`、`deepseek.ts`、`qwen.ts`…）与所需 `defineProviderAdapter`；`nexmux.plugin.ts` 只做聚合声明。常见厂商复用内置协议适配器，仅在签名/鉴权/模型目录行为特殊时提供厂商级 adapter；新增常用供应商只需在插件内新增模板文件并聚合，不新建插件包、不改核心。
 - **供应商模板不落库、初始表为空**：模板由已安装并启用的供应商插件在加载时注册到 `providerTemplates` 注册表，插件停用/卸载时自动注销；全新数据库的 `nm_provider`、`nm_provider_model`、`nm_provider_credential` 无任何种子数据，迁移与启动都不预置供应商。用户从模板创建供应商时，把模板默认值（Base URL/协议/图标/分类/高级配置/默认模型预设）复制到 `nm_provider`（记录 `source_template`）与可选的 `nm_provider_model`，凭证仍需用户单独配置/授权；模板后续升级只影响新建实例，不自动改写已有供应商。插件停用后模板从库中下架，已创建实例数据保留，依赖缺失 adapter 的调用不可用并在健康/诊断中报告（不静默降级）。
-- 内置插件与第三方插件使用完全相同的 SDK/注册/安装机制，不享受绕过权限/审计/计费的特权。
+- **工具/技能/提示词/MCP/搜索插件均不进入核心包**：常用工具（如 web-search、privacy-search、HTTP/时间/JSON 等）、Prompt 技能（如代码审查、摘要、客服话术）、MCP 功能插件都放 `plugins/tools/<name>/`，每个插件独立包；核心 `nm-core` 只定义 `Tool`/`PromptSkill` 契约与 registry，`nm-console`/`nm-runtime` 只提供通用调用入口与页面宿主，不在源码中定义具体工具、技能、提示词、搜索或 MCP 实现。插件被停用/卸载后相应目录项/工具/技能自动消失，核心继续运行（验收时须覆盖“清空 `plugins/` 仍可启动与基础调用”）。
+- **一个工具插件可包含多个相关定义但必须拆文件**：每个工具/技能/提示词定义独立文件（如 `src/server/tools/web-search.tool.ts`、`src/server/skills/code-review.skill.ts`），配置/Zod schema 按能力域拆分（`src/server/config/*.ts`），`nexmux.plugin.ts` 只做聚合声明；禁止单文件塞入大量工具定义与配置（遵循 [12 开发规范 3.1 最小模块原则](./12-development-standards.md)）。不相关的能力集合拆成独立插件（搜索、MCP、提示词包、监控各自成包）。
+- **MCP 通过插件接入，核心不是 MCP 宿主**：`plugins/tools/mcp-connector/` 或具体 `mcp-*` 功能插件负责连接 MCP Server（stdio / HTTP+SSE / Streamable HTTP、鉴权、超时/取消/重连/清理），把 MCP 暴露的 tools/prompts 映射注册到 `tools`/`promptSkills` 注册表（命名空间 `<pluginId>.<server>.<tool>`），沿用统一权限/配额/日志/脱敏；MCP Server 配置与密钥走插件 `setup`/`auth` + `nm_plugin_instance`/SecretStore，不新增核心表。
+- 官方插件与第三方插件使用完全相同的 SDK/注册/安装机制，不享受绕过权限/审计/计费的特权；两者区别仅是来源标识，均不在核心包中硬编码。
 
 ## 3. 统一基础机制与四类插件的差异
 
@@ -66,9 +73,9 @@ nexmux/
 | 类型 | 扩展目的 | 运行时接口（机制） | 典型后端扩展点 | 页面/初始化扩展 |
 | --- | --- | --- | --- | --- |
 | **1. 供应商** | 接入模型/服务供应商协议与供应商库模板（含订阅账号/OAuth 授权型供应商，订阅授权即供应商能力）；**一个插件可包含多个供应商模板与适配器** | `ProviderAdapter`（协议/上游请求）+ `ProviderTemplate`（供应商预设：code/分类/图标/默认 Base URL/协议/adapterId/授权方式/默认模型/默认高级配置）：`listModels?`、`testConnection?`、`prepareRequest?`、`refreshCredential?`、可选用量/额度探测；与 `nm_provider`/`nm_provider_model`/`nm_provider_credential` 配合 | `providerAdapters`、`providerTemplates` 注册表；调用测试/模型目录同步/上游请求构造；供应商模板列表/从模板创建；订阅型供应商的 OAuth/设备码授权、Token 刷新/状态由 `auth` + adapter 方法处理 | 供应商库模板列表（来自已启用插件，全新系统无预置供应商）+ 从模板创建；供应商配置表单（Base URL/协议/模型/高级参数）+ API Key 设置（secret 字段，写后掩码/只读+更新）、`verify` 连接测试、OAuth/订阅授权（点击授权/设备码/断开）；可由插件提供供应商详情插槽（如「隐私搜索」页签） |
-| **2. 工具 / 技能** | 给模型调用/控制台使用的工具与提示词技能 | `Tool`：`id/title/description/inputSchema/outputSchema/handler(ctx,input)`（代码工具封装，供模型/工作流/控制台调用）；`PromptSkill`：模板/变量/适用模型/可选绑定工具 | `tools`、`promptSkills` 注册表；工具调用入口（`POST /api/d/tools/:id/invoke`、运行时工具调用通道）；平台内置通用工具/技能；工具可被中间件/网关/Agent 调用（需权限与配额） | 初始化设置表单 + 授权（API Key/OAuth，如搜索服务授权）；工具配置可持久化到 `nm_plugin_instance`；工具/技能插件可按需附带页面或页面插槽（见第 7 节通用页面能力） |
+| **2. 工具 / 技能** | 给模型调用/控制台使用的工具、Prompt 技能与 MCP 接入能力（**全部由插件提供，核心包零内置定义**） | `Tool`：`id/title/description/inputSchema/outputSchema/handler(ctx,input)`（代码工具封装，供模型/工作流/控制台调用）；`PromptSkill`：模板/变量/适用模型/可选绑定工具；MCP 功能插件在内部连接 MCP Server 并把其 tools/prompts 映射注册为 `Tool`/`PromptSkill` | `tools`、`promptSkills` 注册表与调用入口（`POST /api/d/tools/:id/invoke`、运行时工具调用通道）；核心不定义具体工具/技能/提示词/搜索/MCP 实现，只提供契约/registry/执行容器；移除全部工具类插件后注册表为空但核心不受影响 | 初始化设置表单 + 授权（API Key/OAuth，如搜索服务或 MCP Server 授权）；工具/搜索/MCP 配置持久化到 `nm_plugin_instance`；工具/技能插件可按需附带页面或页面插槽（见第 7 节通用页面能力） |
 | **3. 监控** | 扩展指标采集、导出、告警与看板面板 | `Monitor`/`Observer`：`onUsage(row: UsageRow)`、可选 `collect()`/`metrics`/`alertEvaluators`/`healthCheck`；异步有界队列、丢弃计数、标签白名单/基数约束 | `monitors`/`observers` 注册表；Prometheus 自定义指标/Remote Write/OTLP 导出、告警规则评估、健康探测；消费统一 `UsageEvent`/日志事件 | 告警/导出配置设置表单；OAuth/Token 授权（外部监控平台）；可按需声明看板/监控页面插槽（`dashboard.widgets`/`monitor.route.widgets` 等） |
-| **4. 中间件** | 对上下文、输入/输出进行干预 | `GatewayMiddleware`：按阶段 `onRequest`（请求上下文/输入改写/拒绝）→ `onUpstreamRequest`（上游请求封装/加密/加头/结构改写）→ `onStreamEvent`（流事件解包/解密/脱敏/结构调整）→ `onResponse`（响应解包/解密/脱敏/结构改写）→ `onUsage`（只读观测）；`priority` 排序、阶段超时、失败隔离 | `middleware` 注册表；网关管线固定阶段执行；内置中间件与插件中间件统一顺序（内置在前，插件按 priority）；每请求上下文 `ctx.state` 在阶段间共享 | 中间件配置表单（规则/开关/密钥引用/提示词片段等）；如需外部服务密钥可声明授权；可按需声明配置说明/诊断页面插槽 |
+| **4. 中间件** | 对上下文、输入/输出进行干预 | `GatewayMiddleware`：按阶段 `onRequest`（请求上下文/输入改写/拒绝）→ `onUpstreamRequest`（上游请求封装/加密/加头/结构改写）→ `onStreamEvent`（流事件解包/解密/脱敏/结构调整）→ `onResponse`（响应解包/解密/脱敏/结构改写）→ `onUsage`（只读观测）；`priority` 排序、阶段超时、失败隔离 | `middleware` 注册表；网关管线固定阶段执行；核心管线阶段（鉴权/限流/路由/协议/计费）与插件中间件分开，插件中间件按 priority 排序执行；每请求上下文 `ctx.state` 在阶段间共享 | 中间件配置表单（规则/开关/密钥引用/提示词片段等）；如需外部服务密钥可声明授权；可按需声明配置说明/诊断页面插槽 |
 
 > 类型之间可组合在一个插件扩展中（如"隐私搜索"同时声明 `tools` + `pages/slots` + 可选 `monitor`；"订阅型供应商"属于供应商类，通过 provider adapter + `auth` OAuth 能力实现）；页面不是类型，而是所有插件都可选的通用页面贡献（见第 7 节）；底层仍是同一个 `defineNexmuxPlugin` 与同一个扩展生命周期。
 
@@ -123,7 +130,7 @@ interface ProviderAdapter {
 ```
 
 - **模板与适配器注册**：插件在 `backend.providerAdapters` / `backend.providerTemplates` 中声明（SDK 的 `defineProviderAdapter` / `defineProviderTemplate`），加载时注册到 `providerAdapters` / `providerTemplates`，卸载/停用时清理；重复的 adapter id 或 template code 直接失败（标准厂商 code 由默认供应商插件占用，第三方使用自有前缀如 `acme.openai-proxy`）。`default-providers` 的 targets 为 `admin`（模板给 Console 供应商库）与 `gateway`（adapter 给 Runtime），同一插件包按 target 注册对应贡献。
-- **模板由插件提供，不预置系统数据**：默认供应商插件 `plugin/providers/default-providers/` 在一个插件内包含多个常用供应商模板（OpenAI、Anthropic、Google Gemini、DeepSeek、通义千问、Kimi/Moonshot、智谱 GLM、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等，具体清单随插件版本维护）；模板按供应商拆文件，插件入口只聚合。全新安装的 `nm_provider*` 表为空；`/api/d/provider-templates` 只读展示已启用插件注册表中的模板；从模板创建供应商时复制默认值并写 `nm_provider.source_template`，模板后续变更不改写已有实例。
+- **模板由插件提供，不预置系统数据**：默认供应商插件 `plugins/providers/default-providers/` 在一个插件内包含多个常用供应商模板（OpenAI、Anthropic、Google Gemini、DeepSeek、通义千问、Kimi/Moonshot、智谱 GLM、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等，具体清单随插件版本维护）；模板按供应商拆文件，插件入口只聚合。全新安装的 `nm_provider*` 表为空；`/api/d/provider-templates` 只读展示已启用插件注册表中的模板；从模板创建供应商时复制默认值并写 `nm_provider.source_template`，模板后续变更不改写已有实例。
 - **默认模型预设与目录同步**：模板的 `defaultModels` 只是创建时的预置候选，可在创建供应商时写入 `nm_provider_model`（也可只创建供应商后通过 `pull-models` 调用 `listModels` 拉取/刷新目录）；`modelFamily` 与成本价格方案 code 仍按 [02 数据模型](./02-data-model-and-entity-design.md) 约定，模板不替代 `nm_provider_model`/`nm_price_book`。
 - 订阅型供应商（如 OAuth 订阅账号）与 API Key 供应商同属 **供应商类插件**：授权 Token 只保存密文/secret 引用；`refreshCredential` 负责刷新订阅/访问令牌，`quotaProbe` 可选返回账号/订阅额度状态供展示；授权界面/回调/刷新由统一 `auth` 机制（见第 5 节）实现，不另建订阅插件类型/注册表。订阅型/特殊授权型供应商可以单独成一个插件，也可作为默认插件中的一个模板。
 - 供应商 Adapter 可通过受控凭证句柄在 `prepareRequest` 中获取访问令牌，不能读取/记录刷新令牌明文。
@@ -159,7 +166,9 @@ interface PromptSkillDefinition {
 ```
 
 - **工具是给模型调用的代码工具封装**：平台提供统一工具描述（name/description/input schema/output schema）供模型/调用方发现；执行时 SDK 校验入参/出参、注入配置/密钥引用/日志/指标、超时/取消与错误映射；工具可有独立的页面（`defineToolPage`）展示/配置/运行。
-- **通用技能/工具**：平台可在 `plugin/tools/` 内置常用工具（如 web-search/privacy-search/时间/HTTP 请求/JSON 转换）与提示词技能（如代码审查、摘要、客服话术）；内置与第三方使用同一接口和页面机制。
+- **工具/技能/提示词全部插件化**：常用工具（web-search、privacy-search、时间/HTTP/JSON 转换等）、提示词技能（代码审查、摘要、客服话术等）、MCP 功能插件统一放 `plugins/tools/` 下各自独立插件包，由插件通过 `defineTool`/`definePromptSkill` 声明或按配置动态注册；核心 `nm-core` 只定义 `Tool`/`PromptSkill` 契约与注册表，`nm-console`/`nm-runtime` 只提供通用调用入口/页面容器，**不在任何 package 中定义具体工具、技能、提示词、搜索或 MCP 实现**。官方插件与第三方插件使用同一接口、权限、审计、诊断和页面机制；停用/移除插件只移除对应能力，不影响系统基础运行。
+- **插件内定义拆分**：一个工具插件可包含多个相关工具/技能/提示词，但每个定义独立文件（如 `tools/web-search.tool.ts`、`skills/code-review.skill.ts`），每个能力域的 config/Zod schema 单独文件，插件入口 `nexmux.plugin.ts` 只做聚合；不相关的能力集合按插件拆分（搜索、MCP、提示词包各自独立成包），避免单文件堆叠大量定义与配置。
+- **MCP 功能插件**：核心不内置 MCP 宿主；通过 `plugins/tools/mcp-connector/`（通用连接器，配置多个 MCP Server）或具体 `mcp-<name>` 功能插件，把 MCP Server（stdio / HTTP+SSE / Streamable HTTP）的 tools/prompts 映射注册为平台 `Tool`/`PromptSkill`（ID 命名空间 `<pluginId>.<server>.<tool>`）；连接配置/认证走插件 `setup`/`auth`，执行受统一超时、取消、并发、权限、配额、审计、脱敏约束，连接/进程/监听器在插件卸载时清理。
 
 ### 4.3 监控 `Monitor`
 
@@ -181,7 +190,7 @@ interface MonitorDefinition {
 
 ```ts
 interface GatewayMiddleware {
-  name: string                     // 第三方命名 <plugin>/<name>，不可覆盖内置中间件名
+  name: string                     // 第三方命名 <plugin>/<name>，不可覆盖核心阶段或其他插件中间件名
   priority?: number                // 升序执行（内置阶段处理与插件链分开；弱顺序约束）
   hooks: {
     onRequest?(ctx: GatewayRequestContext, req: GatewayRequest)       // 干预请求上下文/输入：增删参数、注入/追加系统提示词、封装请求结构、拒绝
@@ -276,7 +285,7 @@ export default defineNexmuxPlugin({
 
 ```bash
 # 开发/构建
-nexmux-plugin init privacy-search --type tool,page   # 生成 plugin/tools/privacy-search 工程骨架
+nexmux-plugin init privacy-search --type tool,page   # 生成 plugins/tools/privacy-search 工程骨架
 nexmux-plugin build                                   # 生成 extension.yaml/pactor.module.json/resource-catalog.yaml + dist/dist-module
 nexmux-plugin validate
 nexmux-plugin pack                                    # 生成扩展 tgz（可签名/摘要）
@@ -297,13 +306,13 @@ nexmux-plugin add ./dist/nexmux.plugin-privacy-search-1.2.0.tgz    # 本地 tgz 
 - 页面遵循 Pactor/Comlino 框架的插件/模块体系，任何插件（供应商、工具技能、监控、中间件）均可在需要时声明页面贡献/插槽；不存在独立的“页面类插件”。
 - **页面贡献**：`definePage`（`id/route/title/icon/menu/hidden/activeMenu/access/schema(kind: yaml|component)/order`）；Console 的 sitemap/page 服务动态合并内置页面与已启用插件页面（按访问权限裁剪菜单）；`defineToolPage` 为工具提供独立运行/配置页（自动与 tool 关联、权限使用工具权限）。
 - **插槽**：宿主提供稳定插槽（`provider.list.actions`、`provider.detail.tabs`、`provider.detail.sections`、`route.detail.sections`、`gateway.detail.tabs`、`gateway.list.actions`、`monitor.route.widgets`、`dashboard.widgets`、`settings.sections`、`plugins.detail.settings` 等）；插件 `defineSlot` 声明组件/顺序/访问资源；宿主 `SlotOutlet` 渲染并注入上下文 props；组件错误边界隔离、未知组件降级、样式作用域化（主题变量）。
-- **插件中心页面（平台内置）**：`/console/plugins`（可隐藏/菜单名「插件」）：已安装插件列表/状态/配置与授权入口、设置表单（`setup`）、授权按钮/状态、诊断（注册能力、调用统计、错误）、内置/第三方标识；支持按插件类型筛选（供应商/工具技能/监控/中间件；页面能力作为标签展示）。该页面属于平台内置页面，不是插件自身贡献。
+- **插件中心页面（平台内置）**：`/console/plugins`（可隐藏/菜单名「插件」）：已安装插件列表/状态/配置与授权入口、设置表单（`setup`）、授权按钮/状态、诊断（注册能力、调用统计、错误）、官方/第三方标识；支持按插件类型筛选（供应商/工具技能/监控/中间件；页面能力作为标签展示）。该页面属于平台内置页面，不是插件自身贡献。
 - **前端模块装配**：插件前端 `extensions = { components, actions, messages }` 由 Pactor 模块构建产物提供；SDK 自动生成组件导出；客户端仅通过 `@nexmux/plugin-sdk/client` 或标准 API 取数，不访问宿主内部。
 
 ## 8. 示例：供应商隐私搜索插件（后端工具 + 页面 + 设置/授权）
 
 ```text
-plugin/tools/privacy-search/
+plugins/tools/privacy-search/
 ├── package.json                       # @nexmux/plugin-privacy-search（含 nexmux 元信息）
 ├── nexmux.plugin.ts                   # defineNexmuxPlugin：setup/auth/tool/monitor/page/slot
 ├── src/server/privacy-search.tool.ts  # 调用外部隐私搜索服务（配置 endpoint/apiKey 或 OAuth 授权）
@@ -313,12 +322,12 @@ plugin/tools/privacy-search/
 ```
 
 - 安装后：插件中心显示需要配置/授权（`endpoint`、API Key 或「授权」按钮）；完成后供应商详情出现「隐私搜索」页签，工具目录出现 `privacy.search`（模型/控制台可调用，权限 `nexmux.plugin.privacy-search:invoke`）。
-- 监控扩展示例：`plugin/monitors/latency-insights` 注册自定义指标/看板 widget，无需修改核心页面；中间件示例：`plugin/middleware/pii-masking` 在 `onUpstreamRequest` 脱敏、`onStreamEvent`/`onResponse` 还原；订阅示例：`plugin/providers/subscription-oauth`（供应商类）通过 provider adapter + `auth` OAuth 授权流程实现订阅账号接入与额度探测。
+- 监控扩展示例：`plugins/monitors/latency-insights` 注册自定义指标/看板 widget，无需修改核心页面；中间件示例：`plugins/middleware/pii-masking` 在 `onUpstreamRequest` 脱敏、`onStreamEvent`/`onResponse` 还原；订阅示例：`plugins/providers/subscription-oauth`（供应商类）通过 provider adapter + `auth` OAuth 授权流程实现订阅账号接入与额度探测。
 
 ### 8.1 示例：默认供应商插件（一个插件多供应商）
 
 ```text
-plugin/providers/default-providers/
+plugins/providers/default-providers/
 ├── package.json                        # @nexmux/plugin-default-providers（含 nexmux 元信息）
 ├── nexmux.plugin.ts                    # 聚合声明 providerAdapters/providerTemplates（只声明，不写实现）
 ├── src/server/
@@ -347,14 +356,42 @@ export default defineNexmuxPlugin({
 
 - 初始状态：系统安装后没有任何供应商记录，供应商库模板由该插件（或其它已启用供应商插件）提供；用户选择模板 → 填写/授权凭证 → 创建供应商实例，才写入 `nm_provider` 等业务表。默认部署通过扩展期望状态安装启用该插件，但它与普通插件一样可停用/卸载/升级。
 
+### 8.2 示例：常用工具/提示词/MCP 插件拆分（均在 `plugins/tools/`）
+
+```text
+plugins/tools/
+├── web-search/                          # 独立插件包：Web 搜索工具
+│   ├── package.json
+│   ├── nexmux.plugin.ts                 # 聚合 tools/setup/auth（只声明）
+│   ├── src/server/
+│   │   ├── config/search.config.ts      # 插件/能力配置 Zod schema
+│   │   └── tools/web-search.tool.ts     # 一个工具定义文件
+│   └── test/
+├── privacy-search/                      # 独立插件包：隐私搜索（tool + 可选页面页签）
+├── mcp-connector/                       # 独立插件包：通用 MCP 接入（核心不内置 MCP）
+│   ├── nexmux.plugin.ts                 # setup(mcpServers 列表/传输方式/认证)/auth
+│   └── src/server/mcp/
+│       ├── client.ts                    # stdio / HTTP+SSE / Streamable HTTP 连接与清理
+│       ├── register-tools.ts            # 把 MCP tools 映射注册到 tools 注册表
+│       └── register-prompts.ts          # 把 MCP prompts 映射注册到 promptSkills 注册表
+└── prompt-skills/                       # 独立插件包：常用提示词技能
+    ├── nexmux.plugin.ts                 # 只聚合
+    └── src/server/skills/
+        ├── code-review.skill.ts         # 一技能/一提示词一文件
+        ├── summarize.skill.ts
+        └── support-reply.skill.ts
+```
+
+- 删除/停用 `plugins/tools/` 下全部插件后：`/api/d/tools` 目录为空，但核心管理面、配置、路由与基础 `/v1/**` 模型调用仍正常；插件可按需增删、替换供应商/搜索/MCP 实现，而不改核心包。
+
 ## 9. 阶段落地与验收
 
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
-| 第一阶段（当前） | 现有 `nexmux.console` 扩展 + Pactor 页面；`plugin/` 目录与 SDK 后续建设 | 现有扩展 validate/pack/install/plan/apply 与页面/契约测试通过 |
+| 第一阶段（当前） | 现有 `nexmux.console` 扩展 + Pactor 页面；`plugins/` 目录与 SDK 后续建设 | 现有扩展 validate/pack/install/plan/apply 与页面/契约测试通过 |
 | 第二阶段 | `nm-core` 插件契约（四类：ProviderAdapter/ProviderTemplate/Tool/PromptSkill/Monitor/Middleware）与 registry 骨架；通用页面贡献 `PageRegistry`/`SlotRegistry`；`nm_plugin_instance` 表/secret 存储；默认供应商插件 `default-providers` 骨架（一个插件内多供应商模板/适配器，走统一 registry） | 初始无供应商；默认插件启用后模板列表/从模板创建供应商可用；内置能力经 registry 工作；生命周期清理/权限测试；配置/授权状态持久化 |
-| 第三阶段 | `@nexmux/plugin-sdk` 运行时 + CLI 初版；`plugin/` 首批内置插件（default-providers、privacy-search、pii-masking、latency-insights 等）；设置表单/授权（API Key/OAuth）+ 插件中心页；NPM/Git/tgz 安装流程 | 初始无供应商；default-providers 启用后模板列表出现、从模板创建供应商并可调用；示例插件经 `nexmux-plugin add` 安装 → 页面配置/授权 → READY → 供应商详情页签与工具可调用；OAuth 回调/刷新/断开测试；中间件脱敏/加密流程测试 |
-| 第四阶段 | 全类型插件（供应商含订阅授权/工具技能/监控/中间件）完整生命周期、多实例、更多内置通用工具/技能；任意插件的页面/插槽扩展完善；诊断/告警/指标；配置注入补齐 | 四类插件各通过示例与扩展生命周期安装验收；页面贡献由不同插件声明并生效；hook 超时/熔断/错误边界；插件失败不影响核心链路 |
+| 第三阶段 | `@nexmux/plugin-sdk` 运行时 + CLI 初版；`plugins/` 首批官方插件（default-providers、web-search、privacy-search、mcp-connector、prompt-skills、pii-masking、latency-insights 等）；设置表单/授权（API Key/OAuth）+ 插件中心页；NPM/Git/tgz 安装流程 | 初始无供应商/无工具技能；default-providers 启用后模板列表出现、从模板创建供应商并可调用；工具/提示词/MCP 插件安装→配置/授权→READY 后目录出现并可调用；**清空 `plugins/` 后核心启动/配置/基础调用验收通过**；OAuth 回调/刷新/断开测试；中间件脱敏/加密流程测试 |
+| 第四阶段 | 全类型插件（供应商含订阅授权、工具/技能/提示词、MCP、监控、中间件）完整生命周期、多实例、更多官方工具/技能/MCP 插件；任意插件的页面/插槽扩展完善；诊断/告警/指标；配置注入补齐 | 四类插件各通过示例与扩展生命周期安装验收；工具/技能/提示词/MCP 均来自插件且不写入核心包；页面贡献由不同插件声明并生效；hook 超时/熔断/错误边界；插件失败/全部移除不影响核心链路 |
 | 第五阶段 | 签名/lock/私有 registry、多版本兼容、性能/安全审计、插件运营升级/回滚 | 生产签名与回滚演练通过；插件可观测/审计接入；安全评审通过 |
 
 ## 10. 关联文档

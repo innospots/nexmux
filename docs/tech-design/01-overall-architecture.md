@@ -14,14 +14,15 @@
 1. 在一个仓库内清晰分层：**领域核心**、**管理面 Console**、**数据面 Runtime Gateway**、**运行壳**，各自可独立演进、独立测试、独立扩展。
 2. 管理面配置与数据面执行解耦：配置写入不进入调用热路径，运行时通过不可变快照完成路由、鉴权、限流、熔断与协议转换。
 3. 运行时具备生产级治理能力：流式调用、Failover、重试、超时、熔断、限流、配额、并发隔离、可观测、可审计。
-4. 插件化可扩展：基于 Comlino/Pactor 扩展体系 + `@nexmux/plugin-sdk`，支持四类插件（供应商含订阅授权、工具/技能、监控、中间件）；插件既能扩展后端功能能力（模型调用工具/提示词技能、监控采集、加解密/脱敏/提示词等中间件、供应商适配与订阅授权），也能按需扩展页面展示能力（独立页面、插槽组件/页签/工具页；页面是任意插件可选的通用能力，不是单独插件类型），并支持安装后设置表单与 OAuth/API Key 授权；不修改核心。
+4. 插件化可扩展：基于 Comlino/Pactor 扩展体系 + `@nexmux/plugin-sdk`，支持四类插件（供应商含订阅授权、工具/技能/提示词/MCP、监控、中间件）；插件既能扩展后端功能能力（工具/提示词技能/MCP/搜索、监控采集、加解密/脱敏/提示词等中间件、供应商适配与订阅授权），也能按需扩展页面展示能力（独立页面、插槽组件/页签/工具页；页面是任意插件可选的通用能力，不是单独插件类型），并支持安装后设置表单与 OAuth/API Key 授权；不修改核心。
 5. 管理端统一采用 Comlino + Pactor 基础框架，沿用 Cordis 插件/扩展、ApiRegistry、Pactor DSL/Module、资源码与四层鉴权规范；用户/角色/登录日志/操作审计直接复用 Comlino Identity/IAM/Audit/LoginAudit，不在 Nexmux 重复定义。
 6. 提供明确的阶段落地路径：第一阶段页面 + Mock → 领域核心与运行时真实化 → 监控/日志/计费 → 插件体系 → 生产化 Console/Gateway 两应用（无 shell 壳）。
-7. **默认供应商库插件化、系统初始不预置供应商**：全新安装的 `nm_provider*` 表为空（迁移/启动不 seeding）；市面常用模型供应商定义由官方默认供应商插件 `plugin/providers/default-providers/` 以插件形式提供，**一个插件可包含多个供应商模板（`ProviderTemplate`）与所需适配器**，不按供应商逐个拆插件；用户从模板创建后才产生供应商实例。
+7. **默认供应商库插件化、系统初始不预置供应商**：全新安装的 `nm_provider*` 表为空（迁移/启动不 seeding）；市面常用模型供应商定义由官方默认供应商插件 `plugins/providers/default-providers/` 以插件形式提供，**一个插件可包含多个供应商模板（`ProviderTemplate`）与所需适配器**，不按供应商逐个拆插件；用户从模板创建后才产生供应商实例。
+8. **常用工具/技能/提示词/MCP 全部插件化、核心包零内置**：搜索、MCP 功能、常用工具、Prompt 技能/提示词等均以独立插件形式放仓库 `plugins/` 目录（如 `plugins/tools/web-search/`、`plugins/tools/mcp-connector/`、`plugins/tools/prompt-skills/`），不在 `nm-core`/`nm-console`/`nm-runtime` 等 package 中定义具体实现或配置；核心只保留插件契约、registry、调用入口与通用页面容器。插件内定义按文件拆分（一工具/一技能/一提示词一文件，配置按能力拆文件，入口只聚合）；停用/移除 `plugins/` 下所有插件后系统仍可正常启动、配置、路由与基础调用，只是对应增强能力为空。
 
 ### 1.2 非目标（本设计不展开实现）
 
-- 不设计模型训练/微调、Agent 工具编排、MCP 宿主、内容审核平台等非网关职责。
+- 不设计模型训练/微调、Agent 工具编排、内容审核平台等非网关职责；**不内置 MCP 宿主/MCP 工具实现**——MCP 能力通过 `plugins/tools/mcp-*` 插件接入并映射到统一工具/技能注册表。
 - 不引入 Bun/独立 RPC 插件宿主；不复制或 fork Comlino/Pactor 源码。
 - 不提供多租户计费出账（发票/支付）细节；仅设计配额/计费/用量数据与核算口径。
 - 第一阶段（当前）不落业务表、不建迁移、不实现真实 `/v1/**` 网关；这些属于第二至第五阶段。
@@ -100,7 +101,7 @@ flowchart TB
 | 管理面 Console | `apps/console`（Comlino Admin realm） | 当前第一阶段由过渡壳 `apps/shell` 承载 | 页面 DSL/静态资源 hosting、`/api/d/**` 管理 API、登录/IAM/审计（复用框架）、插件页面/插槽注册、调用 Runtime 快照构建 | `nm-console`、`nm-core`、`plugin-sdk`（插件） |
 | 数据面 Gateway | `apps/gateway`（standalone / runtime realm） | 当前第一阶段由过渡壳 `apps/shell` 同时装配（占位） | `/v1/**` 模型调用、流式转发、路由执行、限流熔断、实时指标/流水、插件工具/中间件/监控执行 | `nm-runtime`、`nm-core` |
 | 领域核心 | `packages/nm-core`（库包，无 HTTP/UI） | 当前仅 README 占位 | 实体/仓储接口/服务/领域模型/插件契约/快照/计费/迁移 | `@comlino/*`（类型与基础库） |
-| 插件 SDK/内置插件/第三方插件 | `packages/plugin-sdk`、`plugin/*/*`、`packages/nm-plugin-*` | 未创建 | `@nexmux/plugin-sdk`（代码定义、配置/授权、页面/插槽、构建/CLI、npm/git 安装）；`plugin/` 按 providers/tools/monitors/middleware 放默认集成官方插件（页面由任意插件按需声明）；其中 `plugin/providers/default-providers/` 为官方默认供应商插件，一个插件内含多个常用供应商模板/适配器；第三方插件同机制交付 | `nm-core` 契约、`plugin-sdk` |
+| 插件 SDK/官方插件/第三方插件 | `packages/plugin-sdk`、`plugins/*/*`、`packages/nm-plugin-*` | 未创建 | `@nexmux/plugin-sdk`（代码定义、配置/授权、页面/插槽、构建/CLI、npm/git 安装）；`plugins/` 按 providers/tools/monitors/middleware 放官方可选插件（页面由任意插件按需声明）；其中 `plugins/providers/default-providers/` 为官方默认供应商插件（单插件多供应商模板/适配器），`plugins/tools/` 放搜索/MCP/提示词/常用工具插件；核心 packages 只保留契约/registry/调用入口，不内置具体工具/技能/提示词/MCP/搜索实现；第三方插件同机制交付 | `nm-core` 契约、`plugin-sdk` |
 
 > **目标阶段只有 `apps/console` 与 `apps/gateway` 两个应用，不设 `apps/shell` 壳**：过渡时业务包代码不搬动，仅将当前 `apps/shell` 中装配的 `nm-console` 与 `nm-runtime` 组件分别装入两个应用组合根，并替换各自配置/入口，随后移除过渡壳。当前阶段禁止在 `apps/shell` 中写业务逻辑。
 
@@ -272,7 +273,8 @@ interface ConfigSnapshot {
 | 配置一致性 | 版本化不可变快照 + `snapshotHash` 条件轮询/事件 | 热路径零 DB 查询；原子切换；不设 `config_revision` 表，避免全局修订号与并发写编号瓶颈 | 需要确定性 SnapshotBuilder、缓存失效与差异诊断能力 |
 | 前后端边界 | Pactor 页面 DSL + 管理 API；Runtime 独立 `/v1/**` | 遵循基础框架；管理页面与运行时隔离 | 两套 API 契约需分别维护与测试 |
 | 插件模型 | Comlino Extension + Cordis Service/契约 registry | 复用生态，受信进程内，统一生命周期 | 插件无法强沙箱隔离，需要超时/熔断/审计 |
-| 默认供应商库 | 系统初始不预置任何供应商；`plugin/providers/default-providers/` 插件内聚合多个常用供应商模板（`ProviderTemplate`）与所需 `ProviderAdapter`，用户按需从模板创建 `nm_provider` 实例 | 初始数据干净；模板随插件可版本化/停用/升级；一个插件多供应商避免插件碎片化 | 模板不落库，仅插件注册表；模板 code 需全局唯一与命名空间约束；插件停用时已建实例保留但不可用需诊断 |
+| 默认供应商库 | 系统初始不预置任何供应商；`plugins/providers/default-providers/` 插件内聚合多个常用供应商模板（`ProviderTemplate`）与所需 `ProviderAdapter`，用户按需从模板创建 `nm_provider` 实例 | 初始数据干净；模板随插件可版本化/停用/升级；一个插件多供应商避免插件碎片化 | 模板不落库，仅插件注册表；模板 code 需全局唯一与命名空间约束；插件停用时已建实例保留但不可用需诊断 |
+| 工具/技能/提示词/MCP | 核心包不内置具体实现；全部以独立插件放 `plugins/tools/*`（搜索、MCP、Prompt 技能、常用工具等），通过 `Tool`/`PromptSkill` registry 注册；插件内一工具/技能/提示词一文件、配置拆文件、入口只聚合 | 核心保持稳定最小；能力可插拔/替换/按需安装；移除插件不影响系统运行，灵活性强 | 需要插件 SDK、配置/授权、发现与诊断机制；插件内定义需按最小模块原则拆分避免大文件 |
 | 可观测 | Pino + prom-client + HdrHistogramJS + OTel trace 兼容 | 指定选型；日志/指标/实时直方图覆盖 | 指标标签基数治理要求高 |
 | 治理库 | Cockatiel + P-Queue + rate-limiter-flexible | 分治：韧性策略/排队/限流配额 | 多库组合需统一抽象与测试 |
 | 模型目录与选路 | 不建逻辑模型/ModelCatalog 表；`nm_provider_model` 即供应商模型目录，按 `model_family` 聚合为只读目录视图；路由成员直接引用 `providerModelId` | 选路只有路由一层，避免路由与逻辑模型两级选路重复；供应商目录与可调用实例一致 | 跨供应商同型号统一展示/默认参数靠 `model_family` 约定与模板，不保存全局主数据 |
@@ -285,8 +287,8 @@ interface ConfigSnapshot {
 | --- | --- | --- |
 | 第一阶段（当前） | 页面 + mock `/api/d/**`，过渡壳 `apps/shell`（不属于目标结构），mock 契约测试 | `pnpm typecheck`、`pnpm test`、页面契约测试通过；Mock 数据与产品功能文档一致 |
 | 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + 复用 Comlino IAM/Audit/LoginAudit；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎；`nm-core` 插件契约/Tool/Page 贡献基础类型 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；SQLite(开发)+MySQL(生产) 双引擎迁移测试；框架 IAM/Audit 页面接通 |
-| 第三阶段 | RequestLog（含 trace/cost JSON）/RequestPayload 落库；`nm_plugin_instance` 配置/授权状态；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合；`@nexmux/plugin-sdk` 与首批内置插件（含 `default-providers`：一个插件多供应商模板/适配器） | 每次调用可追溯；实时看板与历史区间一致；成本对账测试；初始无供应商、启用 default-providers 后模板列表可用/从模板创建供应商成功；示例插件（隐私搜索/脱敏中间件/监控）安装→配置/授权→READY 验收 |
-| 第四阶段 | 全类型插件（供应商含订阅授权/工具技能/监控/中间件）完整生命周期；`plugin/` 官方插件集；任意插件的页面/插槽扩展；设置表单/授权（API Key/OAuth）/插件中心/诊断；NPM/Git 安装流程 | 四类插件与页面贡献各经示例验收；配置/授权/回滚/卸载可用；hook/工具超时/错误/隔离测试；插件失败不影响核心链路 |
+| 第三阶段 | RequestLog（含 trace/cost JSON）/RequestPayload 落库；`nm_plugin_instance` 配置/授权状态；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合；`@nexmux/plugin-sdk` 与首批官方插件（含 `default-providers`：一个插件多供应商模板/适配器；`plugins/tools/*` 搜索/MCP/提示词/工具插件） | 每次调用可追溯；实时看板与历史区间一致；成本对账测试；初始无供应商、启用 default-providers 后模板列表可用/从模板创建供应商成功；示例插件（隐私搜索/脱敏中间件/监控）安装→配置/授权→READY 验收 |
+| 第四阶段 | 全类型插件（供应商含订阅授权、工具/技能/提示词、MCP、监控、中间件）完整生命周期；`plugins/` 官方插件集（默认供应商、搜索、MCP、Prompt 技能等）；任意插件的页面/插槽扩展；设置表单/授权（API Key/OAuth）/插件中心/诊断；NPM/Git 安装流程 | 四类插件与页面贡献各经示例验收；工具/技能/提示词/MCP 均来自插件；**清空 `plugins/` 核心仍可启动/配置/基础调用**；配置/授权/回滚/卸载可用；hook/工具超时/错误/隔离测试；插件失败不影响核心链路 |
 | 第五阶段 | 落地 `apps/console` + `apps/gateway` 两应用（移除过渡 `apps/shell`）；多实例共享限流/实时聚合；性能压测/故障演练；签名/lock 校验 | 两个应用独立部署；多实例一致性测试；压测基线满足目标（见 [模型调用方案](./09-model-invocation-design.md)），故障演练通过 |
 
 ## 9. 关联文档

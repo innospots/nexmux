@@ -149,15 +149,17 @@ pnpm exec comlino extension explain packages/nm-console
 ## 6. 扩展/插件开发规范
 
 - 扩展开发按 `comlino generate extension` / `pactor-module` 完整骨架：四配置文件、`contributions.ts`/`component.ts`、`resource-catalog.yaml`、`resources/i18n`、页面/客户端/测试；不得只丢几个文件。
-- 内置官方插件统一放仓库根目录 `plugin/<type>/<name>/`：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能，可按需附带页面/插槽）、`monitors/`（监控）、`middleware/`（中间件）；页面不是独立插件类型（任何插件可按需声明页面/插槽）；每个插件独立扩展包（package.json/nexmux.plugin.ts/源码/test），纳入 pnpm workspace `plugin/*/*`，经 SDK 构建/校验/打包，不享受绕过权限/审计的特权。
-- **供应商插件按能力域组织，一个插件可包含多个供应商**：禁止按供应商逐个拆插件包；官方默认供应商库为 `plugin/providers/default-providers/`，在一个插件内聚合多个 `ProviderTemplate` 与所需 `ProviderAdapter`（复用内置协议适配器，特殊厂商才自带 adapter）。模板按供应商拆文件（如 `src/server/providers/<provider>.ts`），`nexmux.plugin.ts` 只做聚合声明（遵循 3.1 最小模块原则）。系统初始化不预置任何供应商，模板仅在插件注册表中，用户从模板创建后才写入 `nm_provider`。
+- 官方插件统一放仓库根目录 `plugins/<type>/<name>/`：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能/提示词/MCP 功能，可按需附带页面/插槽）、`monitors/`（监控）、`middleware/`（中间件）；页面不是独立插件类型（任何插件可按需声明页面/插槽）；每个插件独立扩展包（package.json/nexmux.plugin.ts/源码/test），纳入 pnpm workspace `plugins/*/*`，经 SDK 构建/校验/打包，不享受绕过权限/审计的特权。
+- **核心包零内置可选能力**：`nm-core`/`nm-console`/`nm-runtime` 只提供插件契约、registry、调用入口与通用页面容器，不定义具体工具、技能、提示词、搜索、MCP、默认供应商模板、监控或可选中间件实现；`plugins/` 下所有插件停用/移除后系统仍能启动、配置、路由与基础模型调用。工具/技能/提示词/MCP 等常用能力由 `plugins/tools/<name>/` 独立插件提供（搜索、MCP、Prompt 技能包各自成包；一个插件可含相关多个定义，但一工具/一技能/一提示词一文件、配置按能力拆文件、`nexmux.plugin.ts` 只聚合，遵循 3.1 最小模块原则，禁止单文件堆大量定义与配置）。
+- **供应商插件按能力域组织，一个插件可包含多个供应商**：禁止按供应商逐个拆插件包；官方默认供应商库为 `plugins/providers/default-providers/`，在一个插件内聚合多个 `ProviderTemplate` 与所需 `ProviderAdapter`（复用内置协议适配器，特殊厂商才自带 adapter）。模板按供应商拆文件（如 `src/server/providers/<provider>.ts`），`nexmux.plugin.ts` 只做聚合声明（遵循 3.1 最小模块原则）。系统初始化不预置任何供应商，模板仅在插件注册表中，用户从模板创建后才写入 `nm_provider`。
+- **MCP 功能插件**：核心不内置 MCP 宿主；通用接入放 `plugins/tools/mcp-connector/`，具体 MCP Server 功能可拆 `plugins/tools/mcp-<name>/`；连接配置/认证走插件 `setup`/`auth`，MCP tools/prompts 映射到 `tools`/`promptSkills` 注册表，沿用统一权限/配额/审计与清理，不新增核心表/接口。
 - 插件开发：优先使用 `@nexmux/plugin-sdk` 的 `defineNexmuxPlugin` 与声明式定义（`defineProviderAdapter` / `defineProviderTemplate` / `defineTool` / `definePromptSkill` / `defineMonitor` / `defineMiddleware` / `defineRoutingStrategy` / `definePricingRule` / `defineNotifier`；任何插件可按需附加 `definePage` / `defineToolPage` / `defineSlot` 页面贡献）——SDK 负责封装 Cordis registry 注册/清理、Zod 配置校验、`setup` 设置字段与 `auth` 授权定义、资源码/四文件生成与页面组件导出；也可按底层契约手写 Cordis 组件，但仍须依赖 `nm-core` 契约接口。
 - 安装后初始化：需要配置/授权的插件必须声明 `setup` 字段（text/password/select/switch/number/url 等，secret 用 secret 字段只存密文/引用）与/或 `auth`（api_key 校验、oauth2 授权码+PKCE 回调、device_code、custom）；状态机落 `nm_plugin_instance`（INSTALLED/NEEDS_CONFIG/NEEDS_AUTH/AUTHORIZING/READY/ERROR），密钥/Token 存框架 SecretStore 或加密列，页面/日志/响应不回显明文；OAuth 必须校验 state、限制 redirect 白名单、使用 PKCE；授权/配置变更写框架审计。
 - 插件能力可同时覆盖**后端功能扩展**（供应商适配、工具/提示词技能、监控采集、中间件等）与**页面展示扩展**（独立页面、插槽组件/页签/工具页）；页面插槽组件仅通过 SDK client/标准 API 取数，不直接访问宿主内部。
 - 插件交付与安装：必须按 Comlino 扩展规范输出四文件与不可变制品；支持 NPM 包/代码仓库（Git tag/commit）/本地 tgz 安装（经 `nexmux-plugin add/pack` 封装，默认走扩展生命周期，不在线热装）；插件配置走 `extension.yaml.configuration`（Zod/JSON Schema）+ 环境 secret 引用；生产签名/lock 校验；版本兼容（`compatibility`）与依赖声明正确。
 - 插件执行约束：失败/超时隔离、有界队列/Observer 丢弃计数、工具输入/输出校验与权限、超时/取消、指标/日志脱敏与诊断按 [05 文档](./05-extension-and-plugin-system.md)；插件不得绕过鉴权/限流/计费/审计。
 - 版本与兼容：`extension.yaml` 的 `compatibility`（comlino/cordis/pactor/databases）与依赖声明正确；升级框架/插件需运行 `comlino extension explain` 检查跨文件契约与 lock 更新；生产锁签名/verifyLock。
-- 插件测试：注册/卸载清理、命名冲突（禁止覆盖内置，第三方 `<plugin>/<name>`）、超时/异常/熔断/降级、配置校验、资源码/页面契约。
+- 插件测试：注册/卸载清理、命名冲突（禁止覆盖官方/已有插件，第三方 `<plugin>/<name>`）、超时/异常/熔断/降级、配置校验、资源码/页面契约。
 
 ## 7. 安全与日志规范（开发视角）
 
@@ -211,6 +213,7 @@ pnpm exec comlino extension explain packages/nm-console
 ### 9.3 新功能交付检查清单
 
 - [ ] 文件粒度：新增/改动文件满足 3.1 阈值（单文件 ≤ 300 行、单方法 ≤ 50 行、一文件一实现类/一路由），超限已拆分
+- [ ] 可选能力边界：工具/技能/提示词/搜索/MCP 等功能以 `plugins/` 独立插件交付，未写入 `nm-core`/`nm-console`/`nm-runtime` 包内；插件内定义/配置按文件拆分、入口只聚合；移除插件不影响核心运行
 - [ ] 设计文档（本目录对应文档）已更新并评审
 - [ ] 包/feature 目录骨架完整（feature-first）
 - [ ] Cordis component/extension 装配与清理正确

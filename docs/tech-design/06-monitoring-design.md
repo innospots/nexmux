@@ -72,7 +72,7 @@
 | `nexmux_gateway_attempts_total` | Counter | `provider, model, status, retryable` | 上游尝试次数（区分重试/首次） |
 | `nexmux_gateway_failover_total` | Counter | `route, from_provider, to_provider, reason` | Failover 次数（reason∈timeout/5xx/429/connect/health 等） |
 | `nexmux_gateway_tokens_total` | Counter | `route, model, provider, client, type`（input/output/cache_read/cache_write） | Token 用量（估算/上游来源可由 `usage_source` 另计） |
-| `nexmux_gateway_cost_total` | Counter | `route, model, provider, client, currency` | 成本（Decimal 计算后转浮点/字符串 exposed；浮点精度用于监控，账务以 billing_record 为准） |
+| `nexmux_gateway_cost_total` | Counter | `route, model, provider, client, currency` | 成本（Decimal 计算后转浮点/字符串 exposed；浮点精度用于监控，账务以 `request_log` 成本标量 + `cost_json` 为准） |
 | `nexmux_gateway_billed_total` | Counter | `route, client, currency` | 对外计费金额 |
 | `nexmux_rate_limit_rejections_total` | Counter | `scope(rate_limit|quota), dimension(client|route|model|provider|ip), rule_type(rpm|tpm|concurrency|quota), client` | 限流/配额拒单 |
 | `nexmux_rate_limit_remaining` | Gauge | `dimension, rule_type, client`（仅当前窗口） | 剩余额度（可选，按规则高基数需裁剪） |
@@ -90,7 +90,7 @@
 | `nexmux_system_cpu_usage_percent`、`nexmux_system_memory_used_bytes`、`nexmux_system_network_rx_bytes_total` / `_tx_bytes_total` | Gauge/Counter | `instance`（由 Prometheus 采集标签提供，不写入业务标签） | 可选，`systeminformation` 周期采样 |
 | `nexmux_http_requests_total`、`nexmux_http_request_duration_seconds`（Console API） | Counter/Histogram | `method, route, status`（路由模板，不含动态 id） | 管理面 API 基础监控（可由 Fastify/Comlino 中间件记录） |
 
-> 业务日志/错误事件中携带 `requestId` 关联；Prometheus 指标不包含请求级 id。成本监控指标仅用于趋势告警，对账/账单以 `billing_record` 为准。
+> 业务日志/错误事件中携带 `requestId` 关联；Prometheus 指标不包含请求级 id。成本监控指标仅用于趋势告警，对账/账单以 `request_log` 成本标量 + `cost_json` 为准。
 
 ### 3.3 HdrHistogramJS 滚动窗口
 
@@ -144,7 +144,7 @@ interface LiveSnapshot {
   - 推入事件环（最近 N=200，按时间倒序；包含请求 ID、路由、模型、供应商、结果、延迟、TTFT、规则字段、步骤等）。
 - 决策事件（`RouteDecisionEvent`）：包含策略/规则信息（ruleCode/ruleName/ruleSummary/ruleDetail/steps、fallbackLabel、summary），供实时流水展示与决策回溯。
 - 定期清理：Croner/定时器每秒淘汰过期桶与事件（或查询时按时间过滤 + 环容量覆盖）。
-- 历史日期范围：`streamRanges` 的今天/昨天/日期桶计数与事件从 `request_log`（按 `requested_at` 日期聚合计数）与 `route_decision` 查询（按日期过滤、倒序限制 N 条）；目标由 `metric_aggregate(DAY)` 提供计数。第一阶段 Mock 生成确定性数据。
+- 历史日期范围：`streamRanges` 的今天/昨天/日期桶计数与事件从 `request_log`（按 `requested_at` 日期过滤/计数；事件规则与步骤取自 `trace_json.decision`，倒序限制 N 条）查询；目标由 `metric_aggregate(DAY)` 提供计数。第一阶段 Mock 生成确定性数据。
 
 ### 4.3 查询服务（Console 侧）
 
@@ -185,20 +185,20 @@ interface LiveSnapshot {
 | 成功率 | `1 - failures / requests`（或聚合加权）；页面展示 1 位小数 |
 | 错误率 | `failures / requests * 100%`（2 位小数） |
 | 平均延迟 | 请求 `latency_ms` 的加权均值（按请求数加权）；P95 从直方图/聚合 |
-| 计费金额 | `sum(billing_record.billed)`（仅 `priced=true`）；默认展示 `currency` 对应的金额，跨币种需换算策略（第一版单一币种） |
+| 计费金额 | `sum(request_log.billed)`（仅 `priced=true`）；默认展示 `currency` 对应的金额，跨币种需换算策略（第一版单一币种） |
 | Token | 输入 + 输出（+ cache？口径与用量页一致：产品展示 total=input+output，cache 单列） |
 | 活跃网关 | 所选周期内有请求的不同 `client_id` 数（或启用且可用的 gateway 数，按产品口径固定并文档化） |
 | 较上期 | 与紧邻的等长上一周期比较（如近 7 天对比前 7 天）：请求量/费用为百分比，成功率为百分点（pp），延迟为百分比（下降为正向） |
 | 趋势与摘要 | 按日聚合（`metric_aggregate(DAY)`）；区间合计/日均/峰值日期/最低值；日期严格对齐所选起止日 |
 
-- 当前第一阶段 `readDashboard` 由模型用量/可用性夹具计算以保持口径一致；目标阶段改为 `metric_aggregate` + `request_log`/`billing_record` 查询，并缓存（短 TTL）供频繁刷新。
+- 当前第一阶段 `readDashboard` 由模型用量/可用性夹具计算以保持口径一致；目标阶段改为 `metric_aggregate` + `request_log` 查询（成本取自成本标量与 `cost_json`），并缓存（短 TTL）供频繁刷新。
 - 榜单：模型/供应商/网关按请求量降序；展示占比（相对周期总请求），Token/费用/成功率/延迟来自对应维度聚合；未定价记录单列或在成本指标中排除并标注。
 
 ### 5.2 用量与可用性
 
-- 用量页（模型/供应商/网关/会话）：请求数、Token（输入/输出、紧凑/完整切换）、缓存命中率（cache_read 相关口径）、成本/计费/标准/均价、成功率、平均/TTFT/上游延迟、Failover/重试/平均尝试、TPS 均由 `request_log`/`billing_record` 聚合；`trendSeries` 按实体分组；`distribution` 按请求量或 Token（会话页为 Token/会话）占比。
+- 用量页（模型/供应商/网关/会话）：请求数、Token（输入/输出、紧凑/完整切换）、缓存命中率（cache_read 相关口径）、成本/计费/标准/均价、成功率、平均/TTFT/上游延迟、Failover/重试/平均尝试、TPS 均由 `request_log`（标量 + `cost_json`/`usage_json`）聚合；`trendSeries` 按实体分组；`distribution` 按请求量或 Token（会话页为 Token/会话）占比。
 - 会话用量：`session_id`、`agent`、`project` 来自请求上下文/客户端头，落 `request_log` 维度后聚合（会话数、Token、费用、缓存、平均时长、项目数、模型/Agent/项目/工具分布）；工具调用次数可由解析事件/响应 usage 元数据统计（第一阶段 mock）。
-- 可用性：`request_log`/`request_attempt` 按 provider、model 维度聚合请求数、错误数、成功率、平均/上游延迟、Failover 率、平均尝试次数；近期错误来自 `request_log(status=ERROR)` 最近记录；错误码来自网关错误映射。
+- 可用性：`request_log`（含 `trace_json.attempts` 的尝试次数/上游延迟）按 provider、model 维度聚合请求数、错误数、成功率、平均/上游延迟、Failover 率、平均尝试次数；近期错误来自 `request_log(status=ERROR)` 最近记录；错误码来自网关错误映射。
 - 慢查询优化：聚合优先读取 `metric_aggregate`；大范围/自定义区间查询受最大范围限制（如 ≤90 天），超出提示缩小范围或走离线导出。
 
 ## 6. 告警与健康检查

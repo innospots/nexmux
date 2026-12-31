@@ -8,7 +8,7 @@
 
 ## 1. 目标与原则
 
-1. **feature-first**：按业务域（provider、model、route、access、ops、stats、audit、settings、monitor、plugin 等）组织目录，禁止全局 `components/`、`endpoints/`、`pages/`、`services/` 大桶。
+1. **feature-first**：按业务域（provider、model、route、access、ops、stats、settings、monitor、plugin 等；用户/角色/登录日志/审计不建业务域，复用 Comlino 框架）组织目录，禁止全局 `components/`、`endpoints/`、`pages/`、`services/` 大桶。
 2. **依赖单向**：`apps/* → nm-console / nm-runtime → nm-core → @comlino/*`；`nm-console` 与 `nm-runtime` 互不依赖、互相禁止 import。
 3. **领域与传输分离**：`nm-core` 不依赖 Fastify/Pactor/React/HTTP；实体只做持久化；Model 不可变、realm/transport-neutral；Service 拥规则/事务/编排；VO/Mapper 只在端点边界。
 4. **扩展即插件**：业务能力以 Cordis Component / Comlino Extension 交付；`apps/shell`（及目标壳）只做组合根与布局/登录。
@@ -26,7 +26,8 @@ nexmux/
 │   ├── nm-core/                   # 领域核心（实体/仓储/服务/契约/快照/计费/迁移，无 HTTP/UI）
 │   ├── nm-console/                # 管理面扩展：/api/d/** + Pactor 页面/组件 + 资源目录
 │   ├── nm-runtime/                # 数据面扩展：/v1/** 网关管线 + 协议适配 + 策略 + 遥测
-│   └── nm-plugin-*/               # 可选：内置/第三方插件扩展包（ProviderAdapter/Middleware/...）
+│   ├── plugin-sdk/                # @nexmux/plugin-sdk：插件代码定义封装（后端能力 + 页面/插槽贡献 + 构建/CLI）
+│   └── nm-plugin-*/               # 可选：内置/第三方插件扩展包（ProviderAdapter/Tool/Monitor/Middleware/Page...）
 ├── config/
 │   ├── extensions.admin.yaml      # 管理面扩展期望状态
 │   ├── extensions.admin.lock.yaml # 锁定制品摘要（apply 写入）
@@ -69,11 +70,10 @@ packages/nm-core/
 │   │   └── ...                           # Model、ModelProviderBinding、PriceVersion/Tier/TimeRule、PricingResolver
 │   ├── route/                            # Route、RouteVersion、RouteMember、RouteRule、RouteIntentModel
 │   ├── access/                           # Client、ClientAppKey、ClientRouteGrant、ClientQuotaRule、ClientRateLimitRule、ClientTemplate
-│   ├── ops/                              # RequestLog、RequestAttempt、RouteDecision、BillingRecord、RequestPayload
+│   ├── ops/                              # RequestLog（含 usage/cost/trace JSON）、RequestPayload、MetricAggregate
 │   ├── monitor/                          # LiveSnapshot 类型、MetricAggregate、AlertRule/Event 契约
-│   ├── audit/                            # AuditOperation、LoginLog（+ Comlino Audit 适配接口）
 │   ├── settings/                         # ServiceSetting、AppearanceSetting、ConfigRevision、SnapshotBuilder 契约
-│   ├── plugin/                           # 插件契约与 Registry 接口（ProviderAdapter/RoutingStrategy/GatewayMiddleware/PricingRule/Observer/Notifier）
+│   ├── plugin/                           # 插件契约与 Registry 接口（ProviderAdapter/Tool/PromptSkill/Monitor/Middleware/RoutingStrategy/PricingRule/Notifier/Page&Slot 贡献类型）
 │   └── migrations/
 │       ├── sqlite/
 │       ├── mysql/
@@ -84,6 +84,7 @@ packages/nm-core/
 
 职责边界：
 - `nm-core` **不依赖** `nm-console` / `nm-runtime` / Fastify / Pactor / React / REST DTO 框架；只依赖 `@comlino/base` 等公共库和 MikroORM（实体/迁移）。
+- **不包含**用户/角色/登录日志/操作审计实体与服务：复用 Comlino Admin IAM/Identity/Audit/LoginAudit；`nm-core` 只定义 Nexmux 业务领域（Provider/Model/Route/Access/Ops/Monitor/Settings/Plugin 契约）。
 - 只导出真实需要的服务接口、模型与契约（保持 API 最小）；内部 repository 实现不导出给消费者，由 Service 封装。
 - `migrations` 位于 `nm-core`，由部署流程执行；`nm-console`/`nm-runtime` 启动不建表。
 
@@ -108,8 +109,8 @@ packages/nm-console/
 │   │   │   ├── mapper/                   # Model → VO
 │   │   │   ├── endpoint/                 # 一文件一路由：list/create/update/enable/disable/delete/pull-models…
 │   │   │   └── register-provider-endpoints.ts
-│   │   ├── model/ route/ access/ ops/ stats/ audit/ iam/ settings/ monitor/ profile/
-│   │   └── mock/                         # 仅第一阶段：MockStore、fixtures、mock/service/mapper（目标态移除）
+│   │   ├── model/ route/ access/ ops/ stats/ settings/ monitor/ plugins/ (tools/pages 管理)
+│   │   └── mock/                         # 仅第一阶段：MockStore、fixtures、mock/service/mapper（目标态移除；含 iam/audit/login 模拟数据）
 │   ├── client/
 │   │   ├── index.tsx                     # 只聚合 extensions = { components, actions, messages }
 │   │   └── shared/
@@ -201,6 +202,28 @@ packages/nm-runtime/
 - 热路径内禁止读取 `nm-console`/DB 配置：唯一读取配置入口是 `SnapshotRuntime`；定时器/后台任务统一挂到 `component` 生命周期并在 disposer 清理。
 - 观测实现与业务分离：`telemetry/*` 只接收事件/指标，不反向依赖 pipeline；Observer 插件通过 `plugin/observer` 派发。
 
+## 5.1 `plugin-sdk` 包结构（`@nexmux/plugin-sdk` 与 CLI）
+
+```text
+packages/plugin-sdk/
+├── package.json                       # name: @nexmux/plugin-sdk; exports 运行时/client/testing/cli 子路径
+├── src/
+│   ├── define.ts                      # defineNexmuxPlugin、defineTool、definePromptSkill、defineMonitor、defineMiddleware、defineProviderAdapter、defineRoutingStrategy、definePricingRule、defineNotifier
+│   ├── page.ts                        # definePage、defineToolPage、defineSlot（页面/插槽贡献类型与校验）
+│   ├── registry.ts                    # 封装 Cordis 注册/清理、registry 适配、Zod 校验、context 注入
+│   ├── config.ts                      # Zod → JSON Schema（extension.yaml configuration）、secret 引用校验
+│   ├── manifest.ts                    # 生成 extension.yaml / pactor.module.json / resource-catalog.yaml
+│   ├── testing.ts                     # createPluginTestContext、契约/超时/清理测试辅助
+│   ├── client/                        # 浏览器侧 SDK：usePluginApi、Slot/Page 组件辅助、样式变量
+│   └── cli/                           # nexmux-plugin init/build/validate/pack/add/remove/config
+├── templates/                         # 插件工程模板（server/client/pages/tests）
+└── test/
+```
+
+- SDK 仅依赖 `nm-core` 的公开契约（插件定义/类型）与校验库；**不依赖** `nm-console`/`nm-runtime` 内部实现；运行时由宿主注入 registry/service；`plugin-sdk` 自身不承载业务逻辑。
+- 构建时由 CLI 读取 `nexmux.plugin.ts`（或 `src/plugin.ts`）生成 Comlino 扩展所需四文件与入口；运行时由生成入口注册到 `ctx.get('nexmux.plugins')` 并声明 `inject/provide`；页面/插槽组件由前端入口导出到 `extensions.components`。
+- 安装方式封装：`nexmux-plugin add` 支持 NPM 包、Git 仓库（固定 tag/commit）、本地 tgz/目录，内部调用 Comlino 扩展的 validate/pack/install/plan/apply/restart 流程并更新 lock；不绕过扩展生命周期、不在线热装。
+
 ## 6. Pactor 前端模块与前端的目录归属
 
 - 页面 YAML 只放 `packages/nm-console/src/pages/<feature>/*.yaml`（服务端保存；不拷贝到 `public/`/`dist/`）。
@@ -219,7 +242,8 @@ packages/nm-runtime/
 | `nm-console` | `nm-core`、`@comlino/*`、Pactor 客户端、Zod、decimal.js（如需） | `nm-runtime`、Pactor 服务端内部实现、Node API 泄漏到 client |
 | `nm-runtime` | `nm-core`、`@comlino/*`、Fastify、Undici、Cockatiel、rate-limiter-flexible、P-Queue、eventsource-parser、prom-client、hdr-histogram-js、pino、decimal.js、systeminformation、Croner | `nm-console`、Pactor/React、页面 DSL |
 | `apps/shell` / `apps/console` / `apps/gateway` | 上述包、Comlino 运行时、Pactor Host | 业务领域逻辑、直接写业务 SQL |
-| `nm-plugin-*` | `nm-core` 插件契约、Comlino 扩展 API | 其他插件内部实现、直接改核心服务私有状态 |
+| `plugin-sdk` | `nm-core` 公开插件契约、Zod、Comlino/Pactor 公开类型（构建期） | `nm-console`/`nm-runtime` 内部实现、业务表/仓储 |
+| `nm-plugin-*` | `plugin-sdk`、`nm-core` 插件契约、Comlino 扩展 API | 其他插件内部实现、直接改核心服务私有状态 |
 
 ### 7.2 模块边界执行手段
 

@@ -13,7 +13,7 @@
    - **实时监控**：`/api/d/route-monitor-live`（内存窗口/事件环，秒级刷新）；
    - **Prometheus 指标**：`/metrics`（prom-client，用于外部监控/告警）；
    - **历史看板/用量页面**：Dashboard、模型/供应商/网关/会话用量、可用性（`metric_aggregate` + 明细表）；
-   - **账务与成本明细**：`billing_record`、`request_log`（精确到单次请求的定价快照与拆分）。
+   - **账务与成本明细**：`request_log` 的成本标量 + `cost_json.pricingSnapshot`（精确到单次请求的定价快照与拆分）。
 3. 采集与聚合对请求响应链路 **不引入阻塞**；允许背压丢弃非关键遥测，但账务/审计关键数据需高可靠。
 
 ```text
@@ -29,7 +29,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
    │      └─ /metrics ← Prometheus scrape
    │
    ├─▶ ObserverDispatcher（有界队列）
-   │      ├─ 内置 Observer：写库 Writer（request_log/attempt/decision/billing/payload）
+   │      ├─ 内置 Observer：写库 Writer（request_log 含 trace/cost JSON、request_payload）
    │      ├─ 内置 Observer：日志 Pino 摘要（可选）
    │      └─ 插件 Observer：导出/通知/第三方（异步、丢弃可计数）
    │
@@ -75,11 +75,11 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 `requestId`, `routeId/routeCode/routeName/routeGroupCode/routeGroupName/routeVersionId`, `gatewayEntrance`, `strategy`, `ruleCode/ruleName/ruleSummary/ruleDetail`, `steps[]`, `matchedRuleId`, `candidates[]`（摘要）, `selectedModel`, `fallbackChain[]`, `outcome`, `httpStatus`, `latencyMs`, `ttftMs`, `summary`, `createdAt`。
 
-- 实时流水所需规则字段（ruleName/ruleSummary/ruleDetail/steps）在请求执行时由路由引擎与策略确定（不事后推断）；持久化到 `route_decision`，同时写入内存事件环。
+- 实时流水所需规则字段（ruleName/ruleSummary/ruleDetail/steps）在请求执行时由路由引擎与策略确定（不事后推断）；持久化到 `request_log.trace_json.decision`，同时写入内存事件环。
 
 ### 2.4 `BillingEvent`（计费）
 
-字段对应 `billing_record`（见 02 文档）：`requestId`, `modelId`, `priceVersionId`, `currency`, token 分项, `tierIndex/tierUpto/tierPrices`, `timeMultiplier`, 分项成本/总成本/计费/毛利, `priced`, `pricingSnapshotJson`, `formulaVersion`。
+字段对应 `request_log.cost_json` 与成本标量（见 02 文档）：`requestId`, `priceVersionId`, `currency`, token 分项, `tierIndex/tierPrices`, `timeMultiplier`, 分项成本/总成本/计费/毛利, `priced`, `pricingSnapshot`, `formulaVersion`；标量 `cost/billed/margin/currency/priced` 同步写入 `request_log` 便于汇总。
 
 ### 2.5 `PayloadEvent`（正文留存，按策略）
 
@@ -91,10 +91,10 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 - **Dispatcher**：`nm-runtime/src/server/telemetry/observer.ts` 实现有界队列（内存，容量按部署配置，如 10k 条或按字节）；异步批量消费。
 - **内置 Writer**（实现 Observer 契约，优先于插件）：
-  - 批量写 `request_log`/`request_attempt`/`route_decision`/`billing_record`/`request_payload`（使用 `nm-core` 服务/仓储，保留 `request_id` 幂等 upsert）；
+  - 批量写 `request_log`（标量 + `subject_json`/`usage_json`/`cost_json`/`trace_json`/`meta_json`）与 `request_payload`（按策略）（使用 `nm-core` 服务/仓储，保留 `request_id` 幂等 upsert）；
   - 批大小/刷新间隔可配置（如 100 条或 200ms）；失败指数退避重试（如 3 次），之后写 Pino error + 指标 `write_failed_total`；账务关键记录可落本地/磁盘 spill 或重试队列（目标）。
 - **插件 Observer**：各自独立异步调用（超时如 1s，失败/超时计数；不重试阻塞其他观察者）；`ObserverRegistry` 可按 name 启用/禁用。
-- **丢弃策略**：队列满时优先丢弃 `PayloadEvent`/非关键诊断，其次策略按配置（账务/审计类不可丢弃时应阻塞小批量等待或落盘重试，保证不丢 billing；可监控队列高水位告警）。`observer_dropped_total{observer,reason}` 计数。
+- **丢弃策略**：队列满时优先丢弃 `PayloadEvent`/非关键诊断，其次策略按配置（账务/成本类不可丢弃时应阻塞小批量等待或落盘重试，保证不丢 request_log 计费记录；可监控队列高水位告警）。`observer_dropped_total{observer,reason}` 计数。
 - **不要阻塞响应**：所有 enqueue 操作 O(1) 非阻塞；写库由后台消费者执行；流式请求完成/取消时同样生成事件。
 
 ### 3.2 热路径与后台职责
@@ -123,7 +123,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 2. `routes`：从 ConfigSnapshot 获取路由基础信息（名称、组、策略、规则、模型权重/展示）+ 窗口实时统计（RPM、成功率、P95、failover、占比、spark 等）；健康状态由成功率/熔断/最近错误推导。
 3. `events`：
    - `streamRange=live`：返回内存事件环最近 N 条（按时间倒序）；每条含规则字段/步骤；
-   - `streamRange=YYYY-MM-DD`（今天/昨天/近 5 天）：查询 `route_decision`/`request_log`（按 `requested_at` 日期过滤，倒序 limit N）并转换为同样事件 DTO；`streamRanges` 列表及计数：
+   - `streamRange=YYYY-MM-DD`（今天/昨天/近 5 天）：查询 `request_log`（按 `requested_at` 日期过滤，倒序 limit N；事件规则/步骤取自 `trace_json.decision`）并转换为同样事件 DTO；`streamRanges` 列表及计数：
      - live：无计数（页面显示「实时」）；
      - 日期桶：`countText` 来自 `metric_aggregate(DAY)` 的请求数（或 `request_log` count），格式 K/原始整数（与页面示例一致：`1.2K`、`997`）。
 4. 输出 `generatedAt`（UTC/展示时区由前端/设置决定）、`windowSeconds=60`、`summary`、`buckets`、`routes`、`events`、`streamRanges`、`streamRange`。
@@ -150,14 +150,14 @@ Gateway 请求完成（成功/失败/取消/流中断）
    - `input_cost = input_tokens / 1e6 * inputPrice * timeMultiplier * costRate`（缓存读写同理）；
    - `cost = 分项合计 * costRate`；`billed = 分项合计 * billingRate`；`margin = billed - cost`；
    - 币种与精度：按 `service_setting.currency` 展示与舍入规则（`currencyDecimals`），计算保留高精度 decimal，落库按 DECIMAL(20,8)；多币种换算在展示/聚合时按配置固定汇率或仅单一币种（第一版按模型定价币种 + 全局展示币种，不混算）。
-4. **快照固化**：`billing_record.pricing_snapshot_json` 保存请求开始时的完整价格依据；后续改价不影响历史成本。
+4. **快照固化**：`request_log.cost_json.pricingSnapshot` 保存请求开始时的完整价格依据；后续改价不影响历史成本。
 5. **未定价**：`priced=false` 记录照常写入，成本/收入报表单列或剔除并告警（不能当成 $0）。
 
 ### 5.2 成本与用量聚合口径
 
 | 指标 | 定义/来源 |
 | --- | --- |
-| 标准成本（standard） | 使用标准/目录价格（未打折/无倍率或按标准价）计算的成本（产品用量页有 标准/计费/成本；具体字段以 `billing_record` 分项与定价快照为准） |
+| 标准成本（standard） | 使用标准/目录价格（未打折/无倍率或按标准价）计算的成本（产品用量页有 标准/计费/成本；具体字段以 `request_log.cost_json` 分项与定价快照为准） |
 | 计费成本（cost/billed） | 按实际生效价格/倍率计算的成本与对外计费金额；`margin = billed - cost` |
 | 请求数 | `request_log` 记录数（是否含失败/取消需全局统一；建议“请求量”包含已处理请求，成功/失败/取消按状态分列；成功率为 success/requests） |
 | Token | 上游 usage 优先；估算标记；输入/输出/缓存分项；页面紧凑/完整显示仅格式化，聚合始终用原始整数 |
@@ -173,9 +173,9 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | --- | --- | --- |
 | 实时监控（最近 60s） | LiveTelemetry 内存/Redis | 不查 DB；秒级 |
 | Dashboard / 用量页（按周期：今天/昨日/7/14/30/自定义） | `metric_aggregate(MINUTE/HOUR/DAY)` 优先；区间精度不足时回退 `request_log` 聚合 | 7 天用 DAY + HOUR 边界；自定义 ≤90 天；查询结果短 TTL 缓存（如 10~30s，按 revision/时间） |
-| 调用日志/成本明细/详情 | `request_log`/`billing_record`/`route_decision` | 精确明细/分页；索引按时间+过滤维度 |
+| 调用日志/成本明细/详情 | `request_log`（标量 + `trace_json`/`cost_json`） | 精确明细/分页；索引按时间+过滤维度；无独立 billing/attempt/decision 表 |
 | 可用性监控 | `metric_aggregate(DAY/HOUR)` + `request_log` 错误明细 | 供应商/模型维度聚合 + 最近错误 |
-| 账单/对账 | `billing_record` 明细 | 与聚合结果做校验，差异告警 |
+| 账单/对账 | `request_log` 成本标量 + `cost_json` | 与聚合结果做校验，差异告警 |
 
 ## 6. 定时任务（Croner）与聚合调度
 
@@ -183,10 +183,10 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 | 任务 | 频率（建议） | 逻辑 | 幂等/锁 |
 | --- | --- | --- | --- |
-| `rollup-minute` | 每分钟 | 聚合上一分钟 `request_log`/`billing_record` → `metric_aggregate(MINUTE)`（整体、模型、供应商、网关、路由维度） | 按 bucket_start + 维度唯一键 upsert；分布式锁/leader |
+| `rollup-minute` | 每分钟 | 聚合上一分钟 `request_log`（标量 + `cost_json`）→ `metric_aggregate(MINUTE)`（整体、模型、供应商、网关、路由维度） | 按 bucket_start + 维度唯一键 upsert；分布式锁/leader |
 | `rollup-hour` | 每小时（延迟几分钟） | 由 MINUTE 或明细聚合 → `metric_aggregate(HOUR)` | 幂等 upsert |
 | `rollup-day` | 每日凌晨（也可每小时增量） | 聚合 DAY（Dashboard/用量/会话/可用性）；支持当天增量刷新 | 幂等；补跑按日期参数 |
-| `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按 `log_retention_days` 清理过期 `request_log` 及其 attempt/decision/billing/payload；分批限制；清理 `request_payload.expires_at`；清理过期 `metric_aggregate` 旧分钟/桶（按策略） | 分批 + 断点；记录清理指标 |
+| `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按 `log_retention_days` 清理过期 `request_log`（其 trace/cost JSON 随行删除）与 `request_payload`；分批限制；清理过期 `metric_aggregate` 旧分钟/桶（按策略） | 分批 + 断点；记录清理指标 |
 | `quota-window-sync` | 每 1~5 分钟 | 将 Redis/内存配额用量同步到 `quota_window_snapshot` 并重算窗口边界 | 幂等按 (ruleId, windowStart) upsert |
 | `provider-health-probe` | 每 30~60s | 对启用供应商做轻量连接/健康探测/Key 有效检查（可配置；失败更新 health/last_checked） | 每 provider 单飞；超时/熔断 |
 | `alert-evaluate` | 每 30s/1m | 读取指标（Prometheus/内存）评估 `alert_rule` → `alert_event` + Notifier | 规则指纹去重；leader |
@@ -202,24 +202,24 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 ### 6.3 对账与数据质量
 
-- 每日对账：`sum(billing_record.total_cost)` vs `metric_aggregate` 成本汇总，差异阈值告警；缺失/重复 request_id 检查；`usage_source=ESTIMATED` 占比监控；未定价请求计数告警。
+- 每日对账：`sum(request_log.cost)` vs `metric_aggregate` 成本汇总，差异阈值告警；缺失/重复 request_id 检查；`usage_json.usageSource=ESTIMATED` 占比监控；未定价（`priced=false`）请求计数告警。
 - 采集丢失检测：请求总计数（网关完成事件） vs `request_log` 写入数（通过内部计数器/对账任务），丢失率指标告警；Writer 写入失败重试/补偿。
 - 时区/日界：聚合桶统一 UTC；页面按 `service_setting.timezone` 展示与按本地日聚合时，在查询/展示层做时区转换（或按配置时区生成日桶；需在实现中固定并测试，避免日界错位）；日期范围参数 `start/end` 按配置时区还是 UTC 需统一约定——建议**按服务设置时区解释日期范围**，聚合桶保存 UTC 起始时间并按查询时区聚合，文档与测试明确）。
 
 ## 7. 存储与容量设计
 
-- 明细表（request_log/attempt/decision/billing/payload）按月分区/归档；估算容量：按平均 QPS 与请求大小计算（日志元数据 ~1KB/请求，attempt ~300B，payload 按留存策略可能达到 KB~MB 级）；高流量场景将 payload 存对象存储/仅存引用（扩展方案，需在实现阶段评估）。
+- 明细表（request_log 含 trace/cost JSON、request_payload）按月分区/归档；估算容量：按平均 QPS 与请求大小计算（request_log 含 JSON ~1.5KB/请求，payload 按留存策略可能达到 KB~MB 级）；高流量场景将 payload 存对象存储/仅存引用（扩展方案，需在实现阶段评估）。
 - `metric_aggregate` 数据量小（维度 × 时间桶），保留长期（分钟桶保留如 7~30 天，小时桶 90~180 天，日桶长期）；清理由 Croner 按策略执行。
 - 实时环/Redis key 有 TTL 上限，不无限增长；事件环容量固定。
-- 写入压力：批量写入、连接池限流、失败重试；高峰期可降级非关键遥测（payload/插件 observer）而不影响 billing 记录。
+- 写入压力：批量写入、连接池限流、失败重试；高峰期可降级非关键遥测（payload/插件 observer）而不影响 request_log 计费记录。
 
 ## 8. 阶段落地
 
 | 阶段 | 数据采集与聚合 |
 | --- | --- |
 | 第一阶段（当前） | MockStore 统计 fixtures 直接生成 dashboard/usage/availability/route-monitor-live 数据，无真实采集；页面/接口形态已定型 |
-| 第二阶段 | 请求管线产生 UsageRow/Attempt/Decision/Billing 事件；内置 Writer 写 `request_log`/attempt/decision/billing；LiveBuffer 单实例实时看板；Pino/prom-client 基础采集 |
-| 第三阶段 | Croner 聚合任务（minute/hour/day）、metric_aggregate 查询替换 Mock 统计；计费 Decimal 与定价快照；保留清理；配额窗口同步；对账任务；告警评估 |
+| 第二阶段 | 请求管线产生 UsageRow/Attempt/Decision/Billing 事件；内置 Writer 合并写入 `request_log`（含 trace/cost JSON）与 `request_payload`；LiveBuffer 单实例实时看板；Pino/prom-client 基础采集 |
+| 第三阶段 | Croner 聚合任务（minute/hour/day）、metric_aggregate 查询替换 Mock 统计；计费 Decimal 与 `cost_json` 定价快照；保留清理；配额窗口同步；对账任务；告警评估 |
 | 第四/五阶段 | 多实例 Redis/Collector 实时聚合；Observer 插件接入；批量/分区/对象存储优化；容量压测与数据质量告警运营 |
 
 ## 9. 关联文档

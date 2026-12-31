@@ -6,6 +6,16 @@
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [模块与包结构](./03-module-and-package-structure.md) · [接口设计](./04-api-and-interface-design.md) · [扩展与插件](./05-extension-and-plugin-system.md) |
 
+## 0. 建模与基础框架边界（必读）
+
+- **先查基础框架已有能力，不重复建设**：登录日志、操作审计（访问日志）、用户/角色/权限、会话认证由 Comlino（Identity/IAM/Resource/Audit/LoginAudit）提供；Nexmux 不建重复表/实体/端点/页面后端逻辑，只在产品页面/端点中复用，并通过框架审计服务记录业务操作。当前第一阶段 Mock 的 `/api/d/iam-*`、`audit-*`、`login-*` 仅作页面原型，目标实现移除。
+- **表设计原则（不唯范式论）**：
+  - 表数量不多、单表不过宽：无独立查询需求的值对象/快照/子项（定价档位与时段、路由规则/意图/策略参数、请求尝试/决策/成本快照、配额/限流规则参数）内聚为 JSON 列，不为"范式正确"拆成一堆小表；
+  - 关键关联/引用/安全凭证/高频维度保留为标量列/独立表并建索引（如 `route_member`、`client_app_key`、`provider_credential`）；
+  - 大字段与生命周期不同（Prompt/Response 正文）独立表（`request_payload`），避免主表膨胀；
+  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 21 张表清单为基线，新增需说明理由。
+- **务实分层**：领域服务/实体/Mapper 等遵循 Comlino 规范，但不为形式过度设计模式（无独立行为的类/包装/接口不加；一个能力保持单一清晰边界即可）。
+
 ## 1. 规范来源与优先级
 
 1. **当前源码与测试**（实现事实）。
@@ -110,7 +120,10 @@ pnpm exec comlino extension explain packages/nm-console
 ## 6. 扩展/插件开发规范
 
 - 扩展开发按 `comlino generate extension` / `pactor-module` 完整骨架：四配置文件、`contributions.ts`/`component.ts`、`resource-catalog.yaml`、`resources/i18n`、页面/客户端/测试；不得只丢几个文件。
-- 插件开发：依赖 `nm-core` 契约；在 `component.ts` 中 `inject` 对应 registry 服务，注册能力，返回清理函数；不得直接访问其他包内部实现；插件配置走 `extension.yaml.configuration` schema/defaults + 环境覆盖；失败/超时隔离、指标/诊断、审计按 [05 文档](./05-extension-and-plugin-system.md)。
+- 插件开发：优先使用 `@nexmux/plugin-sdk` 的 `defineNexmuxPlugin` 与声明式定义（`defineProviderAdapter` / `defineTool` / `definePromptSkill` / `defineMonitor` / `defineMiddleware` / `defineRoutingStrategy` / `definePricingRule` / `defineNotifier` / `definePage` / `defineSlot` / `defineToolPage`）——SDK 负责封装 Cordis registry 注册/清理、Zod 配置校验、资源码/四文件生成与页面组件导出；也可按底层契约手写 Cordis 组件，但仍须依赖 `nm-core` 契约接口。
+- 插件能力可同时覆盖**后端功能扩展**（供应商适配、工具/提示词技能、监控采集、中间件等）与**页面展示扩展**（独立页面、插槽组件/页签/工具页）；页面插槽组件仅通过 SDK client/标准 API 取数，不直接访问宿主内部。
+- 插件交付与安装：必须按 Comlino 扩展规范输出四文件与不可变制品；支持 NPM 包/代码仓库（Git tag/commit）/本地 tgz 安装（经 `nexmux-plugin add/pack` 封装，默认走扩展生命周期，不在线热装）；插件配置走 `extension.yaml.configuration`（Zod/JSON Schema）+ 环境 secret 引用；生产签名/lock 校验；版本兼容（`compatibility`）与依赖声明正确。
+- 插件执行约束：失败/超时隔离、有界队列/Observer 丢弃计数、工具输入/输出校验与权限、超时/取消、指标/日志脱敏与诊断按 [05 文档](./05-extension-and-plugin-system.md)；插件不得绕过鉴权/限流/计费/审计。
 - 版本与兼容：`extension.yaml` 的 `compatibility`（comlino/cordis/pactor/databases）与依赖声明正确；升级框架/插件需运行 `comlino extension explain` 检查跨文件契约与 lock 更新；生产锁签名/verifyLock。
 - 插件测试：注册/卸载清理、命名冲突（禁止覆盖内置，第三方 `<plugin>/<name>`）、超时/异常/熔断/降级、配置校验、资源码/页面契约。
 
@@ -118,7 +131,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 - 凭证/密钥（Provider API Key、AppKey Secret、密码、Token）：不落日志/事件/监控标签/Trace；不以明文入库；响应只展示一次或掩码；`redact` 清单与脱敏工具统一使用；代码评审必查。
 - 权限：每个新端点/页面必须同时声明并测试 access/资源码；禁止用菜单/前端隐藏代替服务端授权；权限矩阵测试覆盖未登录/无权限/有权限。
-- 审计：所有管理写操作（创建/更新/启停/删除/发布/重置密码/授权/设置/插件变更）写 `audit_operation`（before/after 脱敏、diff、context、requestId/IP/UA）；敏感操作确认弹窗与提示；审计 append-only。
+- 审计：所有管理写操作（创建/更新/启停/删除/发布/设置/插件变更、AppKey 轮换等）通过 Comlino Audit 服务记录（脱敏 before/after、diff、context、requestId/IP/UA）；敏感操作确认弹窗与提示；Nexmux 不建审计表/审计接口，登录日志/用户/角色/权限同样复用基础框架。
 - 输入与输出：校验 schema/Zod；限制 body 大小/字符串长度/数值范围；日志/错误脱敏；避免在日志记录完整 prompt/response（业务留存在 `request_payload` 受策略控制）。
 - SSRF/外链：Provider URL/图标/模型拉取/Webhook 等外部请求做 URL 校验（协议/内网拒绝/重定向限制）；出站代理/超时/取消。
 - 依赖安全：lockfile 固定版本；新增依赖评估/审计；生产扩展签名/lock 校验，`allowUnsigned` 仅限本地/非生产。
@@ -130,7 +143,7 @@ pnpm exec comlino extension explain packages/nm-console
 | 单元测试 | 领域 Model/Service 规则、计费/路由策略/协议转换、客户端组件逻辑 | Vitest，`test/` 与源码同包 | 覆盖边界/错误分支；纯函数优先；不依赖网络/真实时钟（假时钟/注入） |
 | 契约测试 | 页面 YAML ↔ `/api/d/**` 端点、资源目录/打包、扩展四文件一致性、OpenAPI schema | `nm-console/test/contract.test.ts`、`mock-endpoints.test.ts`、schema 测试 | 新页面/端点必须更新契约；页面引用的所有 API 必须注册；权限声明存在 |
 | 集成测试 | 网关管线（Mock 上游 SSRF/流式/错误/超时/重试/熔断/限流/配额）、快照发布刷新、DB 仓储/迁移（SQLite/内存 + MySQL/PG 容器可选） | `nm-runtime/test`、`nm-core/test` | 覆盖成功/失败/取消/边界；配置 revision 原子生效/失败保留旧快照 |
-| 端到端/浏览器 | 关键页面流程（登录、供应商接入、路由编排、网关创建/对话、监控看板、用户/角色） | Playwright/ego-browser 或现有验收脚本 | 至少验证页面可加载、关键交互/文案/无控制台错误；SSE/长流场景稳定 |
+| 端到端/浏览器 | 关键页面流程（登录、供应商接入、路由编排、网关创建/对话、监控看板、框架用户/角色页面复用） | Playwright/ego-browser 或现有验收脚本 | 至少验证页面可加载、关键交互/文案/无控制台错误；SSE/长流场景稳定 |
 | 性能/压测 | 网关吞吐/延迟/并发/内存、SSE 并发、限流开销、聚合查询/索引 | k6/autocannon 等（可选） | 建立基线并纳入发布前检查；回归对比 |
 | 安全测试 | 权限矩阵、密钥不泄漏（日志/响应/监控）、SSRF、越权、脱敏、注入/超长输入 | 单测 + 手工/扫描 | 每次权限/认证/凭证改动必跑；生产前渗透自测 |
 

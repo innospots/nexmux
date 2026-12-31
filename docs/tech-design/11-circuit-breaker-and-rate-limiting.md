@@ -35,7 +35,7 @@
 ```
 
 - 多个配额规则同时生效：任一 HARD 规则超限即拒绝（返回配额错误）；SOFT 仅记录告警事件/日志并继续。多条限流规则若同时配置，按最严格可用量（先检查全部，任一不足即拒，返回最先/最严格规则信息）。
-- 规则来源：`client_rate_limit_rule` / `client_quota_rule`（快照化到 ConfigSnapshot，含 revision）；路由/供应商级规则可在后续表或快照字段扩展；全局默认（如系统默认 RPM/TPM/并发）由 `service_setting` 或部署配置提供。
+- 规则来源：`client_policy_rule`（`kind=QUOTA` / `RATE_LIMIT`；快照化到 ConfigSnapshot，含 revision）；路由/供应商级规则可在快照字段扩展；全局默认（如系统默认 RPM/TPM/并发）由 `service_setting` 或部署配置提供。
 - 所有判定在**请求开始时读取当次快照**；规则变更随 `config_revision` 原子生效；在途请求使用旧快照规则（一致性边界清晰）。
 
 ## 3. 组件与实现映射
@@ -114,7 +114,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 - 重试对象：可重试错误（连接错误、503/502/504、429 遵守 `Retry-After`（上限如 30s，超过不等待直接切换/失败）、上游超时且未发送响应数据）。不可重试：400/401/403/404/413/422、客户端取消、策略拒绝的请求。
 - 次数与退避：默认最多 `maxAttempts`（如 3 次上游尝试：含首次），指数退避 `baseDelay=200ms` × 2^(n-1) + jitter（±25%），上限如 2s；Cockatiel `RetryPolicy.handleAll()` 或按错误谓词；重试需与 Failover 协调（见 09：同一候选/下一候选策略可配置，默认 5xx/超时切换下一候选，429 可先同候选退避一次再切换）。
 - 预算：重试总耗时不超过请求超时预算；AbortSignal 取消时终止退避（不继续）。
-- 重试记录：每次尝试写 `request_attempt`、指标 `nexmux_gateway_attempts_total`/`nexmux_retry_total`；错误分类用于熔断计数。
+- 重试记录：每次尝试写入 `request_log.trace_json.attempts[]`（请求结束时统一落库）、指标 `nexmux_gateway_attempts_total`/`nexmux_retry_total`；错误分类用于熔断计数。
 - 幂等说明：LLM POST 非幂等，仅在未收到任何上游响应/未向客户端发送内容前的连接失败/5xx/429 重试；请求体可能产生多次上游调用，需在日志/计费体现 attempts；不对已成功输出内容的流重试。
 
 ## 6. 限流与配额设计（rate-limiter-flexible）
@@ -132,7 +132,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 
 ### 6.2 配额规则（总配额 / 周期配额）
 
-- 数据来源：`client_quota_rule`（`quota_type=TOTAL|PERIOD`，`metric`，`limit_value`，`cycle` + `cycle_config_json`，`mode=SOFT|HARD`，`status`）。
+- 数据来源：`client_policy_rule`（`kind=QUOTA`，`config_json` 内 `quotaType=TOTAL|PERIOD`、`metric`、`limitValue`、`cycle`、`cycleConfig`、`mode=SOFT|HARD`；`status` 在规则行上）。
 - 计量维度：`TOTAL_TOKEN`（input+output+cache? 按定义：建议 total=input+output，cache 是否计入需在文档固定；当前按总 token 计）、`REQUEST`、`INPUT_TOKEN`、`OUTPUT_TOKEN` 等；单位与用量字段对应；Decimal.js 处理小数/大数（token 用 BigInt/整数）。
 - 窗口：
   - TOTAL：客户生命周期累计（从初始化起）；可由管理员重置（操作审计）；
@@ -144,7 +144,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
   4. 禁用/删除规则后不再参与新请求判定；在途请求按开始快照规则结算。
 - 多实例一致性：限流/配额状态存储于 Redis（`RateLimiterRedis`/Redis counters + Lua 原子操作/事务）；Redis 不可用时降级为本地内存限流器（进程级宽松保护）+ 告警指标；若策略要求 fail-closed，则按配置拒绝高价值请求（需明确配置，默认本地降级保护可用性并记录降级状态）；配额精确性要求高时以 DB 定期对账 + Redis 状态重建；单实例部署可用内存 limiter 减少依赖但需接受重启丢失（可由 DB 快照恢复近似）。
 - 幂等：同一请求 ID 的 usage 只结算一次（结算键 requestId）；重复事件去重；窗口边界/时区以 UTC 存储、按配置时区计算业务周期。
-- 与成本/预算：配额当前基于 token/请求计量；预算（金额）可作为后续扩展（billing_record 聚合 + 规则），本设计预留接口。
+- 与成本/预算：配额当前基于 token/请求计量；预算（金额）可作为后续扩展（`request_log` 成本标量/`cost_json` 聚合 + 规则），本设计预留接口。
 
 ### 6.3 限流/配额存储键与参数
 
@@ -168,8 +168,8 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 ## 8. 规则优先级与配置解析
 
 - 优先级：客户端显式规则 > 部署默认规则 > 全局默认保底；多条规则同时校验，任一 HARD 拒绝即拒；错误响应包含被触发的规则类型/名称（不泄露内部阈值细节给不可信客户端？可返回 `Retry-After`/限额头，错误信息不暴露其他客户数据）。
-- 配置来源与版本：`client_rate_limit_rule`/`client_quota_rule` 及全局默认随 ConfigSnapshot 发布；控制台编辑实时校验数值范围（limit>0、cycle 合法、metric 枚举等），保存后新请求生效；在途请求继续旧规则结算（计费/配额消耗写入时需关联快照规则 id/版本，避免规则消失导致结算丢失——使用规则 id + 快照记录）。
-- 规则变更审计：保存/启停/删除配额限流规则写 `audit_operation`（资源类型 Client，动作含规则变更）与 config revision。
+- 配置来源与版本：`client_policy_rule`（按 kind）及全局默认随 ConfigSnapshot 发布；控制台编辑实时校验数值范围（limit>0、cycle 合法、metric 枚举等），保存后新请求生效；在途请求继续旧规则结算（计费/配额消耗写入时需关联快照规则 id/版本，避免规则消失导致结算丢失——使用规则 id + 快照记录）。
+- 规则变更审计：保存/启停/删除配额限流规则通过 Comlino Audit 记录（资源类型 Client，动作含规则变更）并更新 config revision。
 - 规则与服务设置的超时/重试/熔断参数：默认值集中定义（如 `nm-core` 常量/配置 schema），可按 Provider/Route/ServiceSetting 覆盖；优先级明确（Route > Provider > 全局默认 > 内置兜底）。
 
 ## 9. 可观测与告警

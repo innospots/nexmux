@@ -15,17 +15,17 @@
 | 序号 | 文档 | 主题 | 主要内容 |
 | --- | --- | --- | --- |
 | 01 | [整体架构设计](./01-overall-architecture.md) | 架构与技术方案 | 运行面划分、`nm-core` / `nm-console` / `nm-runtime` / `apps/*` 关系、配置快照与发布、部署拓扑、核心链路、故障隔离、阶段演进 |
-| 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 领域对象、E-R 关系、表结构字段/索引/约束、状态机、三方言迁移、数据保留与归档 |
-| 03 | [模块划分与包结构](./03-module-and-package-structure.md) | 模块与包结构 | workspace 布局、feature-first 目录、各包职责与依赖方向、模块边界与导入规则、构建产物 |
+| 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 务实建模原则（表数量可控/单表不过宽）、21 张业务表清单、合并后的字段/索引/状态机、JSON 结构、三方言迁移；登录日志/操作审计/用户角色权限复用 Comlino 基础框架不建表 |
+| 03 | [模块划分与包结构](./03-module-and-package-structure.md) | 模块与包结构 | workspace 布局、feature-first 目录、各包职责与依赖方向、`plugin-sdk` 包、模块边界与导入规则、构建产物 |
 | 04 | [接口与契约设计](./04-api-and-interface-design.md) | 接口设计 | 管理面 `/api/d/**` 与数据面 `/v1/**`、统一响应/错误码、DTO 与 Zod Schema、分页/幂等/并发控制、SSE 流式协议、OpenAPI 与页面契约 |
-| 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | Comlino Extension / Cordis Component / Pactor Module、插件种类与契约（ProviderAdapter、RoutingStrategy、GatewayMiddleware、PricingRule、Observer、Notifier）、Hook 阶段与隔离、配置与诊断 |
+| 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | Comlino Extension / Cordis Component / Pactor Module；网关插件能力体系（后端：ProviderAdapter/Tool/PromptSkill/Monitor/Middleware/策略/计费/通知；前端：页面/插槽/工具页）；`@nexmux/plugin-sdk` 封装方法与定义；NPM 包/Git 仓库安装；Hook 阶段与隔离、配置与诊断；隐私搜索示例 |
 | 06 | [监控体系设计](./06-monitoring-design.md) | 监控设计 | 指标体系（prom-client + HdrHistogramJS）、Trace、实时路由监控、Prometheus 拉取、看板查询、告警与健康检查 |
-| 07 | [日志与审计体系设计](./07-logging-and-audit.md) | 日志体系 | Pino 结构化日志、访问日志、调用日志、登录日志、操作审计、脱敏与留存、日志聚合与检索 |
+| 07 | [日志与审计体系设计](./07-logging-and-audit.md) | 日志体系 | Pino 结构化日志、HTTP 访问日志、模型调用日志（request_log 标量 + trace/cost JSON、request_payload 按策略）；登录日志/操作审计复用 Comlino LoginAudit/Audit（Nexmux 不建表不写接口）；脱敏与留存 |
 | 08 | [数据采集与聚合设计](./08-data-collection-and-aggregation.md) | 数据采集 | Observer 采集链路、用量/费用核算、实时窗口与滚动聚合、Croner 定时任务、多实例聚合、对账与清理 |
 | 09 | [模型调用技术方案](./09-model-invocation-design.md) | 专项技术实现 | `/v1/**` 调用管线、协议适配与 IR、流式 SSE（eventsource-parser）、路由执行、Failover/重试/超时、Token 用量与错误模型 |
 | 10 | [安全与权限设计](./10-security-and-permissions.md) | 专项技术实现 | Comlino IAM/Resource/Audit、页面/API 四层鉴权、AppKey 与凭证加密、运行时安全、脱敏与合规、威胁模型 |
 | 11 | [熔断、限流与配额设计](./11-circuit-breaker-and-rate-limiting.md) | 专项技术实现 | Cockatiel 熔断/重试/隔离、Undici 连接池与超时、rate-limiter-flexible 限流与配额、P-Queue 并发队列、策略优先级、多实例一致性、观测与测试 |
-| 12 | [开发规范与质量门禁](./12-development-standards.md) | 开发规范 | Comlino/Pactor 规范落地、目录与命名、后端/前端/插件规范、测试体系、迁移规范、质量门禁与交付检查清单 |
+| 12 | [开发规范与质量门禁](./12-development-standards.md) | 开发规范 | 务实建模与基础框架复用边界、Comlino/Pactor 规范落地、目录与命名、后端/前端/插件 SDK 规范、测试体系、迁移规范、质量门禁与交付检查清单 |
 
 ## 2. 推荐阅读顺序
 
@@ -46,7 +46,7 @@
 | 后端框架 | Comlino（Cordis + Fastify + ApiRegistry + MikroORM） | `@comlino/*` 以发布版本接入，不拷贝/fork 框架源码 |
 | 前端框架 | Pactor（页面 DSL + Module + Navigation） | 页面 YAML 仅服务端保存；管理端由 `apps/shell`（目标可拆 Console 壳）承载 |
 | 数据库 | SQLite（本地基线）/ MySQL（生产主库）/ PostgreSQL（兼容） | MikroORM 实体 + `migrations/{sqlite,mysql,postgresql}` 三方言 |
-| 扩展交付 | Comlino Extension（`extension.yaml` + lock） | `validate → pack → install → plan → apply → migrate → restart` |
+| 扩展交付 | Comlino Extension（`extension.yaml` + lock）+ `@nexmux/plugin-sdk` | `validate → pack → install → plan → apply → migrate → restart`；插件支持 NPM 包 / Git 仓库 / tgz 安装，同时可扩展后端能力与页面 |
 | 校验 | Zod | 配置、请求 DTO、插件配置、外部输入统一校验 |
 
 ### 3.2 用户指定的运行库选型
@@ -65,7 +65,7 @@
 | 10 | EventSource Parser | `eventsource-parser` | SSE 流式响应解析、模型输出事件提取 | 上游/下游流式协议 |
 | 11 | Systeminformation | `systeminformation` | CPU、内存、网络、系统运行状态 | 可选：节点/运行时指标 |
 | 12 | Decimal.js | `decimal.js` | 高精度成本计算、费用核算 | 计费与用量聚合 |
-| 13 | Zod | `zod` | 配置校验、数据结构校验 | API/DTO/配置/插件配置 |
+| 13 | Zod | `zod` | 配置校验、数据结构校验 | API/DTO/配置/插件配置（`plugin-sdk` 配置 schema 生成） |
 
 ### 3.3 必须遵守的红线
 
@@ -84,7 +84,7 @@
 | 第一阶段（当前） | 页面端原型 + 全量 Mock | `apps/shell` 单壳同时集成 `nm-console`；所有页面通过 `/api/d/**` 读取内存 `MockStore`；`nm-core`/`nm-runtime` 仅占位；无业务表/迁移 | 全部文档的“阶段落地”小节 |
 | 第二阶段 | 领域核心与运行时真实化 | `nm-core` 实体/仓储/服务/迁移；`nm-console` 接真实数据库与 IAM；`nm-runtime` 实现 `/v1/**`、协议适配、路由引擎、配置快照 | 01 / 02 / 03 / 04 / 09 / 10 / 11 |
 | 第三阶段 | 监控、日志与计费完善 | 请求日志/尝试/决策/计费落库；Prometheus/实时看板；成本核算；告警；清理任务 | 06 / 07 / 08 / 11 |
-| 第四阶段 | 插件体系落地 | `nm-core` 插件契约与 registry；示例插件；插件中心诊断；配置注入补齐 | 05 / 03 / 12 |
+| 第四阶段 | 插件体系落地 | `@nexmux/plugin-sdk` 与 registry；工具/提示词技能/监控/中间件 + 页面/插槽扩展；示例隐私搜索插件；NPM/Git 安装；诊断与配置注入 | 05 / 03 / 04 / 12 |
 | 第五阶段 | 生产化与双壳 | 按运行面拆分独立壳（Console / Gateway）；多实例无状态扩展；共享限流/配额存储；性能压测与故障演练 | 01 / 06 / 11 / 12 |
 
 

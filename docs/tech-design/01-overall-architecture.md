@@ -14,8 +14,8 @@
 1. 在一个仓库内清晰分层：**领域核心**、**管理面 Console**、**数据面 Runtime Gateway**、**运行壳**，各自可独立演进、独立测试、独立扩展。
 2. 管理面配置与数据面执行解耦：配置写入不进入调用热路径，运行时通过不可变快照完成路由、鉴权、限流、熔断与协议转换。
 3. 运行时具备生产级治理能力：流式调用、Failover、重试、超时、熔断、限流、配额、并发隔离、可观测、可审计。
-4. 插件化可扩展：供应商协议适配、路由策略、网关中间件、计费规则、观测与通知通过契约扩展，不修改核心。
-5. 管理端统一采用 Comlino + Pactor 基础框架，沿用 Cordis 插件/扩展、ApiRegistry、Pactor DSL/Module、资源码与四层鉴权规范。
+4. 插件化可扩展：基于 Comlino/Pactor 扩展体系 + `@nexmux/plugin-sdk`，插件既能扩展后端功能能力（供应商适配、工具/提示词技能、监控采集、路由策略、网关中间件、计费规则、通知），也能扩展页面展示能力（独立页面、插槽组件/页签/工具页），不修改核心。
+5. 管理端统一采用 Comlino + Pactor 基础框架，沿用 Cordis 插件/扩展、ApiRegistry、Pactor DSL/Module、资源码与四层鉴权规范；用户/角色/登录日志/操作审计直接复用 Comlino Identity/IAM/Audit/LoginAudit，不在 Nexmux 重复定义。
 6. 提供明确的阶段落地路径：第一阶段页面 + Mock → 领域核心与运行时真实化 → 监控/日志/计费 → 插件体系 → 生产化双壳。
 
 ### 1.2 非目标（本设计不展开实现）
@@ -47,7 +47,7 @@ flowchart TB
     DOM["领域模型 · 值对象 · 状态码 · 契约"]
     REPO["Repository 接口（MikroORM 实现）"]
     SNAP["Config Snapshot Builder / Revision"]
-    PLUGC["插件契约（Provider / Strategy / Middleware / Pricing / Observer / Notifier）"]
+    PLUGC["插件契约（Provider / Tool / PromptSkill / Monitor / Middleware / Strategy / Pricing / Observer / Notifier / Page&Slot）"]
     BILL["计费 / 用量 / 价格核算（decimal.js）"]
   end
 
@@ -96,10 +96,10 @@ flowchart TB
 
 | 运行面 | 目标壳（目标态） | 当前阶段 | 职责 | 依赖包 |
 | --- | --- | --- | --- | --- |
-| 管理面 Console | `apps/console`（Comlino Admin realm） | 当前由 `apps/shell` 承载 | 页面 DSL/静态资源 hosting、`/api/d/**` 管理 API、登录/IAM/审计、调用 Runtime 快照构建 | `nm-console`、`nm-core` |
-| 数据面 Gateway | `apps/gateway`（standalone / runtime realm） | 当前由 `apps/shell` 同时装配（占位） | `/v1/**` 模型调用、流式转发、路由执行、限流熔断、实时指标/流水 | `nm-runtime`、`nm-core` |
+| 管理面 Console | `apps/console`（Comlino Admin realm） | 当前由 `apps/shell` 承载 | 页面 DSL/静态资源 hosting、`/api/d/**` 管理 API、登录/IAM/审计（复用框架）、插件页面/插槽注册、调用 Runtime 快照构建 | `nm-console`、`nm-core`、`plugin-sdk`（插件） |
+| 数据面 Gateway | `apps/gateway`（standalone / runtime realm） | 当前由 `apps/shell` 同时装配（占位） | `/v1/**` 模型调用、流式转发、路由执行、限流熔断、实时指标/流水、插件工具/中间件/监控执行 | `nm-runtime`、`nm-core` |
 | 领域核心 | `packages/nm-core`（库包，无 HTTP/UI） | 当前仅 README 占位 | 实体/仓储接口/服务/领域模型/插件契约/快照/计费/迁移 | `@comlino/*`（类型与基础库） |
-| 资产/插件包（可选） | `packages/nm-plugin-*` | 未创建 | 第三方/内置插件：ProviderAdapter、Middleware 等 | `nm-core` 契约 |
+| 插件 SDK/插件包（可选） | `packages/plugin-sdk`、`packages/nm-plugin-*` | 未创建 | 插件 SDK 封装（代码定义、页面/插槽、构建/CLI、安装 npm/git）；第三方/内置插件：ProviderAdapter、Tool/PromptSkill、Monitor、Middleware、Page/Slot 等 | `nm-core` 契约、`plugin-sdk` |
 
 > 双壳拆分是目标态：拆分时业务包代码不搬动，仅将 `apps/shell` 中装配的 `nm-console` 与 `nm-runtime` 组件分别装入两个组合根，并替换各自配置/入口。当前阶段禁止在 `apps/shell` 中写业务逻辑。
 
@@ -108,11 +108,11 @@ flowchart TB
 | 域 | 所属包 | 核心对象 | 对外暴露 |
 | --- | --- | --- | --- |
 | Provider | `nm-core` | Provider、ProviderCredential、ProviderModel | 仓储/服务、模型目录同步、凭证引用（不返回明文） |
-| Model | `nm-core` | Model、ModelProviderBinding、ModelPriceVersion/Tier/TimeRule | 模型资产、默认参数、定价解析（PricingResolver） |
-| Route | `nm-core` | Route、RouteVersion、RouteMember、RouteRule | 路由发布快照、路由选项/规则校验 |
-| Access / Gateway | `nm-core` | Client（网关）、ClientAppKey、ClientRouteGrant、ClientQuotaRule、ClientRateLimitRule、ClientTemplate | 网关鉴权材料、授权路由集合、规则快照 |
-| Ops / 观测 | `nm-core` | RequestLog、RequestAttempt、RouteDecision、BillingRecord、MetricAggregate、AlertRule/Event | 查询/聚合/采集入口 |
-| Audit / IAM | Comlino Admin IAM + `nm-core` 审计适配 | 用户/角色/绑定/资源（复用 Comlino）、AuditOperation、LoginLog | `/api/d/**` 管理 API、审计事件 |
+| Model | `nm-core` | Model、ModelPrice（tiers/timeRules 内聚 JSON）、ProviderModel 绑定 | 模型资产、默认参数、定价解析（PricingResolver） |
+| Route | `nm-core` | Route（config_json：规则/意图/调度等值对象）、RouteVersion、RouteMember | 路由发布快照、路由选项/规则校验 |
+| Access / Gateway | `nm-core` | Client（含 route_grants_json）、ClientAppKey、ClientPolicyRule（配额/限流统一规则）、ClientTemplate、QuotaWindowSnapshot | 网关鉴权材料、授权路由集合、策略规则快照 |
+| Ops / 观测 | `nm-core` | RequestLog（标量 + usage/cost/trace JSON）、RequestPayload、MetricAggregate、AlertRule/Event | 查询/聚合/采集入口 |
+| Audit / IAM | **Comlino 基础框架**（不在 `nm-core` 重复定义） | Identity/User/Role/Grant/Binding/ResourceCatalog/LoginAudit/Audit | 框架 API/UI；Nexmux 仅注册资源码并调用框架审计服务提交业务事件 |
 | Settings | `nm-core` + `nm-console` | ServiceSetting、AppearanceSetting、ConfigRevision | 全局设置读/写、外观配置、配置修订发布 |
 | Runtime | `nm-runtime` | Gateway pipeline、ProtocolAdapter、StrategyExecutor、PolicyEngine、LiveTelemetry | `/v1/**`、内部插件 registry、实时指标快照 |
 
@@ -128,13 +128,13 @@ Pactor 页面
   → Zod/JSON Schema 校验
   → nm-console endpoint → feature service
   → nm-core domain service → Repository（MikroORM）→ DB（事务）
-  → 写操作生成审计（actor/action/resource/before/after/diff/requestId）
+  → 通过 Comlino Audit 记录业务事件（actor/action/resource/before/after/diff/requestId）
   → 若影响运行时配置：递增 config_revision 并生成新 Snapshot
-  → 审计/返回 VO（脱敏）
+  → 返回 VO（脱敏）
 ```
 
 约束：
-- 写配置必须在同一事务内更新业务表、写入 `config_revision`、写审计；失败整体回滚。
+- 写配置必须在同一事务内更新业务表、写入 `config_revision`，并向 Comlino Audit 提交脱敏审计事件；失败整体回滚或可靠补偿。
 - 管理面写操作不直接通知 Runtime 进程；由 Runtime 按修订号/事件感知并原子切换快照。
 - 删除/停用须做引用校验（如存在关联模型、路由引用、网关授权时给出业务错误），并在确认弹窗展示影响范围。
 
@@ -219,14 +219,14 @@ interface ConfigSnapshot {
 
 | 步骤 | 管理面（nm-console） | 数据面（nm-runtime） |
 | --- | --- | --- |
-| 1 | 配置写事务提交 + `config_revision+1` + 审计 | — |
+| 1 | 配置写事务提交 + `config_revision+1` + 框架审计事件 | — |
 | 2 | `SnapshotBuilder.build(revision)` 校验并生成不可变快照 | — |
 | 3 | 持久化 `config_revision`（含 `snapshot_hash`/状态；可选写入 `config_snapshot` 表便于回放） | — |
 | 4 | — | 定时（默认 2s）检查 `config_revision`/或收到事件通知；发现新 revision 拉取并构建/反序列化 |
 | 5 | — | 原子替换 `currentSnapshot`（`revision` 校验成功才切换）；失败保留旧快照并上报指标/日志 |
 | 6 | 页面显示当前生效 revision | 响应头/监控指标暴露 `nexmux_config_revision` |
 
-- 支持**回滚**：将历史快照内容复制为新 revision 发布，Runtime 不感知"回滚"差异，审计记录原因。
+- 支持**回滚**：将历史快照内容复制为新 revision 发布，Runtime 不感知"回滚"差异，框架审计记录原因。
 - 配置发布采用 `config_revision` + 事件/轮询；不引入在线热装扩展，扩展配置变更仍通过 Comlino 扩展生命周期重启生效。
 
 ## 5. 部署拓扑与扩展性
@@ -279,9 +279,9 @@ interface ConfigSnapshot {
 | 阶段 | 关键交付 | 退出门禁 |
 | --- | --- | --- |
 | 第一阶段（当前） | 页面 + mock `/api/d/**`，`apps/shell` 单壳，mock 契约测试 | `pnpm typecheck`、`pnpm test`、页面契约测试通过；Mock 数据与产品功能文档一致 |
-| 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + IAM；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；DB 三方言迁移测试 |
+| 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + 复用 Comlino IAM/Audit/LoginAudit；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎；`nm-core` 插件契约/Tool/Page 贡献基础类型 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；DB 三方言迁移测试；框架 IAM/Audit 页面接通 |
 | 第三阶段 | RequestLog/Attempt/Decision/Billing 落库；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合 | 每次调用可追溯到日志/决策/计费；实时看板与历史区间一致；成本对账测试 |
-| 第四阶段 | 插件契约与 registry；示例插件（adapter/strategy/middleware/pricing/observer）；插件诊断 | 插件经扩展生命周期安装生效；hook 超时/错误/熔断测试；插件失败不影响核心链路 |
+| 第四阶段 | `@nexmux/plugin-sdk` 运行时 + CLI；插件契约与 registry（工具/提示词技能/监控/中间件/策略/计费/页面/插槽）；示例隐私搜索插件；NPM/Git 安装流程；插件诊断 | 插件经 `nexmux-plugin add` + 扩展生命周期安装生效；后端工具与供应商详情页签/工具页展示可用；hook/工具超时/错误/隔离测试；插件失败不影响核心链路 |
 | 第五阶段 | 双壳拆分；多实例共享限流/实时聚合；性能压测/故障演练；签名/lock 校验 | 双壳独立部署；多实例一致性测试；压测基线满足目标（见 [模型调用方案](./09-model-invocation-design.md)），故障演练通过 |
 
 ## 9. 关联文档

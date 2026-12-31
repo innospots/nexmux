@@ -79,9 +79,9 @@
 | GET | `/api/d/provider-templates/:code` | 模板详情 | 预置配置、模型、能力、协议 |
 | GET | `/api/d/providers` | 供应商列表 | 搜索 `keyword`、分页；卡片聚合可用模型数/状态（`provider:view`） |
 | POST | `/api/d/providers` | 创建供应商（自定义/快速接入） | body：基础信息+协议+凭证+模型/高级参数；凭证只写不回显；`provider:manage` |
-| POST | `/api/d/providers/:code/toggle` 或 `PATCH /api/d/providers/:code` | 启停/更新 | 启停影响模型可用性；冲突/引用校验；写审计与 revision |
+| POST | `/api/d/providers/:code/toggle` 或 `PATCH /api/d/providers/:code` | 启停/更新 | 启停影响模型可用性；冲突/引用校验；记录框架审计与 revision |
 | GET | `/api/d/providers/:code` | 供应商详情 | 返回 `detail`（含凭证掩码/key_status、模型数量、advanced 各分组配置）；敏感字段仅掩码 |
-| PUT | `/api/d/providers/:code` | 编辑供应商 | 更新基础/连接/高级配置；写审计+revision |
+| PUT | `/api/d/providers/:code` | 编辑供应商 | 更新基础/连接/高级配置；提交框架审计 + revision |
 | DELETE | `/api/d/providers/:code` | 删除供应商 | 存在关联模型时 422 `BUSINESS.RULE_VIOLATION` |
 | POST | `/api/d/providers/:code/pull-models` | 拉取上游模型目录 | 调用 ProviderAdapter.listModels（Undici）；失败保留旧目录；返回模型目录/缓存时间 |
 | POST | `/api/d/providers/:code/connection-test` | 连接测试/校验密钥 | 不返回密钥；超时/错误脱敏摘要 |
@@ -93,7 +93,7 @@
 | DELETE | `/api/d/models/:code` | 删除模型 | 校验路由引用/活跃引用提示 |
 | POST | `/api/d/models/:code/invoke-test` | 模型调用测试 | 发送测试请求（Mock 阶段模拟；真实阶段走 Runtime 内部调用/调试通道），返回状态与回复摘要，不暴露凭证 |
 | GET/POST/PUT/DELETE | `/api/d/models/:code/suppliers[/:bindingId]` | 模型供应商绑定管理 | 绑定 provider/provider_model、倍率、时段等；更新 revision |
-| POST | `/api/d/models/:code/price-versions` / `GET .../price-versions` | 定价版本管理（目标扩展，产品页面已展示版本历史） | 与 `model_price_version` 对应，接口可先保留 mock 占位 |
+| POST | `/api/d/models/:code/price-versions` / `GET .../price-versions` | 定价版本管理（目标扩展，产品页面已展示版本历史） | 与 `model_price` 对应，接口可先保留 mock 占位 |
 | GET | `/api/d/provider-options`、`/api/d/route-member-options` | 选项数据源 | 页面下拉/成员选择使用 |
 
 ### 2.3 路由（Route）
@@ -104,12 +104,12 @@
 | GET | `/api/d/routes/:code` | 路由详情 | 元信息、成员、规则、意图模型、策略/调度/上下文/内容处理完整配置、版本摘要 |
 | POST | `/api/d/routes` | 新建路由 | 支持模板/智能创建后保存草稿；`route:manage` |
 | PUT | `/api/d/routes/:code` | 更新路由 | 保存草稿（版本递增或新 draft）；校验模型成员引用与规则结构 |
-| POST | `/api/d/routes/:code/publish` | 发布路由 | 生成新 `route_version`、更新状态 `ENABLED`、revision、审计；`route:publish` |
-| POST | `/api/d/routes/:code/enable` / `disable` | 启停路由 | 停用后 Runtime 不再匹配；写审计/revision |
+| POST | `/api/d/routes/:code/publish` | 发布路由 | 生成新 `route_version`、更新状态 `ENABLED`、revision，并提交框架审计；`route:publish` |
+| POST | `/api/d/routes/:code/enable` / `disable` | 启停路由 | 停用后 Runtime 不再匹配；提交框架审计/revision |
 | POST | `/api/d/routes/:code/rollback` | 回滚到历史版本 | 复制历史版本为新 revision/version，保留历史；`route:publish` |
 | POST | `/api/d/routes/:code/simulate` | 模拟路由/决策 | 输入样例请求摘要，返回匹配规则/候选/策略/预计模型（不实际调用上游） |
 | GET | `/api/d/routes/:code/versions` | 路由版本列表/详情 | 版本、状态、变更摘要、时间 |
-| GET | `/api/d/routes/:code/decisions` 或 `/api/d/route-monitor` | 路由决策/监控数据 | 实时数据见 2.5；历史决策可查询 `route_decision` |
+| GET | `/api/d/routes/:code/decisions` 或 `/api/d/route-monitor` | 路由决策/监控数据 | 实时数据见 2.5；历史决策读取 `request_log.trace_json.decision` / 内存事件环 |
 | GET | `/api/d/route-templates`、`/api/d/route-smart-create`（POST `/api/d/ops/route-smart-create`） | 模板/智能创建 | 智能创建入参 `{ prompt, modelCode }`，返回草稿；需校验模型可用 |
 
 ### 2.4 网关（Client / Gateway）
@@ -119,14 +119,14 @@
 | GET | `/api/d/clients` | 网关列表（卡片） | `keyword,pageNo,pageSize`；返回状态/协议/授权路由数/有效期/AppKey 摘要 |
 | POST | `/api/d/clients` | 新建网关 | 基础/对外访问/路由授权/配额/限流；返回一次性 AppKey Secret（仅创建响应） |
 | GET | `/api/d/clients/:code` | 网关详情 | 含 AppKeys 摘要、授权路由、配额/限流规则、接入信息（不返回 Secret） |
-| PUT | `/api/d/clients/:code` | 编辑网关 | 基础配置+规则数组更新（或拆子资源接口）；写审计/revision |
-| DELETE | `/api/d/clients/:code` | 删除网关 | 确认后删除；写审计/revision |
-| POST | `/api/d/clients/:code/enable` / `disable` | 启停网关 | 停用后 AppKey 调用被拒绝；写审计/revision |
-| POST | `/api/d/clients/:code/app-keys` | 新建 AppKey | 返回 AppKey ID + Secret（仅一次）；写审计/revision |
-| POST | `/api/d/clients/:code/app-keys/:appKeyId/rotate` | 轮换 Secret | 旧 Secret 立即失效；返回新 Secret（仅一次）；写审计/revision |
+| PUT | `/api/d/clients/:code` | 编辑网关 | 基础配置+规则数组更新（或拆子资源接口）；提交框架审计/revision |
+| DELETE | `/api/d/clients/:code` | 删除网关 | 确认后删除；提交框架审计/revision |
+| POST | `/api/d/clients/:code/enable` / `disable` | 启停网关 | 停用后 AppKey 调用被拒绝；提交框架审计/revision |
+| POST | `/api/d/clients/:code/app-keys` | 新建 AppKey | 返回 AppKey ID + Secret（仅一次）；提交框架审计/revision |
+| POST | `/api/d/clients/:code/app-keys/:appKeyId/rotate` | 轮换 Secret | 旧 Secret 立即失效；返回新 Secret（仅一次）；提交框架审计/revision |
 | PATCH/DELETE | `/api/d/clients/:code/app-keys/:appKeyId` | 更新/吊销 AppKey | 吊销后不可用 |
-| POST | `/api/d/clients/:code/route-grants` / `DELETE .../route-grants/:routeCode` | 路由授权增删 | 校验路由存在；写审计/revision |
-| GET/POST/PUT/DELETE | `/api/d/clients/:code/quota-rules[/:ruleId]`、`/rate-limit-rules[/:ruleId]` | 配额/限流规则 CRUD | 支持启用/停用；写审计/revision |
+| POST | `/api/d/clients/:code/route-grants` / `DELETE .../route-grants/:routeCode` | 路由授权增删 | 校验路由存在；提交框架审计/revision |
+| GET/POST/PUT/DELETE | `/api/d/clients/:code/quota-rules[/:ruleId]`、`/rate-limit-rules[/:ruleId]` | 配额/限流规则 CRUD | 支持启用/停用；提交框架审计/revision |
 | GET/POST/DELETE | `/api/d/client-templates[/:code]` | 网关模板 | 另存为模板/从模板创建/删除模板；模板不含密钥明文 |
 | GET | `/api/d/clients/:code/access-guide` | 接入信息（Base URL、协议示例、AppKey ID 提示） | 不返回 Secret；可供页面 GatewayAccess 组件消费 |
 | POST | `/api/d/clients/:code/chat`（或 WebSocket/SSE 经网关） | 网关对话测试（目标） | 真实阶段可走 `/v1/**` 携带测试 AppKey；Mock 阶段由客户端 actions 模拟流式 |
@@ -135,7 +135,7 @@
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET | `/api/d/route-monitor` | 路由执行状态/历史汇总（保留第一阶段契约） | `start,end,route`；返回 `summary,groups,routes,focusRoute,focusDecisions,routeOptions,decisions`；目标由 `request_log`/`metric_aggregate` 聚合 |
+| GET | `/api/d/route-monitor` | 路由执行状态/历史汇总（保留第一阶段契约） | `start,end,route`；返回 `summary,groups,routes,focusRoute,focusDecisions,routeOptions,decisions`；目标由 `request_log`/`metric_aggregate` 聚合；历史决策读取 `request_log.trace_json.decision` |
 | GET | `/api/d/route-monitor-live` | 实时路由监控快照 | query `streamRange=live|YYYY-MM-DD`；返回 `generatedAt,windowSeconds,streamRange,streamRanges,summary,buckets(12×5s),routes(实时状态+规则+模型权重),events(带规则/步骤)`；数据来自 Runtime LiveTelemetry + 历史 buckets；详见 06/08 |
 | GET | `/api/d/route-monitor/stream`（目标） | 实时 SSE 推送（可选替代轮询） | `text/event-stream`；事件 `snapshot`/`event`/`heartbeat`；与轮询接口共享快照 schema |
 | GET | `/api/d/route-monitor/:routeCode/rules`（或直接随 live 返回） | 路由决策规则 | `strategy/strategySummary/decisionRules/models`；从快照读取 |
@@ -143,25 +143,43 @@
 | GET | `/api/d/call-logs/:id` | 调用日志详情 | 返回基础信息、trace 步骤、用量/计费、成本明细、网关用量、错误、prompt/response（按留存策略）、`retentionDays`/`retentionUntil` |
 | GET | `/api/d/request-log-model-options` | 日志筛选项 | models/providers/protocols/routeGroups/gateways/routes |
 | GET | `/api/d/costs`、`/api/d/costs/:id` | 成本明细列表/详情 | 时间/模型过滤；证据链字段（pricing_snapshot、usage 拆分、计算过程） |
-| GET | `/api/d/audit-operations` | 访问日志列表 | `actorId,action,success,start,end,pageNo,pageSize`；响应含 item 摘要 + detailId |
-| GET | `/api/d/audit-operations/:id`（或 `/api/d/audit-logs/:id`） | 访问日志详情 | 基本信息/变更前/变更后/差异/上下文（脱敏） |
-| GET | `/api/d/audit-operators`、`/api/d/audit-actions` | 审计筛选项 | 供页面筛选 |
-| GET | `/api/d/audit-logins` | 登录日志 | `userId,success,start,end,pageNo,pageSize` |
-| GET | `/api/d/audit-logs`、`/api/d/audit-logs/:id` | 旧审计详情兼容路由 | 保留兼容或重定向至新审计模型 |
+| — | **框架能力复用** | 登录日志 / 操作审计（访问日志） | **不新增 Nexmux 接口/表**：直接使用 Comlino Admin LoginAudit / Audit 的查询 API 与页面能力；Nexmux 写操作通过框架审计服务提交事件（见 [07](./07-logging-and-audit.md)）。当前 mock 的 `/api/d/audit-*` 仅在第一阶段页面原型中使用 |
 | GET | `/api/d/monitor/alerts`（目标扩展） | 告警列表/事件 | 供插件/运维；见 06 |
 
-### 2.6 系统管理与设置（IAM / Settings / Profile）
+### 2.6 基础框架能力复用与设置（Settings）
+
+**不新增用户/角色/登录日志/操作审计接口与表**：这些由 Comlino Admin 框架提供，Nexmux 不重复定义、不代理重写：
+
+| 能力 | 提供方 | Nexmux 的接入方式 |
+| --- | --- | --- |
+| 用户管理（创建/详情/启停/重置密码/角色分配） | Comlino Admin IAM（`/api/iam/users/**` 等框架接口） | 控制台「系统 → 用户」页面直接绑定/复用框架接口与组件；不新增业务表/端点 |
+| 角色与权限（角色、授权、成员、资源目录） | Comlino Admin IAM（`/api/iam/roles/**`、`/api/iam/resources/catalog` 等） | 「系统 → 角色 / 角色详情」复用框架接口；Nexmux 仅向资源目录注册自身资源码 |
+| 登录日志 | Comlino LoginAudit | 「系统 → 登录日志」复用框架日志查询/页面 |
+| 操作审计（访问日志） | Comlino Audit | 「系统 → 访问日志」复用框架查询/详情 UI；Nexmux 写操作调用框架审计服务（before/after/diff 脱敏后提交） |
+| 个人资料与密码修改 | Comlino Identity | 「个人资料」页复用框架资料/改密接口，不建业务 profile 表 |
+| 资源与页面权限 | Comlino Resource/页面鉴权 | Nexmux 资源码经 `resource-catalog.yaml`/贡献注册；页面声明 `access` |
+
+Nexmux 仅保留平台业务设置（无重复的用户/审计表）：
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET/POST | `/api/iam/users`、`GET /api/iam/users/:id`、`POST /api/iam/users/:id/reset-password`、`POST /api/iam/users/:id/disable` | 用户管理（复用 Comlino Admin IAM 接口） | 产品页面「系统 → 用户」对齐该接口组；密码/角色分配校验按 IAM 规则；资源 `admin.iam.user:*`（由 IAM 资源目录提供） |
-| GET/POST/PATCH/DELETE | `/api/iam/roles`、`GET /api/iam/roles/options`、`GET /api/iam/roles/:id`、`GET/PUT /api/iam/roles/:id/grants`、`GET /api/iam/bindings`、`DELETE /api/iam/bindings/:id`、`GET /api/iam/resources/catalog` | 角色与权限管理 | 角色详情 Tabs（基本信息/权限设置/成员列表）、系统角色保护、全量授权保存校验委派 |
-| GET | `/api/d/service-settings` / `PUT /api/d/service-settings`（或按项 PATCH） | 服务设置读写 | 按项更新校验（超时≥1000ms、保留天数≥1 等）；写审计 + revision |
-| GET | `/api/d/appearance-settings` / `POST /api/d/appearance-settings` | 外观与导航读写 | 全局/用户作用域；实时保存；写审计（可选） |
-| GET | `/api/d/profile` / `PUT /api/d/profile` / `PUT /api/d/profile/password` | 个人资料 | 昵称/邮箱与密码修改（校验当前密码、新密码≥8位、二次确认）；复用 IAM 身份 |
-| GET | `/api/d/plugins`、`/api/d/plugins/:id/diagnostics`（目标扩展） | 插件列表/诊断 | 只读；来自扩展 lock + 运行时 registry；不提供热装 |
+| GET | `/api/d/service-settings` / `PUT /api/d/service-settings`（或按项 PATCH） | 服务设置读写 | 按项更新校验（超时≥1000ms、保留天数≥1 等）；提交框架审计 + revision；表 `service_setting` |
+| GET | `/api/d/appearance-settings` / `POST /api/d/appearance-settings` | 外观与导航读写 | 全局/用户作用域；实时保存；表 `appearance_setting`；提交框架审计（可选） |
+| — | `/api/iam/**`、框架 Audit/LoginAudit API、个人资料接口 | 框架内置 API | 不作为 Nexmux 自研端点/表重复实现；页面数据源直接引用框架接口或由框架页面承载 |
 
-### 2.7 页面数据源契约
+### 2.7 插件、工具与页面扩展接口（目标）
+
+| 方法 | 路径 | 说明 | 关键点 |
+| --- | --- | --- | --- |
+| GET | `/api/d/plugins` | 已安装/启用插件列表（只读） | 来自扩展 lock/desired state 与运行时 registry；不提供热装/升级写接口（通过扩展生命周期 CLI/流程）；需要 `plugins:view` 资源 |
+| GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、hook/工具调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥 |
+| GET | `/api/d/tools` | 插件/内置工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、所需资源、关联页面；只读 |
+| POST | `/api/d/tools/:toolId/invoke` | 调用工具（管理面/插件页面/调试） | Zod 输入校验、资源 `invoke` 校验、超时/取消、权限与配额、输出校验；工具结果/错误不泄露内部凭据；写请求日志（source=DEBUG/PLUGIN 或按定义）与框架审计（敏感操作） |
+| POST | `/api/d/plugins/:id/config`（可选目标） | 校验/保存插件实例配置（非敏感项/secret 引用） | 写 desired state/配置，需重启生效（扩展生命周期）；不允许在线热改运行时组件；提交框架审计 |
+| GET | `/api/sitemap`、`/api/pages/:id` | 页面与导航（含插件页面） | Console 壳合并内置页面 + 已启用插件页面贡献（按访问权限/资源裁剪菜单）；DSL 页面由服务端存储；组件页面引用插件前端模块组件；插件页面/插槽资源校验 |
+| — | 插件插槽组件渲染 | 宿主 `SlotOutlet` / 插件前端模块 | 组件随扩展前端模块装载（Pactor ComponentRegistry）；`SlotRegistry` 元数据由插件贡献提供；错误边界/降级；不提供任意 iframe/HTML 注入 |
+
+### 2.8 页面数据源契约
 
 - 每个 Pactor 页面 YAML `dataSources` 引用的 `/api/d/**` 路径必须在 `ApiRegistry` 注册（`contract.test.ts` 扫描页面 YAML 校验）；新增/修改页面时同步更新契约测试。
 - 页面查询参数命名与端点对齐（`start/end/pageNo/pageSize/keyword` 等）；隐藏详情页参数通过 `route.params`/`route.query` 传递（如 `roleId`、`:id`）。
@@ -213,7 +231,7 @@
 ### 3.4 响应头与可观测
 
 - 可选用量头（非流式响应末尾/流式 `[DONE]` 前由上游 usage 汇总）：`x-nexmux-usage-input-tokens`、`x-nexmux-usage-output-tokens`、`x-nexmux-usage-total-tokens`、`x-nexmux-cost`（受安全策略限制是否暴露给客户端；默认仅内部日志/未定价时省略）。
-- 每次请求生成 `request_log`、`request_attempt[]`、`route_decision`、`billing_record` 事件，异步写入与观测（见 06/07/08）。
+- 每次请求生成 `request_log` 记录（标量 + `subject_json`/`usage_json`/`cost_json`/`trace_json`）及可选 `request_payload`（按策略），异步写入与观测（见 06/07/08）；不另有 `request_attempt`/`route_decision`/`billing_record` 表。
 
 ## 4. 请求/响应 Schema 与共享契约
 

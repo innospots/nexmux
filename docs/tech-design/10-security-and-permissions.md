@@ -22,17 +22,13 @@
 - 复用 Comlino Admin realm 的 Identity 与会话机制（session Cookie / token 按框架实现）；登录页 `/console/login` 当前第一阶段为 Mock，目标阶段改用 Comlino Admin 登录（身份/密码存储、锁定/限流、改密流程）。
 - 个人资料页复用 IAM 用户信息；支持昵称/邮箱更新、登录密码修改（校验当前密码；新密码≥8 位、二次确认、强度策略按 IAM）；首次登录/重置密码后要求改密（`passwordChangeRequired`）。
 - 会话安全：Cookie `HttpOnly`/`Secure`/`SameSite`（按 Comlino 配置）；CSRF 防护按框架方案；会话超时/失效；防止用户禁用后旧会话继续（IAM 校验每请求/会话版本校验由框架保证）。
-- 登录日志：所有登录成功/失败写入 `login_log`；不记录明文密码；失败原因对外模糊化、对内审计详细（见 07）。
+- 登录日志：由 Comlino 框架 Identity/LoginAudit 记录查询（Nexmux 不建表、不写接口）；不记录明文密码；失败原因对外模糊化、对内审计详细（见 07）。
 
-### 2.2 管理员用户与角色（系统 → 用户 / 角色）
+### 2.2 管理员用户与角色（复用 Comlino Admin IAM）
 
-- 复用 Comlino Admin IAM 的 User/Role/Grant/Binding 实体与管理接口（当前产品页面「系统 → 用户 / 角色」）：
-  - **用户**：创建（用户名、显示名、邮箱、用户类型、Realm、初始密码≥8、角色多选）、详情（用户信息/角色/状态/密码状态）、重置密码（随机临时密码 7 天有效或手动设置；仅展示一次；旧会话失效）、停用/启用、角色绑定。
-  - **角色**：创建（编码/名称/描述）、启停、删除（系统角色不可停用/删除；有成员绑定不可删除）、角色详情：
-    - 基本信息（名称/编码/归属范围/状态/系统角色/成员数/描述）；
-    - 权限设置（资源目录树 + 授权项选择；保存全量授权、校验委派权限、草稿未保存标记、资源目录刷新）；
-    - 成员列表（绑定主体类型/标识/名称/作用域/状态；移除绑定仅解除关系）。
-- 角色授权与资源目录以 Comlino IAM 为准；Nexmux 页面/端点使用资源码注册到资源目录（见第 3 节）。系统内置角色（如超级管理员）保护规则在领域服务中强制。
+- **完全复用** Comlino Admin IAM 的 User/Role/Grant/Binding/ResourceCatalog 实体、服务、接口与页面能力（`/api/iam/**` 等框架接口）；产品菜单「系统 → 用户 / 角色」直接承载框架页面/接口，Nexmux 不新建用户/角色/权限表、不重复实现用户 CRUD/重置密码/角色授权/绑定逻辑。
+- Nexmux 只负责：将自身业务资源码注册到框架资源目录（`resource-catalog.yaml`/contributions），在业务页面与端点按框架方式声明 `access`/resource；通过框架审计服务记录业务配置变更（见 [07](./07-logging-and-audit.md)）。
+- 用户/角色的字段、校验、密码策略、会话与登录日志以 Comlino 框架契约为准；若框架 UI 需要嵌入/适配 Pactor，仅做页面壳/入口集成，不复制后端定义。
 
 ## 3. 授权模型（IAM / Resource / 页面 / 运行时）
 
@@ -53,7 +49,7 @@
   - `nexmux.console.monitor:view`（路由监控/实时看板/实时流水/规则）
   - `nexmux.console.usage:view`（用量/成本/可用性/会话）
   - `nexmux.console.settings:view`（查看设置；修改仍 `settings:manage`）
-  - `nexmux.console.iam:view` / `nexmux.console.iam:manage`（若用户/角色页面不直接复用 admin IAM 资源码，则用此映射并在后端对齐）或直接使用 Comlino `admin.iam.*` 资源码（推荐，避免重复授权语义）
+  - 用户/角色/登录日志/审计页面直接使用 Comlino 框架资源码（如 `admin.iam.user:*`、`admin.iam.role:*`、框架审计资源等），**不新增** `nexmux.console.iam:*` 等重复资源码
   - `nexmux.console.appearance:manage`（外观配置；如全局设置可归 settings:manage）
   - `nexmux.console.logs:view`（调用日志/登录日志/访问日志，细分为 `ops:view` / `audit:view` 也可）
   - `nexmux.console.plugins:view` / `plugins:manage`（插件诊断/配置，如提供页面）
@@ -86,7 +82,7 @@
 - 状态：`ACTIVE` / `REVOKED` / `EXPIRED`；校验 client 状态（`ENABLED`）、`expires_at`、AppKey 状态/过期、client 到期时间；禁用/过期返回对应错误；记录 `last_used_at`/IP（异步节流更新）。
 - 多 AppKey：一个网关多个 AppKey；默认标记；每个独立轮换/吊销；统计可按 AppKey 维度（request_log.app_key_id）。
 - 限制：Secret 不出现在 URL/query、日志/事件/监控标签/Trace；控制台页面只在创建/轮换瞬间展示一次；之后仅显示掩码 hint。管理 API 永不返回 Secret/哈希。
-- AppKey 资源授权：`client_route_grant` 控制可调用路由；`allow_model_list` 控制 `/v1/models`；客户端配额/限流规则独立于 Key 但可在后续扩展 key 级规则（数据模型预留）。
+- AppKey 资源授权：网关 `client.route_grants_json` 控制可调用路由；`allow_model_list` 控制 `/v1/models`；客户端配额/限流规则独立于 Key 但可在后续扩展 key 级规则（数据模型预留）。
 
 ### 4.2 Provider 凭证与密钥管理
 
@@ -121,8 +117,8 @@
 
 ## 6. 审计与合规
 
-- 所有管理写操作/安全事件/配置发布/插件变更写 `audit_operation`（append-only），字段见 02/07 文档；详情支持变更前/后/差异/上下文（脱敏）；访问日志页面/详情只读。
-- 登录成功/失败写 `login_log`；不因失败原因不同泄露用户存在性给未认证客户端（对外统一提示，审计详细）。
+- 所有管理写操作/安全事件/配置发布/插件变更通过 Comlino Audit 记录（append-only 由框架保障）；Nexmux 只提交脱敏的 action/resource/before/after/context；审计查询/详情页面复用框架能力（见 07）。
+- 登录成功/失败由 Comlino LoginAudit 记录；不因失败原因不同泄露用户存在性给未认证客户端（对外统一提示，审计详细）。
 - 审计记录留存与访问：审计查看需 `audit:view`/相关资源码；导出（若实现）需权限与审计；合规策略（如完整保存日志的二次确认 + 风险提示写审计）。
 - 时间与地理：时间统一 UTC 存储、按设置展示；记录 IP/User-Agent（按隐私策略脱敏/保留期限）。
 
@@ -132,7 +128,7 @@
 | --- | --- | --- |
 | 凭证泄露（Provider Key/AppKey） | 日志/错误/前端/配置导出泄露 | 加密/哈希存储、redact、前端仅一次展示/掩码、响应不返回、最小权限、轮换、审计监控 |
 | 越权管理操作 | 无权限用户调用 API/访问页面 | 四层鉴权、默认拒绝、资源码、API/页面分别校验、权限矩阵测试、session 服务端校验 |
-| 越权调用模型/路由 | AppKey 访问未授权/停用路由 | client_route_grant、route 状态校验、AppKey/client 状态/过期、错误不泄露其他路由 |
+| 越权调用模型/路由 | AppKey 访问未授权/停用路由 | client.route_grants_json、route 状态校验、AppKey/client 状态/过期、错误不泄露其他路由 |
 | 配额/限流绕过 | 多 AppKey、并发绕过、伪造头 | 按 client（聚合所有 AppKey）与规则维度限流、共享存储（多实例）、幂等与计数一致性 |
 | 上游 SSRF/恶意 URL | 自定义 Base URL/备用地址/图标拉取 | 协议/内网地址/重定向/DNS 校验，出站网络策略与 allowlist（生产可选） |
 | 提示/响应数据泄露 | 完整日志被越权查看/导出/日志平台暴露 | 默认仅元数据、完整保存需确认审计、字段级权限/脱敏、日志平台访问控制与加密 |
@@ -146,8 +142,8 @@
 
 | 阶段 | 安全与权限落地 |
 | --- | --- |
-| 第一阶段（当前） | Mock 登录/公开访问；页面/端点多为 `public`；用户/角色页面使用 mock `/api/d/iam-*` 数据；AppKey 仅展示/Mock；无真实加密 |
-| 第二阶段 | 接入 Comlino Admin Identity/IAM：真实登录/会话/用户角色/绑定/资源目录；页面/端点从 public 迁为 resource；资源码补齐并做权限矩阵测试；Provider 凭证/AppKey 哈希/加密落库；审计/登录日志真实写入 |
+| 第一阶段（当前） | Mock 登录/公开访问；页面/端点多为 `public`；用户/角色/日志页面使用 mock 数据（目标替换为 Comlino 框架能力）；AppKey 仅展示/Mock；无真实加密 |
+| 第二阶段 | 接入 Comlino Admin Identity/IAM/Audit/LoginAudit：真实登录/会话/用户角色/权限/登录日志/审计使用框架能力（不建自有表/接口）；Nexmux 页面/端点从 public 迁为 resource；资源码补齐并做权限矩阵测试；Provider 凭证/AppKey 哈希/加密落库 |
 | 第三阶段 | 权限细化（字段/敏感数据）、CSRF/加密/脱敏/保留策略、SSRF 防护、密码/会话安全策略、审计详情 diff/脱敏、导出权限；安全测试与渗透自测用例 |
 | 第四阶段 | 插件安全审核/签名、hook 权限边界、插件配置 secrets 引用、插件审计；供应链检查 |
 | 第五阶段 | 生产密钥管理/KMS、mTLS/网络策略、合规审计报表、渗透测试与安全运营；多租户安全评估（如需） |

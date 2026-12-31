@@ -121,12 +121,12 @@ type StreamEventIR =
 
 ### 4.3 意图判断模型（可选）
 
-- 路由可配置 `route_intent_model[]`；当请求命中需要意图分类的场景/规则时，调用轻量分类模型判断意图，将结果用于候选选择/规则路由（具体策略由路由配置决定）。
+- 路由可在 `route.config_json.intentModels[]` / 路由配置中配置意图判断模型；当请求命中需要意图分类的场景/规则时，调用轻量分类模型判断意图，将结果用于候选选择/规则路由（具体策略由路由配置决定）。
 - 约束：意图模型调用走同一 Provider/适配器/熔断/超时体系；有独立小超时（如 2s）与失败回退（意图判断失败时按默认策略继续，不阻断主请求）；结果缓存可选（按请求摘要哈希，注意隐私）；意图判断调用计入用量/成本并记录 attempt（`source` 可标记内部/分类，需在计费报表区分）；不递归调用路由/网关（防循环）。
 
 ### 4.4 候选过滤与策略排序
 
-1. **候选集**：命中的规则目标集合（或 route.members 全部），仅取成员 `status=ENABLED` 且模型 `status=ENABLED`、存在启用的 `model_provider_binding`（供应商/凭证可用）。
+1. **候选集**：命中的规则目标集合（或 route.members 全部），仅取成员 `status=ENABLED` 且模型 `status=ENABLED`、存在启用的 `provider_model` 绑定（`model_id` 指向该模型、`binding_status=ENABLED`，且供应商/凭证可用）。
 2. **过滤**：
    - 健康状态（route.health_filter）：跳过供应商/模型/凭证处于熔断 OPEN 或健康 down 的候选（可配置是否允许 half-open 探测）；
    - 能力匹配：协议/流式/工具/视觉/上下文窗口/参数约束；
@@ -150,7 +150,7 @@ type StreamEventIR =
 - `ruleCode`（策略编码）、`ruleName`（如 `优先级策略` / `故障切换` / `无可用成员`）、`ruleSummary`（如 `按优先级规则命中 o4-mini`）、`ruleDetail`（策略/规则详情，可由配置生成）；
 - `steps[]`：`鉴权通过 · 入口网关 {gateway}` → `命中路由组 {group} · 策略 {strategyLabel}` → `{ruleSummary}` → `上游 {provider} · {model} 返回 HTTP {status}`；
 - `fallbackChain[]`（尝试序列与切换原因）。
-这些信息直接填充 `route_decision` 与实时流水页面字段（与第一阶段 Mock 接口字段一致）。
+这些信息直接写入 `request_log.trace_json.decision` 并填充实时流水事件（与第一阶段 Mock 接口字段一致）。
 
 ## 5. 上游调用（Undici + 凭证 + 流式解析）
 
@@ -249,7 +249,7 @@ type StreamEventIR =
   - 输出 token：流式累计文本近似；非流式从响应文本估算。
   - 标记 `usage_source=ESTIMATED`；误差不影响请求，但报表可见并在计费中按规则处理（仍计费但注明）。
 - 使用上游返回的 usage 作为优先事实来源；缓存读写 token 单列；embedding/图片等按协议/模型计费单位扩展（PricingRule 插件可处理特殊计费）。
-- 用量字段进入 `request_log` / `billing_record` / `UsageEvent`，流式在结束/中断时也尽量落库已产生 usage（无法获取则估算）。
+- 用量字段进入 `request_log`（标量 + `usage_json` + `cost_json`）/ `UsageEvent`，流式在结束/中断时也尽量落库已产生 usage（无法获取则估算）。
 
 ## 8. 调试与模型测试调用
 

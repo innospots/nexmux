@@ -71,7 +71,9 @@
 | GET | `/api/d/stats-provider-availability` | 可用性监控 | `start,end`；响应 `providers,compare,errors,summary` | 同上 |
 | GET | `/api/d/stats-session-usage` | 会话用量 | `start,end,agent,model,gateway,provider,route`；响应 `items,summary,trend,modelDistribution,agentDistribution,projectDistribution,toolUsage,options...` | 同上 |
 
-### 2.2 供应商与模型（Provider / Model）
+### 2.2 供应商、供应商模型与模型目录（Provider / ProviderModel / ModelCatalog / Pricing）
+
+> **模型目录口径**：`provider_model` 即供应商的模型目录条目（实际可调用实例），不建 `model`/`model_catalog` 表。路由成员直接引用 `providerModelId`。ModelCatalog 是按 `model_family` 聚合 `provider_model` 的**只读视图**，不提供模型资产 CRUD/供应商绑定接口。
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
@@ -80,37 +82,42 @@
 | GET | `/api/d/providers` | 供应商列表 | 搜索 `keyword`、分页；卡片聚合可用模型数/状态（`provider:view`） |
 | POST | `/api/d/providers` | 创建供应商（自定义/快速接入） | body：基础信息+协议+凭证+模型/高级参数；凭证只写不回显；`provider:manage` |
 | POST | `/api/d/providers/:code/toggle` 或 `PATCH /api/d/providers/:code` | 启停/更新 | 启停影响模型可用性；冲突/引用校验；记录框架审计与 revision |
-| GET | `/api/d/providers/:code` | 供应商详情 | 返回 `detail`（含凭证掩码/key_status、模型数量、advanced 各分组配置）；敏感字段仅掩码 |
+| GET | `/api/d/providers/:code` | 供应商详情 | 返回 `detail`（含凭证掩码/key_status、模型数量、`advanced` 各分组配置）；敏感字段仅掩码 |
 | PUT | `/api/d/providers/:code` | 编辑供应商 | 更新基础/连接/高级配置；提交框架审计 + revision |
 | DELETE | `/api/d/providers/:code` | 删除供应商 | 存在关联模型时 422 `BUSINESS.RULE_VIOLATION` |
-| POST | `/api/d/providers/:code/pull-models` | 拉取上游模型目录 | 调用 ProviderAdapter.listModels（Undici）；失败保留旧目录；返回模型目录/缓存时间 |
+| POST | `/api/d/providers/:code/pull-models` | 拉取上游模型目录 | 调用 ProviderAdapter.listModels，写入/刷新 `provider_model`（`model_family` 按约定归一）；失败保留旧目录；返回目录/缓存时间；`provider:manage` |
+| GET | `/api/d/providers/:code/models` | 供应商模型目录条目列表 | 返回 `provider_model` 条目（目录元数据、成本方案 code、启用状态）；`provider:view` |
+| POST | `/api/d/providers/:code/models` | 手动添加供应商模型 | 自定义模型；`upstreamModelId`、`modelFamily`、展示/上下文/能力/默认参数、成本方案 code/倍率；`provider:manage`；提交审计 + revision |
+| PUT | `/api/d/providers/:code/models/:modelId` | 编辑供应商模型条目 | 目录元数据、默认参数/能力、成本价格方案 code、`costRate`、`modelFamily`；`provider:manage`；提交审计 + revision |
+| POST | `/api/d/providers/:code/models/:modelId/enable` / `disable` | 模型目录条目启用/停用 | 与 `provider_model.enabled` 对应；被路由引用时停用提示/校验引用；提交审计 + revision |
+| POST | `/api/d/providers/:code/models/:modelId/invoke-test` | 供应商模型调用测试 | 发送测试请求（Mock 阶段模拟；真实阶段走 Runtime 内部调试通道），返回状态与回复摘要，不暴露凭证 |
 | POST | `/api/d/providers/:code/connection-test` | 连接测试/校验密钥 | 不返回密钥；超时/错误脱敏摘要 |
-| POST | `/api/d/providers/:code/models/:modelId/enable|disable` | 模型目录条目启用/选用 | 与 `provider_model.enabled` 对应 |
-| GET | `/api/d/models` | 模型列表（隐藏路由页面） | `keyword,typeChip,provChips,pageNo,pageSize`；返回分页+筛选项 |
-| POST | `/api/d/models` | 新增模型 | 基本信息+默认参数+定价；`model:manage` |
-| GET | `/api/d/models/:code` | 模型详情 | 基本信息/默认参数/定价/供应商绑定/路由引用 |
-| PUT | `/api/d/models/:code` | 编辑模型 | 同上；校验版本/引用 |
-| DELETE | `/api/d/models/:code` | 删除模型 | 校验路由引用/活跃引用提示 |
-| POST | `/api/d/models/:code/invoke-test` | 模型调用测试 | 发送测试请求（Mock 阶段模拟；真实阶段走 Runtime 内部调用/调试通道），返回状态与回复摘要，不暴露凭证 |
-| GET/POST/PUT/DELETE | `/api/d/models/:code/suppliers[/:bindingId]` | 模型供应商绑定管理 | 绑定 provider/provider_model、倍率、时段等；更新 revision |
-| POST | `/api/d/models/:code/price-versions` / `GET .../price-versions` | 定价版本管理（目标扩展，产品页面已展示版本历史） | 与 `model_price` 对应，接口可先保留 mock 占位 |
-| GET | `/api/d/provider-options`、`/api/d/route-member-options` | 选项数据源 | 页面下拉/成员选择使用 |
+| GET | `/api/d/model-catalog` | 模型目录（只读聚合） | 按 `model_family` 聚合 `provider_model`；`keyword,typeChip,provChips,pageNo,pageSize`；返回分页+筛选项（型号、供应商实例数、能力、路由引用摘要） |
+| GET | `/api/d/model-catalog/:family` | 型号目录详情（只读） | 列出各供应商的 `provider_model` 实例、默认参数/能力、成本方案引用、被哪些路由/成员引用；不提供写操作 |
+| GET/POST | `/api/d/price-books` | 价格方案列表/新建 | 按 `purpose=COST|SELL` 筛选；新建生成初始 DRAFT 版本；资源 `pricing:view` / `pricing:manage` |
+| GET | `/api/d/price-books/:code` | 价格方案详情/版本历史 | 返回各版本档位/时段/状态/生效时间与当前 ACTIVE 版本 |
+| POST | `/api/d/price-books/:code/versions` | 新建价格版本 | 已发布版本不可修改；创建 DRAFT；提交审计 |
+| POST | `/api/d/price-books/:code/versions/:version/activate` | 激活价格版本 | 校验 purpose/引用兼容；旧 ACTIVE → ARCHIVED；写框架审计 + `config_revision`；`pricing:manage` |
+| POST | `/api/d/price-books/:code/versions/:version/archive` | 归档版本 | 不可归档唯一 ACTIVE（需先激活新版本）；写审计 |
+| GET | `/api/d/provider-options`、`/api/d/route-member-options` | 选项数据源 | `route-member-options` 直接返回供应商模型实例（`providerModelId`、provider、`modelFamily`、`upstreamModelId`、启用状态、可选售价方案），不经过逻辑模型 |
+
+> 旧 `/api/d/models*`（模型资产 CRUD、`:code/suppliers` 绑定、`:code/price-versions`）随产品页面迁移移除：读接口可临时映射到 `/api/d/model-catalog`，写接口返回 405/410；不再保留“逻辑模型资产”语义。
 
 ### 2.3 路由（Route）
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET | `/api/d/routes` | 路由列表（卡片） | `keyword`、`model`（模型过滤）、`pageNo/pageSize`；返回列表 + 路由组/策略/摘要 | 
-| GET | `/api/d/routes/:code` | 路由详情 | 元信息、成员、规则、意图模型、策略/调度/上下文/内容处理完整配置、版本摘要 |
+| GET | `/api/d/routes` | 路由列表（卡片） | `keyword`、`model`（按模型/型号过滤）、`pageNo/pageSize`；返回列表 + 路由组/策略/摘要 |
+| GET | `/api/d/routes/:code` | 路由详情 | 元信息、成员（含 `providerModelId/modelFamily`）、售价方案引用、规则、意图模型、策略/调度/上下文/内容处理完整配置、版本摘要 |
 | POST | `/api/d/routes` | 新建路由 | 支持模板/智能创建后保存草稿；`route:manage` |
-| PUT | `/api/d/routes/:code` | 更新路由 | 保存草稿（版本递增或新 draft）；校验模型成员引用与规则结构 |
+| PUT | `/api/d/routes/:code` | 更新路由 | 保存草稿（版本递增或新 draft）；校验 `providerModelId` 成员引用存在/启用、售价方案引用与规则结构 |
 | POST | `/api/d/routes/:code/publish` | 发布路由 | 生成新 `route_version`、更新状态 `ENABLED`、revision，并提交框架审计；`route:publish` |
 | POST | `/api/d/routes/:code/enable` / `disable` | 启停路由 | 停用后 Runtime 不再匹配；提交框架审计/revision |
 | POST | `/api/d/routes/:code/rollback` | 回滚到历史版本 | 复制历史版本为新 revision/version，保留历史；`route:publish` |
-| POST | `/api/d/routes/:code/simulate` | 模拟路由/决策 | 输入样例请求摘要，返回匹配规则/候选/策略/预计模型（不实际调用上游） |
+| POST | `/api/d/routes/:code/simulate` | 模拟路由/决策 | 输入样例请求摘要，返回匹配规则/候选/策略/预计命中的供应商模型（不实际调用上游） |
 | GET | `/api/d/routes/:code/versions` | 路由版本列表/详情 | 版本、状态、变更摘要、时间 |
 | GET | `/api/d/routes/:code/decisions` 或 `/api/d/route-monitor` | 路由决策/监控数据 | 实时数据见 2.5；历史决策读取 `request_log.trace_json.decision` / 内存事件环 |
-| GET | `/api/d/route-templates`、`/api/d/route-smart-create`（POST `/api/d/ops/route-smart-create`） | 模板/智能创建 | 智能创建入参 `{ prompt, modelCode }`，返回草稿；需校验模型可用 |
+| GET | `/api/d/route-templates`、`/api/d/route-smart-create`（POST `/api/d/ops/route-smart-create`） | 模板/智能创建 | 智能创建入参 `{ prompt, modelFamily, providerModelId? }`，返回草稿；需校验模型/供应商模型可用 |
 
 ### 2.4 网关（Client / Gateway）
 
@@ -139,10 +146,10 @@
 | GET | `/api/d/route-monitor-live` | 实时路由监控快照 | query `streamRange=live|YYYY-MM-DD`；返回 `generatedAt,windowSeconds,streamRange,streamRanges,summary,buckets(12×5s),routes(实时状态+规则+模型权重),events(带规则/步骤)`；数据来自 Runtime LiveTelemetry + 历史 buckets；详见 06/08 |
 | GET | `/api/d/route-monitor/stream`（目标） | 实时 SSE 推送（可选替代轮询） | `text/event-stream`；事件 `snapshot`/`event`/`heartbeat`；与轮询接口共享快照 schema |
 | GET | `/api/d/route-monitor/:routeCode/rules`（或直接随 live 返回） | 路由决策规则 | `strategy/strategySummary/decisionRules/models`；从快照读取 |
-| GET | `/api/d/call-logs` | 调用日志列表 | `start,end,status,gateway,model,provider,route,pageNo,pageSize,email,appKey`；返回 `items,total,filteredText,retentionDays` |
+| GET | `/api/d/call-logs` | 调用日志列表 | `start,end,status,gateway,model`（按 `model_family`）,`provider,route,pageNo,pageSize,email,appKey`；返回 `items,total,filteredText,retentionDays` |
 | GET | `/api/d/call-logs/:id` | 调用日志详情 | 返回基础信息、trace 步骤、用量/计费、成本明细、网关用量、错误、prompt/response（按留存策略）、`retentionDays`/`retentionUntil` |
-| GET | `/api/d/request-log-model-options` | 日志筛选项 | models/providers/protocols/routeGroups/gateways/routes |
-| GET | `/api/d/costs`、`/api/d/costs/:id` | 成本明细列表/详情 | 时间/模型过滤；证据链字段（pricing_snapshot、usage 拆分、计算过程） |
+| GET | `/api/d/request-log-model-options` | 日志筛选项 | models（`model_family` 列表）/providers/protocols/routeGroups/gateways/routes |
+| GET | `/api/d/costs`、`/api/d/costs/:id` | 成本明细列表/详情 | 时间/模型（`model_family`）过滤；证据链字段（成本/售价方案 code+version、pricingSnapshot、usage 拆分、计算过程） |
 | — | **框架能力复用** | 登录日志 / 操作审计（访问日志） | **不新增 Nexmux 接口/表**：直接使用 Comlino Admin LoginAudit / Audit 的查询 API 与页面能力；Nexmux 写操作通过框架审计服务提交事件（见 [07](./07-logging-and-audit.md)）。当前 mock 的 `/api/d/audit-*` 仅在第一阶段页面原型中使用 |
 | GET | `/api/d/monitor/alerts`（目标扩展） | 告警列表/事件 | 供插件/运维；见 06 |
 

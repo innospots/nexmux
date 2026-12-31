@@ -38,7 +38,8 @@
 - 资源声明：`resource-catalog.yaml`（domain/module/resource 分组、view/operation、中文/英文 displayName、orderIndex）；后端贡献 `resources` 与前端资源目录必须一致（`contract.test.ts` / `extension validate` 校验）。
 - 现有资源码（第一阶段已定义，目标按功能补全）：
   - `nexmux.console.provider:view` / `provider:manage`
-  - `nexmux.console.model:view` / `model:manage`
+  - `nexmux.console.model:view`（只读模型目录聚合视图；无 `model:manage`，模型目录条目写操作走 `provider:manage`）
+  - `nexmux.console.pricing:view` / `pricing:manage`（价格方案 COST/SELL 版本与激活；独立于模型目录）
   - `nexmux.console.route:view` / `route:manage` / `route:publish`
   - `nexmux.console.client:view` / `client:manage` / `client:rotate-secret`
   - `nexmux.console.client-template:view` / `client-template:manage`

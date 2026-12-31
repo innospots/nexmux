@@ -13,7 +13,8 @@
   - 表数量不多、单表不过宽：无独立查询需求的值对象/快照/子项（定价档位与时段、路由规则/意图/策略参数、请求尝试/决策/成本快照、配额/限流规则参数）内聚为 JSON 列，不为"范式正确"拆成一堆小表；
   - 安全凭证/大字段/独立生命周期数据独立成表（如 `provider_credential`、`client_app_key`、`request_payload`）；路由成员/客户端规则等聚合内配置进所属主表 `config_json`，不单独拆关联表/规则表；
   - 大字段与生命周期不同（Prompt/Response 正文）独立表（`request_payload`），避免主表膨胀；
-  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 17 张表清单为基线，新增需说明理由。
+  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 16 张表清单为基线，新增需说明理由。
+  - 模型相关不得新增 `model`/`model_catalog` 逻辑资产表：`provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 按 `model_family` 只读聚合；路由成员直接引用 `providerModelId`；成本/售价用 `price_book`（COST/SELL）版本化，不建 `model_price`。
 - **务实分层**：领域服务/实体/Mapper 等遵循 Comlino 规范，但不为形式过度设计模式（无独立行为的类/包装/接口不加；一个能力保持单一清晰边界即可）。
 
 ## 1. 规范来源与优先级
@@ -51,7 +52,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 ## 3. 仓库与目录规范
 
-- **feature-first**：`provider`、`model`、`route`、`access`、`ops`、`monitor`、`stats`、`audit`、`settings`、`debug`、`plugin` 等；禁止全局 `components/`、`endpoints/`、`services/`、`pages/` 大桶（当前 `nm-console/src/client/shared` 为第一阶段共享目录，新增优先按 feature 分目录）。
+- **feature-first**：`provider`、`model`（只读模型目录聚合，无实体/表）、`pricing`、`route`、`access`、`ops`、`monitor`、`stats`、`audit`、`settings`、`debug`、`plugin` 等；禁止全局 `components/`、`endpoints/`、`services/`、`pages/` 大桶（当前 `nm-console/src/client/shared` 为第一阶段共享目录，新增优先按 feature 分目录）。
 - 文件/目录命名 kebab-case；类/类型 PascalCase；函数/变量 camelCase；常量 UPPER_SNAKE_CASE。
 - 命名模板（详见 AGENTS）：
   - 实体 `<Feature>Entity`、模型 `<Feature>Model`、请求 `<Action><Feature>Request`、VO `<Feature>Vo`；

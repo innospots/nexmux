@@ -55,7 +55,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | `source` | `GATEWAY` / `DEBUG` / `SIMULATE` |
 | `client` | `clientId/clientCode/appKeyId`（无网关调用可为空） |
 | `route` | `routeId/routeCode/routeName/routeAlias/routeVersionId` |
-| `requestedModel` / `resolvedModel` | 对外模型 ID / 实际模型（id/name） |
+| `requestedModel` / `resolvedProviderModel` | 对外模型 ID（route alias）/ 实际命中的供应商模型实例（`providerModelId/providerCode/upstreamModelId/modelFamily`） |
 | `provider` | 最终 `providerId/providerCode/providerName` |
 | `protocol` | `protocolIn/protocolOut/operation/stream` |
 | `status` / `httpStatus` | `SUCCESS/ERROR/UNFINISHED/CANCELLED` + HTTP 状态 |
@@ -63,23 +63,23 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | `latencyMs` / `ttftMs` / `upstreamLatencyMs` | 耗时 |
 | `attempts` / `failover` | 尝试次数/是否发生切换 |
 | `tokens` | `input/output/cacheRead/cacheWrite/total` + `source: UPSTREAM|ESTIMATED` |
-| `cost` / `billed` / `margin` / `currency` / `priced` / `pricingVersionId` | 来自计费引擎 |
+| `cost` / `billed` / `margin` / `currency` / `priced` / `costPriceBookVersion` / `sellPriceBookVersion` | 来自计费引擎（成本/售价方案版本分别记录） |
 | `clientIp` / `userAgent` / `agent` / `sessionId` / `project` | 会话/审计维度（按策略脱敏） |
 | `meta` | 小型扩展摘要（不含正文/密钥） |
 
 ### 2.2 `AttemptEvent`（单次上游尝试）
 
-`requestId`, `attemptIndex`, `provider/model`, `credentialId`（仅 id/名称，不含密钥）, `status`, `httpStatus`, `errorCode/errorMessage`（脱敏）, `latencyMs`, `ttftMs`, `upstreamRequestId`, `startedAt/finishedAt`, `meta`（仅诊断元数据）。
+`requestId`, `attemptIndex`, `provider/providerModelId/upstreamModel/modelFamily`, `credentialId`（仅 id/名称，不含密钥）, `status`, `httpStatus`, `errorCode/errorMessage`（脱敏）, `latencyMs`, `ttftMs`, `upstreamRequestId`, `startedAt/finishedAt`, `meta`（仅诊断元数据）。
 
 ### 2.3 `RouteDecisionEvent`（路由决策）
 
-`requestId`, `routeId/routeCode/routeName/routeGroupCode/routeGroupName/routeVersionId`, `gatewayEntrance`, `strategy`, `ruleCode/ruleName/ruleSummary/ruleDetail`, `steps[]`, `matchedRuleId`, `candidates[]`（摘要）, `selectedModel`, `fallbackChain[]`, `outcome`, `httpStatus`, `latencyMs`, `ttftMs`, `summary`, `createdAt`。
+`requestId`, `routeId/routeCode/routeName/routeGroupCode/routeGroupName/routeVersionId`, `gatewayEntrance`, `strategy`, `ruleCode/ruleName/ruleSummary/ruleDetail`, `steps[]`, `matchedRuleId`, `candidates[]`（摘要：providerModelId/provider/modelFamily）, `selectedProviderModel`, `fallbackChain[]`, `outcome`, `httpStatus`, `latencyMs`, `ttftMs`, `summary`, `createdAt`。
 
 - 实时流水所需规则字段（ruleName/ruleSummary/ruleDetail/steps）在请求执行时由路由引擎与策略确定（不事后推断）；持久化到 `request_log.trace_json.decision`，同时写入内存事件环。
 
 ### 2.4 `BillingEvent`（计费）
 
-字段对应 `request_log.cost_json` 与成本标量（见 02 文档）：`requestId`, `priceVersionId`, `currency`, token 分项, `tierIndex/tierPrices`, `timeMultiplier`, 分项成本/总成本/计费/毛利, `priced`, `pricingSnapshot`, `formulaVersion`；标量 `cost/billed/margin/currency/priced` 同步写入 `request_log` 便于汇总。
+字段对应 `request_log.cost_json` 与成本标量（见 02 文档）：`requestId`, `costPriceBookCode/costPriceVersion`, `sellPriceBookCode/sellPriceVersion`, `currency`, token 分项, `tierIndex/tierPrices`, `timeMultiplier`, 分项成本/总成本/计费/毛利, `priced`, `pricingSnapshot`, `formulaVersion`；标量 `cost/billed/margin/currency/priced` 同步写入 `request_log` 便于汇总。
 
 ### 2.5 `PayloadEvent`（正文留存，按策略）
 
@@ -143,13 +143,13 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 ### 5.1 定价快照与计算流程
 
-1. **请求开始**：根据路由/模型与快照中 `pricing` 解析 `ModelPricingSnapshot`：版本、币种、档位表、时段倍率（当前星期/时间）、成本倍率（provider binding `cost_rate`）与计费倍率（`billing_rate`）；无匹配价格则 `priced=false`（不按 0 计费）。
+1. **请求开始**：按命中的 `providerModelId` 解析成本方案（`provider_model.cost_price_book_code` 的 COST ACTIVE 版本 + `cost_rate`），按路由 `pricing.sellPriceBookCode`/成员覆盖解析售价方案（SELL ACTIVE 版本）；分别固化版本、币种、档位表、时段倍率（当前星期/时间）为 `PricingSnapshot`。成本或售价任一缺失则 `priced=false`（不按 0 计费）。
 2. **请求完成**：采集 usage tokens（优先上游 `usage` 字段；缺失时按估算器估算并标记 `usage_source=ESTIMATED`；流式从最终 chunk/累计事件提取，取消/中断时按已产生 usage 或估算）。
 3. **计费计算**（Decimal.js，禁止浮点直接算金额）：
    - 按 `input_tokens` 落入 `UPTO` 档位（多档累计规则需与产品定价语义一致；当前产品定价表按 `UPTO` 分档、最后一行 ∞，实现按对应档位单价乘用量；若采用分段累计需在 formulaVersion 固定并测试）。
-   - `input_cost = input_tokens / 1e6 * inputPrice * timeMultiplier * costRate`（缓存读写同理）；
-   - `cost = 分项合计 * costRate`；`billed = 分项合计 * billingRate`；`margin = billed - cost`；
-   - 币种与精度：按框架 Settings `nexmux.service`（currency/currencyDecimals）的展示与舍入规则，计算保留高精度 decimal，落库按 DECIMAL(20,8)；多币种换算在展示/聚合时按配置固定汇率或仅单一币种（第一版按模型定价币种 + 全局展示币种，不混算）。
+   - 成本：`input_cost = input_tokens / 1e6 * costTierPrice * costTimeMultiplier`（缓存读写同理）；`cost = 分项合计 * costRate`；
+   - 售价：`input_billed = input_tokens / 1e6 * sellTierPrice * sellTimeMultiplier`（缓存读写同理）；`billed = 分项合计`；`margin = billed - cost`；
+   - 币种与精度：成本方案与售价方案第一版要求同币种（不一致拒绝或配置固定汇率，按部署策略）；按框架 Settings `nexmux.service`（currency/currencyDecimals）的展示与舍入规则，计算保留高精度 decimal，落库按 DECIMAL(20,8)；多币种换算仅在展示/聚合时按配置固定汇率或单一币种，不混算。
 4. **快照固化**：`request_log.cost_json.pricingSnapshot` 保存请求开始时的完整价格依据；后续改价不影响历史成本。
 5. **未定价**：`priced=false` 记录照常写入，成本/收入报表单列或剔除并告警（不能当成 $0）。
 
@@ -157,7 +157,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 | 指标 | 定义/来源 |
 | --- | --- |
-| 标准成本（standard） | 使用标准/目录价格（未打折/无倍率或按标准价）计算的成本（产品用量页有 标准/计费/成本；具体字段以 `request_log.cost_json` 分项与定价快照为准） |
+| 标准成本（standard） | 使用成本方案原价（未乘 `costRate`）计算的成本；`cost` 为乘 `costRate` 后的实际成本；`billed` 为售价方案计算结果（产品用量页标准/成本/计费口径以 `request_log.cost_json` 与定价快照为准） |
 | 计费成本（cost/billed） | 按实际生效价格/倍率计算的成本与对外计费金额；`margin = billed - cost` |
 | 请求数 | `request_log` 记录数（是否含失败/取消需全局统一；建议“请求量”包含已处理请求，成功/失败/取消按状态分列；成功率为 success/requests） |
 | Token | 上游 usage 优先；估算标记；输入/输出/缓存分项；页面紧凑/完整显示仅格式化，聚合始终用原始整数 |

@@ -17,37 +17,33 @@
    - 安全凭证/密钥数据（`provider_credential`、`client_app_key`）、大字段正文（`request_payload`）按安全/生命周期边界独立成表，避免主表过宽或被高频大字段拖累；
    - 不为一两个字段建"孤儿表"，也不把多个生命周期完全不同的实体揉进一张表。
 3. **围绕查询与写入模式**：高频筛选/聚合维度保留标量列与索引；JSON 用于配置/快照/展示字段，不承担高频复杂过滤；统计走 `metric_aggregate`，不直接全表解析 JSON 聚合。
-4. **不可变快照优先**：路由发布版本（`route_version`）、模型定价版本（`model_price`）、请求计费快照（`request_log.cost_json`）、配置修订（`config_revision`）不可变，保证历史可追溯、回滚不影响历史。
+4. **不可变快照优先**：路由发布版本（`route_version`）、价格方案版本（`price_book`）、请求计费快照（`request_log.cost_json`）、配置修订（`config_revision`）不可变，保证历史可追溯、回滚不影响历史。
 5. **全局平台表**：Nexmux 业务表为平台级全局表（预留 `tenant_id VARCHAR(40) DEFAULT ''`，`''` 表示系统/平台）；路由使用 `dataScope: { require: 'none', reason }` + `globalRepository` 显式过滤。
 
 ### 1.2 关键建模决策与理由（设计问答）
 
-#### Q1：为什么需要「逻辑模型」？它和供应商模型是什么关系？
+#### Q1：为什么不再设「逻辑模型/model 表」？ModelCatalog 存在哪里？
 
-- **供应商模型（`provider_model`）**：属于某个供应商/接入的上游目录条目，包含上游模型 ID（如 `o4-mini`、`claude-sonnet-4-20250514`）、上游协议/目录属性、该供应商的启用/绑定配置。换供应商、换账号或换中转站，上游模型 ID 与可用性都可能不同。
-- **逻辑模型（`model`）**：平台对外稳定管理的"模型资产"标识（如 `openai~o4-mini` 及展示名/类型/厂商），承载：
-  - 与供应商解耦的**默认参数、能力（视觉/推理/工具/缓存等）、上下文/输出限制**；
-  - 平台统一的**计价/计费口径**（挂 `model_price` 版本）；
-  - 被路由成员引用、在控制台统一管理/展示/检索的稳定身份。
-- **关系**：一个逻辑模型 ← N 个供应商模型绑定（`provider_model.model_id` 指向 `model.id`，可空表示尚未绑定为平台逻辑模型的供应商目录条目）。同一逻辑模型可由多个供应商/账号提供（主备/多来源），绑定行上记录该来源的权重、优先级、成本/计费倍率与绑定状态。
-- **为什么不直接用供应商模型**：
-  1. 路由成员/计费/默认参数应引用稳定逻辑模型，而不是某个供应商的具体条目；否则切换供应商/中转需要改路由与计费，且无法做到同模型多供应商 Failover；
-  2. 供应商目录同步会频繁变化（模型上下架、ID 改名），逻辑模型保持平台契约稳定；
-  3. 一个逻辑模型可以聚合多个供应商模型来源，统一暴露能力与展示名。
+- **ProviderModel（`provider_model`）就是供应商的模型目录条目，也是实际可调用单元**：所属 `provider`、`upstream_model_id`、`model_family`（跨供应商聚合键）、展示/上下文/能力/默认参数等目录元数据、成本定价引用与启用状态。
+- **ModelCatalog 是只读聚合视图，不是实体/表**：按 `provider_model.model_family`（如 `openai:gpt-4o`）分组，把多个供应商的同一型号聚合展示、统计，并作为默认参数模板的参考来源；不保存全局模型主数据，也不参与选路。
+- **路由直连 ProviderModel**：`route.config_json.members[]` 直接引用 `providerModelId`；同一型号由多个供应商提供，就是路由配置多个成员。选路只在路由层发生一次。因此不建 `model` 表、`model_catalog` 表，也没有 `provider_model.model_id` 绑定字段。
+- 结论（B 方案）：**ModelCatalog = 按 `model_family` 聚合的 provider_model 目录视图**；供应商目录同步/上下架只改 `provider_model`，不影响路由对外 `alias`。跨供应商的统一展示名/默认参数可用 `model_family` 约定 + 路由/成员覆盖 + 从同型号实例复制默认值实现，无需新增主数据表。
 
-#### Q2：为什么逻辑模型要单独定价，不能放在供应商模型/绑定上？
+#### Q2：模型定价怎么定？为什么不再强制统一在“逻辑模型”上？
 
-- 平台计费价格是**面向客户/网关的统一口径**：同一逻辑模型无论实际由哪个供应商/中转/账号承接，客户看到与计费的价格应一致（可按路由/客户端规则调整）；若价格挂在供应商模型上，路由 Failover 到另一供应商会改变计费价格，历史/跨渠道无法对账。
-- `model_price` 是**版本化不可变价格表**（档位、时段倍率、币种、生效时间），作为逻辑模型的价格主数据；`provider_model` 上的 `cost_rate/billing_rate` 仅表达"该来源相对平台标准价的成本/计费倍率"（例如中转加价/折扣），以及 `catalog_pricing_json/config_json` 作为上游目录参考/单模型补充设置，不替代平台定价。
-- 计费证据链 `request_log.cost_json` 记录请求开始时的 `model_price` 版本与快照；若价格放在绑定行，绑定改倍率/换供应商会污染历史快照来源，难以审计与版本回滚。
-- 因此：**平台标准价 → `model_price`（逻辑模型）**；**供应商来源差异 → `provider_model` 绑定倍率/配置**；**实际结算 → `request_log.cost_json` 快照**。
+- **成本价与售价分离**：
+  - **成本价**属于实际接入的供应商模型：`provider_model.cost_price_book_code` 引用 `COST` 价格方案，`cost_rate` 作为该来源的调整倍率；不同供应商/中转/账号可不同，用于成本核算与毛利。
+  - **对客售价**属于对外模型（路由）：`route.config_json.pricing.sellPriceBookCode` 是默认售价方案，成员可用 `sellPriceBookCode` 覆盖；多个路由/成员引用同一个 `SELL` 价格方案即可实现“统一对外售价”，也可以各自不同。
+- `price_book` 是版本化不可变价格表（档位、时段倍率、币种、生效时间，`purpose=COST|SELL`），替换原 `model_price`。同一 `code` 可有多版本，快照取 ACTIVE 版本；改价生成新版本并递增 `config_revision`。
+- 计费证据链：请求开始时把实际命中的成本/售价方案 code、version、档位、倍率写入 `request_log.cost_json`；后续改价或切换供应商不影响历史，不依赖单独的逻辑模型定价。
+- 因此不再有“平台统一价必须挂在逻辑模型”的假设：**统一售价是可选配置（共享 SELL 价格方案），供应商成本差异天然保留在 `provider_model`**。
 
 #### Q3：路由和模型成员关系为什么直接放路由里，不单独建 `route_member` 表？
 
-- 路由是成员关系的**聚合根**：成员的权重、优先级、顺序、角色（主/备/成员）、启用状态、成员级覆盖等只在路由上下文内有意义，总是随路由整体读取/编辑/发布，不存在独立于路由的"成员"生命周期。
+- 路由是成员关系的**聚合根**：成员直接指向 `provider_model`（`providerModelId`），权重、优先级、顺序、角色（主/备/成员）、启用状态、售价方案覆盖等只在路由上下文内有意义，总是随路由整体读取/编辑/发布。
 - 因此路由当前草稿的成员列表内聚在 `route.config_json.members[]`；发布时快照写入 `route_version.snapshot_json`（保证历史版本可回滚/diff），Runtime 从快照读取成员，不查成员表。
-- **路由包含哪些模型**：`route.config_json.members[]`（模型 id/code、成员角色、权重、优先级、顺序、状态、覆盖参数）即完整答案；路由详情页/发布快照直接读取该 JSON。
-- **模型删除/停用时的路由引用校验**：由领域服务读取路由快照/路由配置（路由数量有限，且已有配置快照缓存）做引用检查；**不为此建一张纯关联表**（避免双写与 join）。如未来规模需要高频按模型反查路由，可增加检索投影/索引，但当前不预先拆表。
+- **路由包含哪些模型**：`route.config_json.members[]`（`providerModelId/providerCode/modelFamily/upstreamModelId`、成员角色、权重、优先级、顺序、状态、覆盖参数/售价方案覆盖）即完整答案；路由详情页/发布快照直接读取该 JSON。
+- **供应商模型停用/删除时的路由引用校验**：由领域服务读取路由快照/路由配置（路由数量有限，且已有配置快照缓存）检查 `providerModelId` 引用；**不为此建纯关联表**（避免双写与 join）。
 - `route_version` 单独保留：它承载不可变发布快照、版本历史、回滚与 diff，是发布审计/运行时快照来源，和"当前草稿成员列表放路由内"不冲突。
 
 #### Q4：配额用量窗口为什么要单独表？直接放客户端配置里不行吗？
@@ -76,8 +72,8 @@
 
 | 项 | 约定 |
 | --- | --- |
-| 主键 | `id VARCHAR(40)`：3 位前缀 + ULID（`prv_` provider、`pcr_` credential、`pmd_` provider_model、`mod_` model、`mpr_` model_price、`rt_` route、`rts_` route_version、`clt_` client、`cak_` app_key、`ctp_` client_template、`rlog_` request_log、`rpl_` request_payload、`mag_` metric_aggregate、`alr_` alert_rule、`ale_` alert_event、`cfg_` config_revision、`pin_` plugin_instance） |
-| 业务编码 | `provider.code`、`model.code`、`route.code`、`route.alias`、`client.code`、`client_template.code` 唯一索引 |
+| 主键 | `id VARCHAR(40)`：3 位前缀 + ULID（`prv_` provider、`pcr_` credential、`pmd_` provider_model、`pbr_` price_book、`rt_` route、`rts_` route_version、`clt_` client、`cak_` app_key、`ctp_` client_template、`rlog_` request_log、`rpl_` request_payload、`mag_` metric_aggregate、`alr_` alert_rule、`ale_` alert_event、`cfg_` config_revision、`pin_` plugin_instance） |
+| 业务编码 | `provider.code`、`route.code`、`route.alias`、`client.code`、`client_template.code` 唯一索引；`price_book` 以 `(code, version)` 唯一 |
 | 时间 | `DATETIME(3)` UTC；`created_at/updated_at` 由实体基类维护；业务时间显式命名 |
 | 审计列 | 配置实体带 `created_by/updated_by/created_at/updated_at`；实际审计记录由框架 Audit 负责 |
 | 金额/Token | 金额 `DECIMAL(20,8)` + `currency`；Token `BIGINT`；延迟 `INT` 毫秒；Decimal.js 计算 |
@@ -98,16 +94,15 @@
 
 > 当前第一阶段 mock 中的 `/api/d/iam-*`、`audit-*`、`users`、`service-settings`、`appearance-settings` 等模拟接口仅用于页面原型；目标实现替换为 Comlino 框架能力（或薄适配层调用框架 Settings/IAM/Audit，不建重复表）。
 
-## 2. 表清单与分组（共 17 张业务表）
+## 2. 表清单与分组（共 16 张业务表）
 
 | 域 | 表 | 说明 |
 | --- | --- | --- |
 | Provider（3） | `provider` | 供应商主数据与连接/高级配置（`advanced_json`） |
 | | `provider_credential` | 供应商凭证（密文/提示/权重/轮换状态），安全敏感独立 |
-| | `provider_model` | 供应商模型目录 + 逻辑模型绑定（`model_id`、权重/倍率/绑定状态） |
-| Model（2） | `model` | 逻辑模型资产（稳定 ID/名称/类型/厂商/默认参数/能力） |
-| | `model_price` | 逻辑模型定价版本（档位/时段倍率内聚 JSON，单表版本化） |
-| Route（2） | `route` | 路由主数据 + 当前配置（`config_json` 含成员/规则/意图/策略/调度/上下文/会话/内容处理） |
+| | `provider_model` | 供应商模型目录/模型实例（`model_family` 聚合键、目录元数据/默认参数、成本定价引用）；路由成员直接引用 |
+| Pricing（1） | `price_book` | 价格方案版本（`COST`/`SELL`，档位/时段倍率内聚 JSON，单表版本化） |
+| Route（2） | `route` | 路由主数据 + 当前配置（`config_json` 含成员/规则/意图/策略/调度/上下文/会话/内容处理/售价方案引用） |
 | | `route_version` | 不可变发布快照（含成员/规则）与变更摘要，用于发布/回滚/历史 |
 | Access（3） | `client` | 网关主数据 + 配置（`config_json` 含路由授权/配额/限流规则） |
 | | `client_app_key` | AppKey key 数据（ID/哈希/提示/状态/过期/轮换），独立安全存储 |
@@ -120,23 +115,25 @@
 | Config / Plugin（2） | `config_revision` | 配置修订/发布记录与快照摘要/可选快照 |
 | | `plugin_instance` | 插件实例配置（非敏感）/secret 引用/授权状态/生命周期 |
 
-> 已按问题收敛：无 `route_member`（成员进 `route.config_json`）、无 `client_policy_rule`（规则进 `client.config_json`）、无 `quota_window_snapshot`（运行时/Redis + 日志/聚合）、无 `service_setting`/`appearance_setting`（框架 Settings）、无自建 IAM/Audit/Login 表。
+> 已按问题收敛：无 `model`/`model_catalog`（ModelCatalog 为 `provider_model` 按 `model_family` 的只读聚合视图）、无 `model_price`（由 `price_book` 替代）、无 `route_member`（成员进 `route.config_json`）、无 `client_policy_rule`（规则进 `client.config_json`）、无 `quota_window_snapshot`（运行时/Redis + 日志/聚合）、无 `service_setting`/`appearance_setting`（框架 Settings）、无自建 IAM/Audit/Login 表。
 
 ## 3. 实体关系概览
 
 ```mermaid
 erDiagram
   PROVIDER ||--o{ PROVIDER_CREDENTIAL : has
-  PROVIDER ||--o{ PROVIDER_MODEL : supplies
-  MODEL ||--o{ PROVIDER_MODEL : "bound as (nullable model_id)"
-  MODEL ||--o{ MODEL_PRICE : "versions"
+  PROVIDER ||--o{ PROVIDER_MODEL : "catalog entries"
+  PRICE_BOOK ||--o{ PROVIDER_MODEL : "cost pricing (by code)"
   ROUTE ||--o{ ROUTE_VERSION : versions
+  PRICE_BOOK ||--o{ ROUTE : "sell pricing (by code)"
   CLIENT ||--o{ CLIENT_APP_KEY : owns
   CLIENT_TEMPLATE ||--o{ CLIENT : "instantiated as (optional)"
   CLIENT ||--o{ REQUEST_LOG : receives
   ROUTE ||--o{ REQUEST_LOG : "routes (denormalized)"
   REQUEST_LOG ||--o| REQUEST_PAYLOAD : "payload (optional)"
 ```
+
+> `route.config_json.members[]` 以 `providerModelId` 引用 `provider_model`（JSON 内引用，不建关联表）；`model_family` 用于跨供应商的模型目录聚合。
 
 ## 4. 实体明细
 
@@ -183,60 +180,40 @@ erDiagram
 
 索引：`idx_pcred_provider_status(provider_id, status)`。订阅型供应商的 OAuth 访问/刷新令牌属于 Key/凭证数据，加密存于 `secret_cipher`（或框架 SecretStore 引用 + `extra_json` 元数据），不另建订阅账号表。
 
-#### `provider_model`（供应商模型目录 + 逻辑模型绑定）
+#### `provider_model`（供应商模型目录 / 模型实例）
+
+> 一个 provider 的 `provider_model` 集合就是该供应商的模型目录；不存在独立 ModelCatalog 表。权重/优先级/角色/成员状态属于路由成员，不放在本表。
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
-| `id` | varchar(40) | PK | |
+| `id` | varchar(40) | PK | 模型实例 id（路由成员引用） |
 | `provider_id` | varchar(40) | INDEX, 逻辑 FK | 供应商 |
 | `upstream_model_id` | varchar(160) | NOT NULL | 上游模型 ID（`o4-mini`、`claude-sonnet-4-20250514`） |
+| `model_family` | varchar(160) | INDEX, NOT NULL | 跨供应商模型型号聚合键（如 `openai:gpt-4o`）；ModelCatalog 只读视图按它分组，非外键 |
 | `display_name` | varchar(160) | | 展示名 |
-| `series` | varchar(80) | | 系列分组 |
+| `series` | varchar(80) | | 产品系列展示 |
 | `context_window` | int | | 上下文窗口 |
 | `max_output` | int | | 最大输出 |
-| `enabled` | tinyint(1) | | 目录条目启用/被选用 |
+| `enabled` | tinyint(1) | | 目录条目启用/可被路由选用 |
 | `is_custom` | tinyint(1) | | 手动添加 |
 | `synced_at` | datetime(3) | | 最近同步 |
-| `config_json` | json | | 目录属性与单模型设置：模态/能力/推理档位/目录参考价格/列名/图片输入/思考等级/请求头/系统提示词等 |
-| `model_id` | varchar(40) | INDEX, 可空 | 绑定到逻辑 `model.id`（`NULL` 表示仅目录未绑定） |
-| `weight` | int | | 绑定分流权重（默认 100） |
-| `priority` | int | | 绑定优先级 |
-| `cost_rate` | decimal(12,4) | | 绑定成本倍率（相对平台标准成本，默认 1） |
-| `billing_rate` | decimal(12,4) | | 绑定计费倍率（默认 1） |
-| `binding_status` | varchar(16) | | `ENABLED` / `DISABLED` |
-| `binding_config_json` | json | | 绑定级时段倍率/参数覆盖等 |
+| `config_json` | json | | 目录属性与单模型设置：模态/能力/推理档位/默认参数 `defaultParams`/目录参考价格/列名/图片输入/思考等级/请求头/系统提示词等 |
+| `cost_price_book_code` | varchar(64) | INDEX, 可空 | 成本价格方案 code（`price_book.purpose=COST`，按 ACTIVE 版本解析；空=未定价） |
+| `cost_rate` | decimal(12,4) | | 成本调整倍率（相对成本方案，默认 1；表达中转/账号差异） |
 
-唯一索引：`uk_pmodel_provider_upstream(provider_id, upstream_model_id)`；查询索引：`idx_pmodel_model(model_id, binding_status)`、`idx_pmodel_provider_enabled(provider_id, enabled)`。
+唯一索引：`uk_pmodel_provider_upstream(provider_id, upstream_model_id)`；查询索引：`idx_pmodel_provider_enabled(provider_id, enabled)`、`idx_pmodel_family_enabled(model_family, enabled)`、`idx_pmodel_cost_book(cost_price_book_code)`。
 
-### 4.2 Model 域
+### 4.2 Pricing 域
 
-#### `model`（逻辑模型资产）
+#### `price_book`（价格方案版本）
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
 | `id` | varchar(40) | PK | |
-| `code` | varchar(160) | UNIQUE | 稳定逻辑模型编码（如 `openai~o4-mini` 或自定义 `my-gpt4o`） |
-| `name` | varchar(160) | NOT NULL | 展示名称 |
-| `type` | varchar(32) | INDEX | 类型（chat/reasoner/embedding/multimodal 等） |
-| `vendor` | varchar(64) | INDEX | 厂商展示 |
-| `description` | varchar(1024) | | 描述 |
-| `context_window` | int | | 上下文窗口 |
-| `max_output` | int | | 最大输出 |
-| `status` | varchar(16) | INDEX | `ENABLED` / `DISABLED` |
-| `default_params_json` | json | | 平台默认执行参数（temperature/top_p/top_k/max_tokens/penalties/reasoning_effort/seed/stop/response_format 等） |
-| `capabilities_json` | json | | 能力开关（stream/vision/tools/cache/reasoning…） |
-| `source_provider_model_id` | varchar(40) | | 来源供应商模型（可空，仅导入溯源） |
-| `current_price_version_id` | varchar(40) | | 当前生效定价版本（`model_price.id` 冗余指针） |
-| `last_updated_at` | datetime(3) | | 最近变更 |
-| `tenant_id` / `created_by` / `updated_by` / `created_at` / `updated_at` | | | 通用 |
-
-#### `model_price`（逻辑模型定价版本）
-
-| 字段 | 类型 | 约束/索引 | 说明 |
-| --- | --- | --- | --- |
-| `id` | varchar(40) | PK | |
-| `model_id` | varchar(40) | INDEX, 逻辑 FK | 逻辑模型（平台定价主数据） |
-| `version` | int | | 版本号（model 内递增） |
+| `code` | varchar(64) | NOT NULL | 价格方案业务编码（跨版本稳定，如 `sell-o4-mini`、`cost-openai-o4-mini`） |
+| `name` | varchar(128) | | 方案名称 |
+| `purpose` | varchar(8) | INDEX | `COST`（成本，供 provider_model 引用）/ `SELL`（对客售价，供路由/成员引用） |
+| `version` | int | | 版本号（同 code 内递增） |
 | `status` | varchar(16) | INDEX | `DRAFT` / `ACTIVE` / `ARCHIVED` |
 | `currency` | varchar(8) | | `USD` / `CNY` / `EUR` |
 | `effective_at` | datetime(3) | | 生效时间（UTC） |
@@ -245,7 +222,7 @@ erDiagram
 | `note` | varchar(512) | | 变更说明 |
 | `created_by` / `created_at` | | | 通用 |
 
-唯一索引：`uk_mprice_model_version(model_id, version)`；查询索引：`idx_mprice_model_active(model_id, status, effective_at)`。定价按版本整体读取/快照，不单独拆档位/时段表。
+唯一索引：`uk_pbook_code_version(code, version)`；查询索引：`idx_pbook_code_purpose_status(code, purpose, status, effective_at)`。同 code 的版本共享同一 purpose；已发布版本不可修改，调价新建版本并激活；同 code 仅一个 ACTIVE 版本进入快照。`provider_model` 的成本价与路由/成员的售价通过 code 引用，请求开始时按 ACTIVE 版本固化为 `request_log.cost_json` 快照。
 
 ### 4.3 Route 域
 
@@ -264,14 +241,14 @@ erDiagram
 | `operation` | varchar(64) | | 操作（chat.completions/responses/embeddings） |
 | `strategy` | varchar(32) | | 策略编码（FIXED/PRIORITY/WEIGHTED/BALANCED/CHEAPEST/FASTEST/FAILOVER/ROUND_ROBIN） |
 | `status` | varchar(16) | INDEX | `DRAFT` / `ENABLED` / `DISABLED` |
-| `config_json` | json | | 路由当前配置：`members[]`（模型成员：`modelId/modelCode/memberRole/weight/priority/order/status/override`）、`rules[]`（分发规则）、`intentModels[]`、`scheduling`、`context`、`session`、`modelList`、`content` 等（Zod schema） |
+| `config_json` | json | | 路由当前配置：`members[]`（直接引用供应商模型：`providerModelId/providerCode/modelFamily/upstreamModelId/memberRole/weight/priority/order/status/sellPriceBookCode?/override`）、`pricing`（默认售价方案 `sellPriceBookCode`）、`rules[]`（分发规则，目标为 `providerModelId`）、`intentModels[]`、`scheduling`、`context`、`session`、`modelList`、`content` 等（Zod schema） |
 | `current_version_id` | varchar(40) | | 当前发布版本 id |
 | `published_at` / `published_by` | datetime(3)/varchar(40) | | 最近发布 |
 | `has_unpublished_changes` | tinyint(1) | | 草稿与发布版本差异标记 |
 | `tenant_id` / `created_by` / `updated_by` / `created_at` / `updated_at` | | | 通用 |
 
 索引：`uk_route_code(code)`、`uk_route_alias(alias)`、`idx_route_status(status)`。
-> 路由成员/规则等全部随路由配置整体读写并进配置版本，不单独建 `route_member`/`route_rule` 表；模型引用校验由服务层读取路由配置/快照完成。
+> 路由成员/规则等全部随路由配置整体读写并进配置版本，不单独建 `route_member`/`route_rule` 表；成员引用校验（`providerModelId` 存在且启用）由服务层读取路由配置/快照完成。
 
 #### `route_version`（不可变发布版本）
 
@@ -359,7 +336,8 @@ erDiagram
 | `app_key_id` | varchar(64) | INDEX | AppKey ID（非密钥） |
 | `route_id` | varchar(40) | INDEX | 路由 id（可空） |
 | `route_code` | varchar(64) | INDEX | 路由编码（聚合维度） |
-| `resolved_model_id` | varchar(40) | INDEX | 实际逻辑模型 id（可空） |
+| `provider_model_id` | varchar(40) | INDEX | 实际命中的供应商模型实例 id（可空） |
+| `model_family` | varchar(160) | INDEX | 模型型号聚合键（统计/目录维度，可空） |
 | `provider_id` | varchar(40) | INDEX | 最终命中供应商 id |
 | `protocol_in` / `protocol_out` | varchar(64) | | 入站/出站协议 |
 | `operation` | varchar(64) | | chat.completions / responses / embeddings |
@@ -382,11 +360,11 @@ erDiagram
 | `project` | varchar(128) | | 项目标识（可空） |
 | `subject_json` | json | | 主体/路由/模型/供应商展示快照：clientCode/clientName、routeName/routeAlias/routeVersionId、requestedModel、resolvedModelName、providerCode/providerName、gatewayEntrance、routeGroupName 等 |
 | `usage_json` | json | | 用量扩展：`usageSource(UPSTREAM|ESTIMATED)`、`cacheReadTokens/cacheWriteTokens`、模型侧原始 usage 摘要 |
-| `cost_json` | json | | 计费/定价快照：`priceVersionId/priceEffectiveAt/tierIndex/tierPrices/timeMultiplier/formulaVersion/standardCost/margin/pricingSnapshot` 等（完整证据链） |
+| `cost_json` | json | | 计费/定价快照：`costPriceBookCode/costPriceVersion/sellPriceBookCode/sellPriceVersion/effectiveAt/tierIndex/tierPrices/timeMultiplier/formulaVersion/cost/billed/margin/pricingSnapshot` 等（完整证据链） |
 | `trace_json` | json | | 执行追踪：`attempts[]`（每次上游尝试：provider/model/credentialId/status/httpStatus/errorCode/latencyMs/ttftMs/upstreamRequestId/时间/错误摘要）、`decision`（strategy/ruleCode/ruleName/ruleSummary/ruleDetail/steps[]/matchedRuleId/candidates摘要/fallbackChain/outcome/summary）、`clientIp/userAgent` |
 | `meta_json` | json | | 其他小型扩展元数据（不存正文/密钥） |
 
-索引：`idx_rlog_time(requested_at)`、`idx_rlog_client_time(client_id, requested_at)`、`idx_rlog_route_time(route_code, requested_at)`、`idx_rlog_model_time(resolved_model_id, requested_at)`、`idx_rlog_provider_time(provider_id, requested_at)`、`idx_rlog_status_time(status, requested_at)`、`idx_rlog_trace(trace_id)`、`idx_rlog_session(session_id, requested_at)`。分区/归档按时间。
+索引：`idx_rlog_time(requested_at)`、`idx_rlog_client_time(client_id, requested_at)`、`idx_rlog_route_time(route_code, requested_at)`、`idx_rlog_family_time(model_family, requested_at)`、`idx_rlog_provider_model_time(provider_model_id, requested_at)`、`idx_rlog_provider_time(provider_id, requested_at)`、`idx_rlog_status_time(status, requested_at)`、`idx_rlog_trace(trace_id)`、`idx_rlog_session(session_id, requested_at)`。分区/归档按时间。
 
 #### `request_payload`（请求/响应正文留存）
 
@@ -406,8 +384,8 @@ erDiagram
 | `id` varchar(40) PK | | |
 | `bucket` varchar(8) | | `MINUTE` / `HOUR` / `DAY` |
 | `bucket_start` datetime(3) INDEX | | 时间桶起点（UTC；日桶按配置时区口径实现并测试） |
-| `dimension_type` varchar(16) | | `OVERALL` / `MODEL` / `PROVIDER` / `GATEWAY` / `ROUTE` / `SESSION` |
-| `dimension_key` varchar(128) | | 维度标识（model code/provider code/client code/route code/...） |
+| `dimension_type` varchar(16) | | `OVERALL` / `MODEL` / `PROVIDER` / `GATEWAY` / `ROUTE` / `SESSION`；`MODEL` 以 `model_family` 为维度（跨供应商型号聚合） |
+| `dimension_key` varchar(128) | | 维度标识（model_family/provider code/client code/route code/...） |
 | `metrics_json` json | | 指标集合（requests/success/failures/latency_sum/latency_p95/ttft/tokens/cost/billed/...；金额为字符串化 decimal） |
 | `updated_at` datetime(3) | | |
 
@@ -471,10 +449,11 @@ erDiagram
 
 ## 5. 状态机
 
-### 5.1 Provider / Model / Route
+### 5.1 Provider / ProviderModel / Route / PriceBook
 
 - **Provider**：`ENABLED ⇄ DISABLED`；`key_status: pending → configured → invalid`；`health_status: unknown → healthy ⇄ degraded → down`；删除需无关联模型/引用。
-- **Model**：`ENABLED ⇄ DISABLED`；删除前由服务层校验 `provider_model.model_id` 与路由配置/快照中的成员引用（活跃路由引用时警告/限制）。
+- **ProviderModel（供应商模型/目录条目）**：`ENABLED ⇄ DISABLED`；停用/删除前由服务层校验路由配置/快照中的 `providerModelId` 成员引用；被路由引用时优先停用并提示。
+- **PriceBook**：`DRAFT → ACTIVE → ARCHIVED`；同 code 仅一个 ACTIVE；新版本激活写框架审计并递增 `config_revision`；已发布版本不可修改。
 - **Route**：`DRAFT → ENABLED ⇄ DISABLED`；发布时生成 `route_version` 并更新 `current_version_id`；回滚复制历史版本为新 version/revision；成员/规则随 `config_json` 与快照保存。
 
 ```text
@@ -502,13 +481,14 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 ```json
 {
   "members": [
-    { "modelId": "mod_...", "modelCode": "openai~o4-mini", "memberRole": "PRIMARY", "weight": 100, "priority": 1, "order": 1, "status": "ENABLED", "override": {} },
-    { "modelId": "mod_...", "modelCode": "anthropic~claude-sonnet-4", "memberRole": "BACKUP", "weight": 0, "priority": 2, "order": 2, "status": "ENABLED", "override": {} }
+    { "providerModelId": "pmd_...", "providerCode": "openai", "modelFamily": "openai:o4-mini", "upstreamModelId": "o4-mini", "memberRole": "PRIMARY", "weight": 100, "priority": 1, "order": 1, "status": "ENABLED", "sellPriceBookCode": null, "override": {} },
+    { "providerModelId": "pmd_...", "providerCode": "relay-acme", "modelFamily": "openai:o4-mini", "upstreamModelId": "o4-mini", "memberRole": "BACKUP", "weight": 0, "priority": 2, "order": 2, "status": "ENABLED", "sellPriceBookCode": null, "override": {} }
   ],
+  "pricing": { "sellPriceBookCode": "sell-o4-mini" },
   "rules": [
-    { "id": "rule_...", "name": "代码类问题", "priority": 10, "enabled": true, "conditions": [{ "type": "last_user_message", "operator": "contains_any", "value": ["代码", "review"] }], "targets": [{ "modelId": "mod_...", "modelCode": "openai~o4-mini" }] }
+    { "id": "rule_...", "name": "代码类问题", "priority": 10, "enabled": true, "conditions": [{ "type": "last_user_message", "operator": "contains_any", "value": ["代码", "review"] }], "targets": [{ "providerModelId": "pmd_..." }] }
   ],
-  "intentModels": [{ "modelId": "mod_..." }],
+  "intentModels": [{ "providerModelId": "pmd_..." }],
   "scheduling": { "whenRateLimited": "queue|reject|fallback", "firstTokenTimeoutMs": 60000, "maxConcurrency": 100, "whenAllBusy": "queue|reject" },
   "context": { "contextWindow": 128000, "compressionThreshold": 0.8, "maxOutput": 4096 },
   "session": { "sticky": true, "review": false, "reasoningEffort": "medium", "reasoningLevels": ["low", "high"] },
@@ -517,7 +497,8 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 }
 ```
 
-- `members[]` 即"路由包含哪些模型"：按 order/priority 顺序、主/备角色、权重、启用状态与成员级覆盖；发布时整体复制到 `route_version.snapshot_json`。
+- `members[]` 即"路由包含哪些供应商模型"：按 order/priority 顺序、主/备角色、权重、启用状态、成员级覆盖与售价方案覆盖；发布时整体复制到 `route_version.snapshot_json`。路由是唯一的选路层，成员不经过逻辑模型。
+- `pricing.sellPriceBookCode` 是路由默认对客售价方案；成员 `sellPriceBookCode` 非空时覆盖。成本价由成员指向的 `provider_model.cost_price_book_code` + `cost_rate` 决定，彼此独立。
 
 ### 6.2 `client.config_json`
 
@@ -549,10 +530,11 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 
 ```json
 {
-  "priceVersionId": "mpr_...", "priceVersion": 3, "priceEffectiveAt": "2026-12-01T00:00:00Z",
+  "costPriceBookCode": "cost-openai-o4-mini", "costPriceVersion": 2, "costRate": "1.0000",
+  "sellPriceBookCode": "sell-o4-mini", "sellPriceVersion": 5, "effectiveAt": "2026-12-01T00:00:00Z",
   "tierIndex": 0, "tier": { "upto": 128000, "input": "2.50000000", "output": "10.00000000", "cacheRead": "1.25000000", "cacheWrite": null },
-  "timeMultiplier": "1.2000", "costRate": "1.0000", "billingRate": "1.2000", "standardCost": "0.00421", "margin": "0.00084", "formulaVersion": "v1",
-  "pricingSnapshot": { "...": "请求开始时的完整定价快照（档位/时段/倍率/币种/来源）" }
+  "timeMultiplier": "1.2000", "cost": "0.00421", "billed": "0.00505", "margin": "0.00084", "formulaVersion": "v1",
+  "pricingSnapshot": { "...": "请求开始时的完整成本/售价快照（方案 code/version、档位、时段倍率、币种、来源）" }
 }
 ```
 
@@ -574,7 +556,7 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 
 | MockStore | 目标表/字段 |
 | --- | --- |
-| `providers`、`providerModelCache`、`models`（部分） | `provider`、`provider_credential`、`provider_model`、`model`、`model_price` |
+| `providers`、`providerModelCache`、`models`（只读目录视图） | `provider`、`provider_credential`、`provider_model`；`models` 不作为表，由 `provider_model` 按 `model_family` 聚合；价格历史对应 `price_book` |
 | `routes`、`routeGroups`、`routeDecisions`、`routeMetrics` | `route`（members/rules 在 `config_json`）、`route_version`、`request_log`（decision/usage 聚合生成） |
 | `clients`、`templates` | `client`（`config_json` 含 routeGrants/quotaRules/rateLimitRules）、`client_app_key`、`client_template` |
 | `callLogs`、`costs` | `request_log`（标量 + trace/cost JSON）、`request_payload` |

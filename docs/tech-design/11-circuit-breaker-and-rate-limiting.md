@@ -8,7 +8,7 @@
 
 ## 1. 目标与原则
 
-1. **分层防护**：客户端/网关规则保护平台不被滥用；路由/模型/供应商/凭证级策略保护上游与全局资源；并发/队列隔离故障域。
+1. **分层防护**：客户端/网关规则保护平台不被滥用；路由/供应商模型/供应商/凭证级策略保护上游与全局资源；并发/队列隔离故障域。
 2. **快速失败、可控降级**：超时、重试、熔断、并发上限、排队等待与拒绝策略可配置；不让慢上游拖垮整个网关。
 3. **多实例一致性**：单机有本地快速路径；多实例关键限流/配额共享（Redis/DB 同步），误差受控并显式声明。
 4. **可观测可审计**：每次拒绝/重试/熔断切换/降级都有指标/日志/原因；策略变更写配置 revision 与审计。
@@ -21,9 +21,9 @@
   1. 客户端级（Client 维度，含 AppKey 所属 client）
      ├─ 限流：RPM / TPM / 并发（客户端规则）
      ├─ 配额：总配额 / 周期配额（TOTAL_TOKEN / REQUEST / INPUT / OUTPUT 等；SOFT/HARD）
-  2. 路由/模型级（Route/Model 维度；如配置了对应规则）
+  2. 路由/供应商模型级（Route/ProviderModel；如配置了对应规则）
      ├─ 限流/并发
-  3. 候选与上游级（Provider / Credential / Model binding）
+  3. 候选与上游级（Provider / Credential / ProviderModel 实例）
      ├─ 熔断（Cockatiel CircuitBreaker）状态过滤
      ├─ 并发/队列（P-Queue 按 provider/credential/route 分组）
      ├─ 限流（上游 429 遵守 Retry-After，计入熔断/冷却）
@@ -42,7 +42,7 @@
 
 | 能力 | 库/模块 | 实现位置 | 说明 |
 | --- | --- | --- | --- |
-| 熔断器 | Cockatiel `CircuitBreakerPolicy` | `nm-runtime/src/server/policy/circuit-breaker.ts` | 按 target（provider / provider+model / credential）缓存策略实例；状态机 CLOSED/OPEN/HALF_OPEN；指标/日志记录状态 |
+| 熔断器 | Cockatiel `CircuitBreakerPolicy` | `nm-runtime/src/server/policy/circuit-breaker.ts` | 按 target（provider / provider+providerModel / credential）缓存策略实例；状态机 CLOSED/OPEN/HALF_OPEN；指标/日志记录状态 |
 | 重试 | Cockatiel `RetryPolicy` | `policy/retry.ts` | 与错误分类/退避/最大次数/预算结合；不重试不可重试错误；支持 AbortSignal |
 | 超时 | Cockatiel `TimeoutPolicy` + Undici 超时 | `policy/timeout.ts` / `provider/upstream-client.ts` | 连接/headers/body/idle 超时 + 首 token 超时（自建计时或 policy） |
 | 并发隔离 | Cockatiel `BulkheadPolicy`（可选） | `policy/bulkhead.ts` | 进程级按 provider/route 限制在途数量（与 P-Queue 协同，避免重复限制） |
@@ -59,9 +59,9 @@
 
 - 目标键（`targetKey`）：
   - `provider:<providerId>`：供应商整体故障（连接失败/多次 5xx/超时集中）；
-  - `model:<providerId>:<providerModelId>` 或 `providerModel:<bindingId>`：特定上游模型故障；
+  - `providerModel:<providerModelId>`：特定供应商模型实例（候选）故障；
   - `credential:<credentialId>`：凭证限流/失效/封禁（可与 provider 并行）。
-- 默认以 **provider+model 候选** 为主熔断目标（Failover 需要跳过坏候选），并维护 provider 级聚合熔断（可选配置）；凭证级故障（401/403/429 频繁）单独降权/熔断。
+- 默认以 **provider+providerModel 候选** 为主熔断目标（Failover 需要跳过坏候选），并维护 provider 级聚合熔断（可选配置）；凭证级故障（401/403/429 频繁）单独降权/熔断。
 - 每个目标对应一个 Cockatiel `CircuitBreakerPolicy`（或自建轻量状态机包装 Cockatiel），策略实例缓存于进程内 `Map<targetKey, Policy>`；max size 保护（LRU/按配置清理）避免无限增长。
 
 ### 4.2 状态机与阈值
@@ -127,7 +127,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 | TPM（每分钟 Token） | `limit_type=TPM`, `limit_value` | 请求前按估算输入+max_tokens（或估算输出）预扣 points；响应后按实际 usage 差量调整（多退少补/追加） | 估算误差处理：若实际超限，下一次请求受限/记超限；流式最终 usage 补记；无法获取 usage 用估算 |
 | 并发 | `limit_type=CONCURRENCY`, `limit_value` | 请求开始 `acquire`，结束/取消/错误 `release`；配合 P-Queue/Bulkhead | 并发槽位必须有 finally 释放；泄漏检测（超时释放/指标） |
 
-- 规则可多条（RPM+TPM+并发同时生效）；按 client 聚合所有 AppKey；作用范围 `scope`（CLIENT/ROUTE/MODEL）决定计数桶维度（均含 clientId 作为主键的一部分：`rl:{ruleId}:{clientId}[:route/model]`）。
+- 规则可多条（RPM+TPM+并发同时生效）；按 client 聚合所有 AppKey；作用范围 `scope`（CLIENT/ROUTE/MODEL）决定计数桶维度（`MODEL` 按 `model_family` 聚合；均含 clientId 作为主键的一部分：`rl:{ruleId}:{clientId}[:route/modelFamily]`）。
 - 限流响应：HTTP 429，OpenAI 兼容 `rate_limit_error`，错误码 `NMX_RATE_LIMITED`；返回 `Retry-After`（根据剩余窗口/手册计算，最小 1s）与 `X-RateLimit-Limit/Remaining/Reset`（如适用）；记录 `nexmux_rate_limit_rejections_total` + 日志（不记 key 明文）。
 
 ### 6.2 配额规则（总配额 / 周期配额）

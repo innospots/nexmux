@@ -53,7 +53,7 @@
 | `method`、`route`（模板，不含动态 id/查询值）、`statusCode`、`durationMs` | HTTP 摘要 |
 | `feature`、`action`、`resourceType`、`resourceId` | 业务操作摘要（审计由框架记录，业务日志仅辅助排障，不复制审计全文） |
 | `errorCode`、`errorType`、`errorMessage`（脱敏） | 错误摘要；堆栈只在 error 且确保无敏感数据 |
-| `clientId`、`appKeyId`（非 Secret）、`routeCode`、`modelCode`、`providerCode` | 调用上下文 |
+| `clientId`、`appKeyId`（非 Secret）、`routeCode`、`modelFamily`、`providerCode`、`providerModelId` | 调用上下文 |
 | `configRevision` | 配置快照版本/刷新事件 |
 
 ### 2.3 日志级别与规则
@@ -78,10 +78,10 @@
 
 见 [02 数据模型 §4.5 `request_log` / `request_payload`](./02-data-model-and-entity-design.md)：
 
-- `request_log` 主表一行一请求，保留高频筛选/聚合标量列（client/route/model/provider/status/http_status/error_code/latency/ttft/attempts/failover/token/cost/billed/priced/时间/session/agent/project）与 JSON 快照：
+- `request_log` 主表一行一请求，保留高频筛选/聚合标量列（client/route/`model_family`/`provider_model_id`/provider/status/http_status/error_code/latency/ttft/attempts/failover/token/cost/billed/priced/时间/session/agent/project）与 JSON 快照：
   - `subject_json`：主体/路由/模型/供应商展示快照；
   - `usage_json`：用量来源与扩展（`usageSource`、cache 明细等）；
-  - `cost_json`：定价版本、档位、时段倍率、`pricingSnapshot`、公式版本、标准成本等（替代独立 `billing_record`）；
+  - `cost_json`：成本方案与售价方案的 code/version、档位、时段倍率、`pricingSnapshot`、公式版本、成本/计费/毛利等（替代独立 `billing_record`）；
   - `trace_json`：`attempts[]`（每次上游尝试）与 `decision`（策略/规则/步骤/候选/fallbackChain/摘要）（替代独立 `request_attempt` / `route_decision`）；
   - `meta_json`：小型扩展摘要（不含正文/密钥）。
 - `request_payload` 独立表保存 Prompt/Response 正文（仅 `log_content_policy=FULL` 时），到期清理独立（大字段/生命周期隔离，避免污染主表）。
@@ -133,7 +133,7 @@
 
 ### 4.2 操作审计（访问日志）
 
-- 所有 Nexmux 管理写操作（Provider/Model/Route/Client/AppKey/设置/外观/配置发布/回滚/插件配置等）调用 Comlino Audit 能力记录：
+- 所有 Nexmux 管理写操作（Provider/ProviderModel/ModelCatalog 无写入/PriceBook/Route/Client/AppKey/设置/外观/配置发布/回滚/插件配置等）调用 Comlino Audit 能力记录：
   - 操作者（框架 principal）、动作（如 `nexmux.route.publish` / `provider.update`）、资源类型/资源 id、结果码/成功标志、请求方法/路径、requestId、IP/UA；
   - **变更前后/差异/上下文**：由业务端点/服务构造脱敏后的 `before/after`（或审计字段策略）提交给框架审计，框架负责存储、查询与展示；
   - 敏感字段（密钥、密码、Token、临时密码）在提交审计前脱敏（`***`）或不记录；不把 Prompt/Response 正文/密钥写入审计。

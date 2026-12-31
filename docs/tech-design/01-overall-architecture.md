@@ -107,9 +107,9 @@ flowchart TB
 
 | 域 | 所属包 | 核心对象 | 对外暴露 |
 | --- | --- | --- | --- |
-| Provider | `nm-core` | Provider、ProviderCredential、ProviderModel | 仓储/服务、模型目录同步、凭证引用（不返回明文） |
-| Model | `nm-core` | Model、ModelPrice（tiers/timeRules 内聚 JSON）、ProviderModel 绑定 | 模型资产、默认参数、定价解析（PricingResolver） |
-| Route | `nm-core` | Route（`config_json` 含成员/规则/意图/调度等）、RouteVersion | 路由发布快照、路由选项/规则校验 |
+| Provider | `nm-core` | Provider、ProviderCredential、ProviderModel（供应商模型目录/模型实例） | 仓储/服务、模型目录同步（`provider_model` 即目录）、凭证引用（不返回明文） |
+| Model Catalog / Pricing | `nm-core` | ProviderModel 按 `model_family` 聚合的只读 ModelCatalog 视图（无独立 Model/ModelCatalog 表）；PriceBook（COST/SELL 版本化价格方案） | 模型目录聚合查询、跨供应商型号统计；定价解析（PricingResolver） |
+| Route | `nm-core` | Route（`config_json` 含直接指向 providerModelId 的成员/规则/售价方案引用/调度等）、RouteVersion | 路由发布快照、路由选项/规则校验；唯一选路层 |
 | Access / Gateway | `nm-core` | Client（主数据 + `config_json` 含路由授权/配额/限流规则）、ClientAppKey（独立 Key 数据）、ClientTemplate | 网关鉴权材料、配置快照、策略规则快照（用量窗口不落表） |
 | Ops / 观测 | `nm-core` | RequestLog（标量 + usage/cost/trace JSON）、RequestPayload、MetricAggregate、AlertRule/Event | 查询/聚合/采集入口 |
 | Audit / IAM | **Comlino 基础框架**（不在 `nm-core` 重复定义） | Identity/User/Role/Grant/Binding/ResourceCatalog/LoginAudit/Audit | 框架 API/UI；Nexmux 仅注册资源码并调用框架审计服务提交业务事件 |
@@ -188,7 +188,7 @@ Runtime 请求完成/失败/切换
 ### 4.1 为什么需要快照
 
 - Runtime 热路径不能逐条查表，也不能因 Console/DB 抖动影响调用。
-- 配置修改（供应商凭证、模型定价、路由规则、网关限流/配额）需要原子生效、可追溯、可回滚。
+- 配置修改（供应商凭证、模型目录/成本价、售价方案、路由规则、网关限流/配额）需要原子生效、可追溯、可回滚。
 - 多实例 Runtime 必须对同一 `config_revision` 达成一致视图。
 
 ### 4.2 修订模型
@@ -202,13 +202,13 @@ interface ConfigSnapshot {
   generatedAt: string
   providers: Record<string, ProviderSnapshot>       // 含 baseUrl、protocol、advanced 配置（不含明文密钥）
   credentials: Record<string, CredentialRefSnapshot> // 仅引用/元数据，Key 明文不进入快照
-  models: Record<string, ModelSnapshot>             // 默认参数、定价版本/档位/时段、供应商绑定
-  routes: Record<string, RouteSnapshot>             // 成员、规则、策略、容错/会话/内容处理参数
-  modelAliases: Record<string, string>              // 对外模型 ID -> routeId/code
+  providerModels: Record<string, ProviderModelSnapshot> // 供应商模型实例：modelFamily、默认参数/能力、成本价格方案 code、启用状态（不建逻辑模型层）
+  routes: Record<string, RouteSnapshot>             // 成员直接引用 providerModelId、规则/策略、售价方案 code 与成员覆盖
+  modelAliases: Record<string, string>              // 对外模型 ID -> routeId/code（不暴露内部供应商模型）
   clients: Record<string, ClientSnapshot>           // 网关配置、授权路由、配额/限流规则、AppKey 摘要
   appKeys: Record<string, AppKeySnapshot>           // appKeyId -> clientId + secret 摘要校验材料
   serviceSettings: ServiceSettingsSnapshot          // 从框架 Settings（nexmux.service.*）读取：超时、币种、精度、Token 显示等
-  pricing: Record<string, ModelPricingSnapshot>     // version、tier、时段倍率、currency
+  priceBooks: Record<string, PriceBookSnapshot>     // 按 code 解析出的 ACTIVE 版本：purpose、version、tier、时段倍率、currency
 }
 ```
 
@@ -272,6 +272,8 @@ interface ConfigSnapshot {
 | 插件模型 | Comlino Extension + Cordis Service/契约 registry | 复用生态，受信进程内，统一生命周期 | 插件无法强沙箱隔离，需要超时/熔断/审计 |
 | 可观测 | Pino + prom-client + HdrHistogramJS + OTel trace 兼容 | 指定选型；日志/指标/实时直方图覆盖 | 指标标签基数治理要求高 |
 | 治理库 | Cockatiel + P-Queue + rate-limiter-flexible | 分治：韧性策略/排队/限流配额 | 多库组合需统一抽象与测试 |
+| 模型目录与选路 | 不建逻辑模型/ModelCatalog 表；`provider_model` 即供应商模型目录，按 `model_family` 聚合为只读目录视图；路由成员直接引用 `providerModelId` | 选路只有路由一层，避免路由与逻辑模型两级选路重复；供应商目录与可调用实例一致 | 跨供应商同型号统一展示/默认参数靠 `model_family` 约定与模板，不保存全局主数据 |
+| 定价模型 | 成本价属 `provider_model`（引用 COST `price_book` + `cost_rate`）；售价属路由/成员（引用 SELL `price_book`）；价格方案版本化 | 保留供应商真实成本差异；统一对外售价通过共享 SELL 方案实现，不强制挂逻辑模型；历史按请求快照可追溯 | 需要维护价格方案版本与生效/激活流程，改价递增 revision |
 | 数据存储 | 开发/测试：嵌入式 SQLite；生产：MySQL（MikroORM 双引擎） | 开发环境零外部依赖、嵌入式运行；生产使用 MySQL 承载多实例与容量要求；保持 SQLite/MySQL 行为一致 | 双引擎 SQL/JSON/迁移差异需测试覆盖，不引入 PostgreSQL |
 
 ## 8. 阶段落地路径与验收

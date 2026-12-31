@@ -56,7 +56,7 @@
 ### 3.1 命名与标签规范
 
 - 前缀：`nexmux_`；单位后缀：`_total`（Counter）、`_seconds`（Histogram/Gauge 时间）、`_bytes`；标签小写 snake_case。
-- **标签基数约束**：禁止把 `request_id`、`trace_id`、`prompt`、`api_key`、完整 URL、IP、用户输入放入标签；只允许受控枚举与业务编码（`route`、`model`、`provider`、`client`、`status`、`http_status`、`error_code`、`protocol`、`stream`、`currency`）。
+- **标签基数约束**：禁止把 `request_id`、`trace_id`、`prompt`、`api_key`、完整 URL、IP、用户输入放入标签；只允许受控枚举与业务编码（`route`、`model`（统一取 `model_family`，跨供应商型号聚合）、`provider`、`client`、`status`、`http_status`、`error_code`、`protocol`、`stream`、`currency`）。
 - 对可空维度使用固定值 `unknown`（不要空字符串），保证时间序列稳定。
 - 指标注册在 `nm-runtime/.../metrics.ts` 唯一位置（或按 feature 文件导出后统一注册到同一 Registry），避免重复注册。
 
@@ -76,7 +76,7 @@
 | `nexmux_gateway_billed_total` | Counter | `route, client, currency` | 对外计费金额 |
 | `nexmux_rate_limit_rejections_total` | Counter | `scope(rate_limit|quota), dimension(client|route|model|provider|ip), rule_type(rpm|tpm|concurrency|quota), client` | 限流/配额拒单 |
 | `nexmux_rate_limit_remaining` | Gauge | `dimension, rule_type, client`（仅当前窗口） | 剩余额度（可选，按规则高基数需裁剪） |
-| `nexmux_circuit_breaker_state` | Gauge | `target_type(provider|provider_model|credential), target, model` | 0=closed 1=open 2=half_open（或 1=open/0=closed 并在日志描述） |
+| `nexmux_circuit_breaker_state` | Gauge | `target_type(provider|provider_model|credential), target, model`（`model` 为 `model_family`） | 0=closed 1=open 2=half_open（或 1=open/0=closed 并在日志描述）；`provider_model` 熔断 target 为 `providerModelId` |
 | `nexmux_circuit_breaker_transitions_total` | Counter | `target_type, target, to_state` | 熔断状态切换 |
 | `nexmux_queue_depth` | Gauge | `queue(global|provider|route), provider` | P-Queue 等待队列长度 |
 | `nexmux_queue_rejected_total` | Counter | `queue, reason(queue_full|timeout)` | 队列拒绝 |
@@ -105,13 +105,13 @@
 
 - 使用 W3C `traceparent`/`tracestate` 传播；网关读取入站 `traceparent`（校验格式）、生成缺失的 span；日志/事件带 `traceId`。
 - Span 命名与属性（示例）：
-  - `gateway.request`：`http.method`、`http.route`、`nexmux.client`、`nexmux.route`、`nexmux.model`、`nexmux.protocol`、`nexmux.stream`；
+  - `gateway.request`：`http.method`、`http.route`、`nexmux.client`、`nexmux.route`、`nexmux.model_family`、`nexmux.provider_model_id`、`nexmux.protocol`、`nexmux.stream`；
   - `gateway.auth`：结果、client；
   - `gateway.rate_limit`：规则维度、结果（仅元数据，不含 key）；
   - `gateway.route_resolve`：策略、候选数、命中规则名；
-  - `gateway.upstream.attempt`：provider/model/credential 名称、attempt、http status、是否重试；
+  - `gateway.upstream.attempt`：provider/providerModel/modelFamily/credential 名称、attempt、http status、是否重试；
   - `gateway.stream`：首 token、事件数、取消/错误；
-  - `gateway.billing`：pricing version、priced、currency（不记录金额？可记录 but 非敏感；可选）。
+  - `gateway.billing`：成本/售价方案 code+version、priced、currency（不记录金额？可记录 but 非敏感；可选）。
 - 采样：默认 `parentbased_traceidratio`（生产建议 5%~20%，错误/慢请求 tail 采样可扩展）；不采集请求/响应正文，不记录密钥、Authorization、Prompt。
 - 导出：通过 OTel SDK/OTLP exporter 可选启用；未启用时以 noop 保持零依赖/低开销；Prometheus 指标为必选。
 
@@ -129,7 +129,7 @@ interface LiveSnapshot {
   streamRanges: Array<{ value: string; label: string; countText: string; live: boolean }>
   summary: { rpm: number; successRateText: string; p95LatencyText: string; ... }
   buckets: Array<{ time: string; label: string; requests: number; errors: number; latencyMs: number }> // 12×5s
-  routes: Array<RouteLiveVo>       // 实时路由执行状态（RPM、成功率、P95、health、strategy/decisionRules、models 权重等）
+  routes: Array<RouteLiveVo>       // 实时路由执行状态（RPM、成功率、P95、health、strategy/decisionRules、providerModels 权重等）
   events: Array<RouteLiveEventVo>  // 实时流水事件（含 ruleName/ruleSummary/ruleDetail/steps/ttft 等）
 }
 ```
@@ -165,10 +165,10 @@ interface LiveSnapshot {
 | 页面区块 | 数据来源 | 指标/字段 |
 | --- | --- | --- |
 | 实时看板 | `summary`、`buckets` | RPM、成功率、P95 延迟；60s 趋势（5s 桶 requests/errors/latency）、峰值/错误点 |
-| 路由执行状态（实时） | `routes` | 路由名/code、health + healthSummary、routeGroupName + strategySummary、primaryModel/Provider + models 统计、rpm + sharePercent、successRateText、p95LatencyText、failoverCount；「查看规则」使用 strategy/summary/decisionRules/models |
+| 路由执行状态（实时） | `routes` | 路由名/code、health + healthSummary、routeGroupName + strategySummary、primaryModel/Provider + providerModels 统计（providerModelId/provider/modelFamily/role/weight/priority/status）、rpm + sharePercent、successRateText、p95LatencyText、failoverCount；「查看规则」使用 strategy/summary/decisionRules/providerModels |
 | 实时流水（胶囊筛选） | `streamRanges` + `events` | 时间范围计数；按结果（全部/成功/Failover/失败）过滤；事件字段 time/outcome/route/gateway/model/provider/http/latency/ttft/rule*/fallbackLabel/summary/steps |
 | 流水详情（侧滑层） | 事件对象 | 基本信息、执行链路 steps、决策规则（ruleName/ruleCode/ruleSummary/ruleDetail），可跳转路由规则 |
-| 规则侧滑层 | route 对象 | 策略适用范围、decisionRules、models（model/provider/role/weight/priority/status） |
+| 规则侧滑层 | route 对象 | 策略适用范围、decisionRules、providerModels（providerModelId/modelFamily/provider/role/weight/priority/status） |
 
 ### 4.5 与历史指标的关系
 
@@ -197,13 +197,13 @@ interface LiveSnapshot {
 | 趋势与摘要 | 按日聚合（`metric_aggregate(DAY)`）；区间合计/日均/峰值日期/最低值；日期严格对齐所选起止日 |
 
 - 当前第一阶段 `readDashboard` 由模型用量/可用性夹具计算以保持口径一致；目标阶段改为 `metric_aggregate` + `request_log` 查询（成本取自成本标量与 `cost_json`），并缓存（短 TTL）供频繁刷新。
-- 榜单：模型/供应商/网关按请求量降序；展示占比（相对周期总请求），Token/费用/成功率/延迟来自对应维度聚合；未定价记录单列或在成本指标中排除并标注。
+- 榜单：模型（按 `model_family` 聚合）/供应商/网关按请求量降序；展示占比（相对周期总请求），Token/费用/成功率/延迟来自对应维度聚合；未定价记录单列或在成本指标中排除并标注。
 
 ### 5.2 用量与可用性
 
 - 用量页（模型/供应商/网关/会话）：请求数、Token（输入/输出、紧凑/完整切换）、缓存命中率（cache_read 相关口径）、成本/计费/标准/均价、成功率、平均/TTFT/上游延迟、Failover/重试/平均尝试、TPS 均由 `request_log`（标量 + `cost_json`/`usage_json`）聚合；`trendSeries` 按实体分组；`distribution` 按请求量或 Token（会话页为 Token/会话）占比。
 - 会话用量：`session_id`、`agent`、`project` 来自请求上下文/客户端头，落 `request_log` 维度后聚合（会话数、Token、费用、缓存、平均时长、项目数、模型/Agent/项目/工具分布）；工具调用次数可由解析事件/响应 usage 元数据统计（第一阶段 mock）。
-- 可用性：`request_log`（含 `trace_json.attempts` 的尝试次数/上游延迟）按 provider、model 维度聚合请求数、错误数、成功率、平均/上游延迟、Failover 率、平均尝试次数；近期错误来自 `request_log(status=ERROR)` 最近记录；错误码来自网关错误映射。
+- 可用性：`request_log`（含 `trace_json.attempts` 的尝试次数/上游延迟）按 provider、`model_family`（以及 `provider_model_id` 细查）维度聚合请求数、错误数、成功率、平均/上游延迟、Failover 率、平均尝试次数；近期错误来自 `request_log(status=ERROR)` 最近记录；错误码来自网关错误映射。
 - 慢查询优化：聚合优先读取 `metric_aggregate`；大范围/自定义区间查询受最大范围限制（如 ≤90 天），超出提示缩小范围或走离线导出。
 
 ## 6. 告警与健康检查

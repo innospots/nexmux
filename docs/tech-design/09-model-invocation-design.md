@@ -21,24 +21,24 @@ POST /v1/chat/completions | /v1/responses | /v1/embeddings
   ├─ 1. AppKey 鉴权：从 Authorization/x-api-key 解析 secret → 定位 client/appKey（快照+HMAC 校验）
   │     失败：401 NMX_AUTH_INVALID / NMX_AUTH_EXPIRED / NMX_AUTH_DISABLED
   ├─ 2. 请求规范化：Zod 校验、协议能力检查、提取 model/stream/参数摘要、估算 token（用于 TPM 预检）
-  ├─ 3. 模型解析：model 字符串（对外模型 ID/route alias/code）→ RouteSnapshot（不存在 404 NMX_MODEL_NOT_FOUND）
+  ├─ 3. 模型解析：model 字符串（对外模型 ID/route alias/code）→ RouteSnapshot（不存在 404 NMX_MODEL_NOT_FOUND；不经过逻辑模型）
   ├─ 4. 客户端授权：client.route_grants 是否含该 route、客户端状态/有效期、allowModelList（/v1/models）
   ├─ 5. 速率与配额预检：RPM/TPM/并发/配额（客户端规则；rate-limiter-flexible；HARD 拒绝/ SOFT 告警）
-  ├─ 6. 路由执行：规则匹配 → 候选过滤（启用/健康/熔断/能力/上下文）→ 策略排序 → 候选列表
+  ├─ 6. 路由执行：规则匹配 → 候选成员（直接为 ProviderModel）过滤（启用/健康/熔断/能力/上下文）→ 策略排序 → 候选列表
   ├─ 7. 并发与队列：P-Queue（按 provider/credential/route 分组）等待或拒绝（429/503）
   ├─ 8. 逐候选尝试循环（Cockatiel 超时/重试/熔断）：
   │      8.1 解析凭证引用（CredentialResolver）
   │      8.2 ProviderAdapter.prepareRequest → 上游 HTTP（Undici）流式/非流式
   │      8.3 首包/首 token 监控；成功则流转换返回；失败可重试/切换下一候选
   ├─ 9. 响应转换：协议适配（IR → 下游协议）；流式逐事件 SSE；非流式聚合
-  ├─ 10. 用量/计费：usage 提取/估算 → PricingSnapshot → Decimal 计算 → 事件入队（Observer/Live/Prometheus）
+  ├─ 10. 用量/计费：usage 提取/估算 → 成本方案（providerModel）+ 售价方案（route/member）快照 → Decimal 计算 → 事件入队（Observer/Live/Prometheus）
   └─ 11. 收尾：request_log/attempt/decision/billing 事件、访问日志、释放资源（AbortController、并发名额、SSE）
 ```
 
 顺序设计说明：
 - **鉴权先于路由与限流**：避免未授权请求消耗配额/泄露模型存在性；AppKey 校验需 O(1)（快照含 AppKey 摘要）。
 - **TPM 预检/结算**：TPM 限流需在请求前按估算 token 预扣、请求结束后按实际 usage 补差（见 11 文档）。
-- **限流在路由之前还是之后**：客户端级限流/配额在路由前；路由/模型/供应商级限流可在解析路由后进行（若规则绑维度）；两阶段均可记录。
+- **限流在路由之前还是之后**：客户端级限流/配额在路由前；路由/供应商模型/供应商级限流可在解析路由后进行（若规则绑维度）；两阶段均可记录。
 - **路由选择在排队之前**：候选列表确定后再进入候选队列，避免占用队列却无可用候选。
 
 ## 3. 协议适配层（Protocol Adapter + IR）
@@ -97,7 +97,7 @@ type StreamEventIR =
 ### 4.1 模型解析与校验
 
 - `model` 字段解析顺序：`alias` 精确匹配 → `route.code` 精确匹配 → 不匹配返回 404（开放错误格式）。大小写/空白规则：trim，区分大小写（与 OpenAI 一致或按下发规范）。
-- `model` 映射到 RouteSnapshot 后：
+- `model` 映射到 RouteSnapshot 后（路由成员直接引用 `providerModelId`，不经过逻辑模型/ModelCatalog 选路）：
   - 状态必须 `ENABLED`（草稿/停用不可用于网关）；
   - 客户端 `route_grants` 必须包含该 route 且启用；
   - 若客户端 `allow_model_list=false` 则 `/v1/models` 不返回或 403；
@@ -126,12 +126,12 @@ type StreamEventIR =
 
 ### 4.4 候选过滤与策略排序
 
-1. **候选集**：命中的规则目标集合（或 route.members 全部），仅取成员 `status=ENABLED` 且模型 `status=ENABLED`、存在启用的 `provider_model` 绑定（`model_id` 指向该模型、`binding_status=ENABLED`，且供应商/凭证可用）。
+1. **候选集**：命中的规则目标集合（或 route.members 全部）。每个成员本身就是对一个 `provider_model` 实例的引用；仅取成员 `status=ENABLED` 且 `provider_model.enabled=1`、供应商启用、凭证可用且存在有效凭证材料的候选。
 2. **过滤**：
    - 健康状态（route.health_filter）：跳过供应商/模型/凭证处于熔断 OPEN 或健康 down 的候选（可配置是否允许 half-open 探测）；
-   - 能力匹配：协议/流式/工具/视觉/上下文窗口/参数约束；
+   - 能力匹配：按 `provider_model.config_json`（默认参数/能力/上下文/模态）与路由成员 override 校验协议/流式/工具/视觉/上下文窗口/参数约束；
    - 配额/限流：该候选/供应商/凭证有可用额度（若规则按该维度）；模型可用（Provider key 已配置/有效）；
-   - 动态匹配模式：`route.dynamic_match_pattern` 可动态纳入匹配的模型（按快照中模型清单，正则/通配符，限制结果上限避免爆炸）。
+   - 动态匹配模式：`route.dynamic_match_pattern` 可动态纳入匹配的 provider model（按快照中 `providerModels` 的 `modelFamily/upstreamModelId`，正则/通配符，限制结果上限避免爆炸）。
 3. **策略排序**（内置，snapshot 中确定；插件策略扩展）：
    - `FIXED`：仅/优先首个主成员（固定模型）；后续失败可回退（按实现）；
    - `PRIORITY`：按 `route.config_json.members[]` 的 `order/priority` 升序；
@@ -141,7 +141,7 @@ type StreamEventIR =
    - `FASTEST`：按最近滚动窗口 P95 延迟/健康从低到高（无数据时按配置顺序）；
    - `ROUND_ROBIN`：按顺序轮询（可选）。
    - 插件策略 `order(input)` 返回候选顺序；超时/异常回退内置默认策略并写诊断。
-4. **结果**：有序候选列表（含 provider/model/binding 引用），并写 `RouteDecision` 候选摘要；策略为随机/加权时需保证同会话粘性（若开启）与安全随机/确定性选择（可复现测试）。
+4. **结果**：有序候选列表（含 `providerModelId`、provider、`modelFamily`、成本/售价方案解析结果），并写 `RouteDecision` 候选摘要；策略为随机/加权时需保证同会话粘性（若开启）与安全随机/确定性选择（可复现测试）。
 
 ### 4.5 决策规则信息（供监控/流水）
 
@@ -220,7 +220,7 @@ type StreamEventIR =
   ```
 - 重试次数：按路由/Provider/全局配置（如默认 1 次重试/最多 3 个候选）；只对可重试错误；同一候选重试（连接失败/429 遵守 Retry-After）与切换候选（5xx/超时/熔断）按策略优先级；避免对同一故障上游重复打爆（熔断打开即跳过候选）。
 - 重试退避：指数退避 + 抖动（如 100ms/300ms/… 上限 2s），流式首包前超时短（按配置）；受请求总超时预算约束（不要在调用方已取消/将超时前继续重试）。
-- 熔断（Cockatiel）：以 provider+model 或 credential 为目标；当错误率/连续失败达到阈值打开，候选过滤跳过 OPEN 目标；HALF_OPEN 探测一个请求；具体参数与状态同步见 11。
+- 熔断（Cockatiel）：以 provider+`providerModelId` 或 credential 为目标；当错误率/连续失败达到阈值打开，候选过滤跳过 OPEN 目标；HALF_OPEN 探测一个请求；具体参数与状态同步见 11。
 - 并发/队列（P-Queue）：按 provider/credential/route 限制并发；等待超时/队列满返回 `NMX_QUEUE_FULL`/`429`/`503`（按配置）；成员全忙且配置“成员全都忙”时按路由配置排队/拒绝/切换。
 - 超时层次：
   1. 客户端总超时（可按部署/路由配置）→ 终止请求；
@@ -262,7 +262,7 @@ type StreamEventIR =
 
 - 产品页面「模型测试（供应商）」「模型调用测试（模型详情）」「网关对话」：真实阶段分别走：
   - 供应商模型测试：Runtime 内部调试调用（不经过外部 AppKey；权限 `debug:invoke`/对应模型管理权限），选择供应商/模型/协议/系统提示词，流式返回；记录 source=DEBUG 的 request_log（不占外部网关配额，但有调试日配额与开关）；
-  - 模型调用测试：对指定 Model 发测试请求，校验模型+供应商绑定可用性，返回结果摘要（弹窗展示成功/失败/延迟/用量）；
+  - 模型调用测试：对指定 `providerModelId` 发测试请求，校验该供应商模型实例（启用/供应商凭证/协议）可用性，返回结果摘要（弹窗展示成功/失败/延迟/用量）；
   - 网关对话：使用选定网关的 AppKey + 授权路由，按真实 `/v1/**`（或内部等价管线）发起流式对话，记录正常 request_log（可按 source/标记区分）；
   - 调试调用受框架 Settings `nexmux.service.debugEnabled` 与 `debugDailyQuota` 限制（关闭时 403，日配额用尽 429）。
 - 调试/测试请求同样经过协议适配、路由执行、熔断/限流、计费核算（DEBUG source 记入用量但可在报表单列；按产品口径）。
@@ -282,7 +282,7 @@ type StreamEventIR =
 
 ### 9.3 测试矩阵
 
-- 单元：协议适配（Chat/Responses/Anthropic 互转、流式事件、usage 归一化）、规则匹配（各条件类型/边界/ReDoS 防护）、策略排序（权重/优先级/成本/最快/固定/粘性）、错误分类/重试决策、token 估算、计费公式（Decimal 精度/分档/时段倍率/未定价）。
+- 单元：协议适配（Chat/Responses/Anthropic 互转、流式事件、usage 归一化）、规则匹配（各条件类型/边界/ReDoS 防护）、策略排序（权重/优先级/成本/最快/固定/粘性）、错误分类/重试决策、token 估算、计费公式（成本/售价方案独立解析、Decimal 精度/分档/时段倍率/未定价）。
 - 集成：Mock 上游服务（Undici mock/本地 HTTP）覆盖流式 SSE/非流式/错误/超时/取消；Failover/熔断状态转换；并发队列；快照刷新（发布→Gateway revision 切换→原子生效/失败保留旧）。
 - 契约：OpenAI Chat/Responses 兼容性用例（含 tool calls/usage/stream）对照外部客户端 SDK/测试；错误格式兼容；响应头校验。
 - 性能/压测：吞吐、P95/P99、连接池、SSE 并发、内存/GC、队列行为；长稳测试。

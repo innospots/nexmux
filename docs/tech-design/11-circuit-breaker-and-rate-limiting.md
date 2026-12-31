@@ -35,7 +35,7 @@
 ```
 
 - 多个配额规则同时生效：任一 HARD 规则超限即拒绝（返回配额错误）；SOFT 仅记录告警事件/日志并继续。多条限流规则若同时配置，按最严格可用量（先检查全部，任一不足即拒，返回最先/最严格规则信息）。
-- 规则来源：`client_policy_rule`（`kind=QUOTA` / `RATE_LIMIT`；快照化到 ConfigSnapshot，含 revision）；路由/供应商级规则可在快照字段扩展；全局默认（如系统默认 RPM/TPM/并发）由 `service_setting` 或部署配置提供。
+- 规则来源：`client.config_json` 中的 `quotaRules[]` / `rateLimitRules[]`（作为网关配置随 ConfigSnapshot 发布，含 revision；规则带内部 id/status）；路由/供应商级规则可在快照字段扩展；全局默认（如系统默认 RPM/TPM/并发）由框架 Settings（`nexmux.service`）或部署配置提供。
 - 所有判定在**请求开始时读取当次快照**；规则变更随 `config_revision` 原子生效；在途请求使用旧快照规则（一致性边界清晰）。
 
 ## 3. 组件与实现映射
@@ -100,7 +100,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 | 超时 | 默认/来源 | 说明 |
 | --- | --- | --- |
 | 客户端总请求超时 | 部署/路由配置（可按网关） | 从接收到响应/流结束的上限；到期取消上游、返回/中断流 |
-| 上游连接超时 | `service_setting.upstreamConnectTimeoutMs`（默认≥1000ms）+ Provider 覆盖 | Undici `connectTimeout`；失败计入熔断 |
+| 上游连接超时 | 框架 Settings `nexmux.service.upstreamConnectTimeoutMs`（默认≥1000ms）+ Provider 覆盖 | Undici `connectTimeout`；失败计入熔断 |
 | 上游响应 headers 超时 | `defaultRequestTimeoutMs` 或 Provider 配置 | 等待响应头 |
 | 上游首 token 超时 | 路由/Provider 高级参数“首字超时” | 流式首个有效 token（非心跳）等待上限；超时切换下一候选（首 token 前） |
 | 上游 body/流空闲超时 | Undici `bodyTimeout`/自定义 idle | 流式无数据空闲过久中断；与总时长区分 |
@@ -132,15 +132,15 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 
 ### 6.2 配额规则（总配额 / 周期配额）
 
-- 数据来源：`client_policy_rule`（`kind=QUOTA`，`config_json` 内 `quotaType=TOTAL|PERIOD`、`metric`、`limitValue`、`cycle`、`cycleConfig`、`mode=SOFT|HARD`；`status` 在规则行上）。
+- 数据来源：`client.config_json.quotaRules[]`（每条规则：`id/name/status`、`quotaType=TOTAL|PERIOD`、`metric`、`limitValue`、`cycle`、`cycleConfig`、`mode=SOFT|HARD`）。
 - 计量维度：`TOTAL_TOKEN`（input+output+cache? 按定义：建议 total=input+output，cache 是否计入需在文档固定；当前按总 token 计）、`REQUEST`、`INPUT_TOKEN`、`OUTPUT_TOKEN` 等；单位与用量字段对应；Decimal.js 处理小数/大数（token 用 BigInt/整数）。
 - 窗口：
   - TOTAL：客户生命周期累计（从初始化起）；可由管理员重置（操作审计）；
-  - PERIOD：按 `cycle`（日/周/月/自定义自然周期，含时区按 `service_setting.timezone` 或显式配置）计算窗口 [start,end)；窗口标识用于 key/快照。每月 1 日 00:00 重置等规则在 `cycle_config_json` 定义。
+  - PERIOD：按 `cycle`（日/周/月/自定义自然周期，含时区按框架 Settings `nexmux.service.timezone` 或显式配置）计算窗口 [start,end)；窗口标识用于 key/快照。每月 1 日 00:00 重置等规则在 `cycleConfig` 定义。
 - 执行流程：
   1. 请求前（鉴权/路由后）快读配额状态（Redis 计数/窗口快照或本地缓存）：若已用 ≥ limit 且 HARD 拒绝（`NMX_QUOTA_EXCEEDED`，429/402 按接口约定；页面/日志标注配额超限）；SOFT 仅记录告警事件并放行；
   2. 请求结束后按实际 usage 累加已用量（token/请求数）；对 HARD 若允许并发超额（在途请求未结算）需在请求前预留估算/或在并发控制下接受少量超限；要求严格不超限时可预扣估算输入+输出 token max，结束后按实际差量调整（需综合 TPM/配额一致策略）；
-  3. 周期滚动：新窗口自动从 0 开始；旧窗口快照留存 `quota_window_snapshot` 供报表/对账；Croner 定期同步/校正（Redis ↔ DB）；
+  3. 周期滚动：新窗口自动从 0 开始；不落独立窗口表——当前窗口计数由 Redis/内存维护（带 TTL），历史用量/对账从 `request_log`/`metric_aggregate` 按窗口与维度重算；Croner 定期从日志重算核对/重建计数器；
   4. 禁用/删除规则后不再参与新请求判定；在途请求按开始快照规则结算。
 - 多实例一致性：限流/配额状态存储于 Redis（`RateLimiterRedis`/Redis counters + Lua 原子操作/事务）；Redis 不可用时降级为本地内存限流器（进程级宽松保护）+ 告警指标；若策略要求 fail-closed，则按配置拒绝高价值请求（需明确配置，默认本地降级保护可用性并记录降级状态）；配额精确性要求高时以 DB 定期对账 + Redis 状态重建；单实例部署可用内存 limiter 减少依赖但需接受重启丢失（可由 DB 快照恢复近似）。
 - 幂等：同一请求 ID 的 usage 只结算一次（结算键 requestId）；重复事件去重；窗口边界/时区以 UTC 存储、按配置时区计算业务周期。
@@ -168,9 +168,9 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 ## 8. 规则优先级与配置解析
 
 - 优先级：客户端显式规则 > 部署默认规则 > 全局默认保底；多条规则同时校验，任一 HARD 拒绝即拒；错误响应包含被触发的规则类型/名称（不泄露内部阈值细节给不可信客户端？可返回 `Retry-After`/限额头，错误信息不暴露其他客户数据）。
-- 配置来源与版本：`client_policy_rule`（按 kind）及全局默认随 ConfigSnapshot 发布；控制台编辑实时校验数值范围（limit>0、cycle 合法、metric 枚举等），保存后新请求生效；在途请求继续旧规则结算（计费/配额消耗写入时需关联快照规则 id/版本，避免规则消失导致结算丢失——使用规则 id + 快照记录）。
+- 配置来源与版本：`client.config_json` 的 `quotaRules[]`/`rateLimitRules[]` 及全局默认随 ConfigSnapshot 发布；控制台编辑实时校验数值范围（limit>0、cycle 合法、metric 枚举等），网关配置保存后新请求生效；在途请求继续旧规则结算（计费/配额消耗写入时关联快照规则 id/版本，避免规则变更导致结算丢失）。
 - 规则变更审计：保存/启停/删除配额限流规则通过 Comlino Audit 记录（资源类型 Client，动作含规则变更）并更新 config revision。
-- 规则与服务设置的超时/重试/熔断参数：默认值集中定义（如 `nm-core` 常量/配置 schema），可按 Provider/Route/ServiceSetting 覆盖；优先级明确（Route > Provider > 全局默认 > 内置兜底）。
+- 规则与服务设置的超时/重试/熔断参数：默认值集中定义（如 `nm-core` 常量/配置 schema），可按 Provider/Route/框架 Settings（nexmux.service.*）覆盖；优先级明确（Route > Provider > 全局默认 > 内置兜底）。
 
 ## 9. 可观测与告警
 

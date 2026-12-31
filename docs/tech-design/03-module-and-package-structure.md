@@ -82,11 +82,11 @@ packages/nm-core/
 │   │   └── index.ts
 │   ├── model/                            # 同构：Entity/Model/Request/VO/status/repository/service
 │   │   └── ...                           # Model、ModelProviderBinding、PriceVersion/Tier/TimeRule、PricingResolver
-│   ├── route/                            # Route、RouteVersion、RouteMember、RouteRule、RouteIntentModel
+│   ├── route/                            # Route（成员/规则等值对象内聚 config_json）、RouteVersion
 │   ├── access/                           # Client、ClientAppKey、ClientRouteGrant、ClientQuotaRule、ClientRateLimitRule、ClientTemplate
 │   ├── ops/                              # RequestLog（含 usage/cost/trace JSON）、RequestPayload、MetricAggregate
 │   ├── monitor/                          # LiveSnapshot 类型、MetricAggregate、AlertRule/Event 契约
-│   ├── settings/                         # ServiceSetting、AppearanceSetting、ConfigRevision、SnapshotBuilder 契约
+│   ├── settings/                         # ConfigRevision、SnapshotBuilder 契约；服务/外观设置复用框架 Settings 适配
 │   ├── plugin/                           # 插件契约与 Registry 接口（ProviderAdapter/Tool/PromptSkill/Monitor/Middleware/RoutingStrategy/PricingRule/Notifier/Page&Slot 贡献类型）
 │   └── migrations/
 │       ├── sqlite/                       # 开发/测试嵌入式 SQLite

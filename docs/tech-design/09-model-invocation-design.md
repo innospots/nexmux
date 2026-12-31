@@ -134,7 +134,7 @@ type StreamEventIR =
    - 动态匹配模式：`route.dynamic_match_pattern` 可动态纳入匹配的模型（按快照中模型清单，正则/通配符，限制结果上限避免爆炸）。
 3. **策略排序**（内置，snapshot 中确定；插件策略扩展）：
    - `FIXED`：仅/优先首个主成员（固定模型）；后续失败可回退（按实现）；
-   - `PRIORITY`：按 `route_member.order_index/priority` 升序；
+   - `PRIORITY`：按 `route.config_json.members[]` 的 `order/priority` 升序；
    - `WEIGHTED` / `BALANCED`：按权重加权选择（会话粘性开启时按会话哈希保持同一成员）；失败按权重/优先级回退；
    - `FAILOVER`：主备顺序（primary → fallback），主不可用/失败切换；
    - `CHEAPEST`：按定价快照成本（计费单价 × 预估 token）从低到高；
@@ -224,7 +224,7 @@ type StreamEventIR =
 - 并发/队列（P-Queue）：按 provider/credential/route 限制并发；等待超时/队列满返回 `NMX_QUEUE_FULL`/`429`/`503`（按配置）；成员全忙且配置“成员全都忙”时按路由配置排队/拒绝/切换。
 - 超时层次：
   1. 客户端总超时（可按部署/路由配置）→ 终止请求；
-  2. 上游连接超时（service_settings.upstreamConnectTimeoutMs 默认 + Provider 覆盖）；
+  2. 上游连接超时（框架 Settings `nexmux.service.upstreamConnectTimeoutMs` 默认 + Provider 覆盖）；
   3. 首包/首 token 超时（route/Provider 高级参数“首字超时”）；
   4. 上游请求/body 超时（Undici bodyTimeout，流式按空闲超时或总时长配置）；
   5. 整体重试预算（超过则不再重试/切换，返回明确错误）。
@@ -264,7 +264,7 @@ type StreamEventIR =
   - 供应商模型测试：Runtime 内部调试调用（不经过外部 AppKey；权限 `debug:invoke`/对应模型管理权限），选择供应商/模型/协议/系统提示词，流式返回；记录 source=DEBUG 的 request_log（不占外部网关配额，但有调试日配额与开关）；
   - 模型调用测试：对指定 Model 发测试请求，校验模型+供应商绑定可用性，返回结果摘要（弹窗展示成功/失败/延迟/用量）；
   - 网关对话：使用选定网关的 AppKey + 授权路由，按真实 `/v1/**`（或内部等价管线）发起流式对话，记录正常 request_log（可按 source/标记区分）；
-  - 调试调用受 `service_setting.debug_enabled` 与 `debug_daily_quota` 限制（关闭时 403，日配额用尽 429）。
+  - 调试调用受框架 Settings `nexmux.service.debugEnabled` 与 `debugDailyQuota` 限制（关闭时 403，日配额用尽 429）。
 - 调试/测试请求同样经过协议适配、路由执行、熔断/限流、计费核算（DEBUG source 记入用量但可在报表单列；按产品口径）。
 
 ## 9. 性能、可靠性与测试

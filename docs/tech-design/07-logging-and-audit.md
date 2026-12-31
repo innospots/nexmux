@@ -113,8 +113,8 @@
 
 ### 3.4 留存策略
 
-- `service_setting.log_content_policy`：`METADATA_ONLY`（默认，不存正文）/ `FULL`（存 `request_payload`，切换需二次确认并在框架审计中记录）。
-- `service_setting.log_retention_days`（默认 30，≥1）：Croner 每日清理 `request_payload.expires_at` 过期记录，并按保留期清理 `request_log`（及其 JSON 内数据）；详情页显示留存天数与到期时间。财务/审计要求的更长留存可按合规配置单独处理（`request_log` 元数据/成本可延长）；
+- 框架 Settings 键 `nexmux.service.logContentPolicy`（对应产品设置「调用日志内容留存策略」）：`METADATA_ONLY`（默认，不存正文）/ `FULL`（存 `request_payload`，切换需二次确认并在框架审计中记录）。
+- 框架 Settings 键 `nexmux.service.logRetentionDays`（默认 30，≥1）：Croner 每日清理 `request_payload.expires_at` 过期记录，并按保留期清理 `request_log`（及其 JSON 内数据）；详情页显示留存天数与到期时间。财务/审计要求的更长留存可按合规配置单独处理（`request_log` 元数据/成本可延长）；
 - 清理任务分批 + 指标/日志记录；大表按时间分区/归档（见 02/08）。
 
 ### 3.5 脱敏与权限

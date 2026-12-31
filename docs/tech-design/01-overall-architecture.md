@@ -109,11 +109,11 @@ flowchart TB
 | --- | --- | --- | --- |
 | Provider | `nm-core` | Provider、ProviderCredential、ProviderModel | 仓储/服务、模型目录同步、凭证引用（不返回明文） |
 | Model | `nm-core` | Model、ModelPrice（tiers/timeRules 内聚 JSON）、ProviderModel 绑定 | 模型资产、默认参数、定价解析（PricingResolver） |
-| Route | `nm-core` | Route（config_json：规则/意图/调度等值对象）、RouteVersion、RouteMember | 路由发布快照、路由选项/规则校验 |
-| Access / Gateway | `nm-core` | Client（含 route_grants_json）、ClientAppKey、ClientPolicyRule（配额/限流统一规则）、ClientTemplate、QuotaWindowSnapshot | 网关鉴权材料、授权路由集合、策略规则快照 |
+| Route | `nm-core` | Route（`config_json` 含成员/规则/意图/调度等）、RouteVersion | 路由发布快照、路由选项/规则校验 |
+| Access / Gateway | `nm-core` | Client（主数据 + `config_json` 含路由授权/配额/限流规则）、ClientAppKey（独立 Key 数据）、ClientTemplate | 网关鉴权材料、配置快照、策略规则快照（用量窗口不落表） |
 | Ops / 观测 | `nm-core` | RequestLog（标量 + usage/cost/trace JSON）、RequestPayload、MetricAggregate、AlertRule/Event | 查询/聚合/采集入口 |
 | Audit / IAM | **Comlino 基础框架**（不在 `nm-core` 重复定义） | Identity/User/Role/Grant/Binding/ResourceCatalog/LoginAudit/Audit | 框架 API/UI；Nexmux 仅注册资源码并调用框架审计服务提交业务事件 |
-| Settings | `nm-core` + `nm-console` | ServiceSetting、AppearanceSetting、ConfigRevision | 全局设置读/写、外观配置、配置修订发布 |
+| Settings | `nm-core` + 框架 Settings | ConfigRevision（Nexmux 配置修订）；服务设置/外观设置复用 Comlino 框架 Settings 表与服务 | 设置读写（框架）、配置修订发布；不建自有设置表 |
 | Runtime | `nm-runtime` | Gateway pipeline、ProtocolAdapter、StrategyExecutor、PolicyEngine、LiveTelemetry | `/v1/**`、内部插件 registry、实时指标快照 |
 
 ## 3. 核心链路
@@ -207,7 +207,7 @@ interface ConfigSnapshot {
   modelAliases: Record<string, string>              // 对外模型 ID -> routeId/code
   clients: Record<string, ClientSnapshot>           // 网关配置、授权路由、配额/限流规则、AppKey 摘要
   appKeys: Record<string, AppKeySnapshot>           // appKeyId -> clientId + secret 摘要校验材料
-  serviceSettings: ServiceSettingsSnapshot          // 超时、币种、精度、Token 显示等
+  serviceSettings: ServiceSettingsSnapshot          // 从框架 Settings（nexmux.service.*）读取：超时、币种、精度、Token 显示等
   pricing: Record<string, ModelPricingSnapshot>     // version、tier、时段倍率、currency
 }
 ```

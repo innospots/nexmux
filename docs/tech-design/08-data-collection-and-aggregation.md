@@ -149,7 +149,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
    - 按 `input_tokens` 落入 `UPTO` 档位（多档累计规则需与产品定价语义一致；当前产品定价表按 `UPTO` 分档、最后一行 ∞，实现按对应档位单价乘用量；若采用分段累计需在 formulaVersion 固定并测试）。
    - `input_cost = input_tokens / 1e6 * inputPrice * timeMultiplier * costRate`（缓存读写同理）；
    - `cost = 分项合计 * costRate`；`billed = 分项合计 * billingRate`；`margin = billed - cost`；
-   - 币种与精度：按 `service_setting.currency` 展示与舍入规则（`currencyDecimals`），计算保留高精度 decimal，落库按 DECIMAL(20,8)；多币种换算在展示/聚合时按配置固定汇率或仅单一币种（第一版按模型定价币种 + 全局展示币种，不混算）。
+   - 币种与精度：按框架 Settings `nexmux.service`（currency/currencyDecimals）的展示与舍入规则，计算保留高精度 decimal，落库按 DECIMAL(20,8)；多币种换算在展示/聚合时按配置固定汇率或仅单一币种（第一版按模型定价币种 + 全局展示币种，不混算）。
 4. **快照固化**：`request_log.cost_json.pricingSnapshot` 保存请求开始时的完整价格依据；后续改价不影响历史成本。
 5. **未定价**：`priced=false` 记录照常写入，成本/收入报表单列或剔除并告警（不能当成 $0）。
 
@@ -186,8 +186,8 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | `rollup-minute` | 每分钟 | 聚合上一分钟 `request_log`（标量 + `cost_json`）→ `metric_aggregate(MINUTE)`（整体、模型、供应商、网关、路由维度） | 按 bucket_start + 维度唯一键 upsert；分布式锁/leader |
 | `rollup-hour` | 每小时（延迟几分钟） | 由 MINUTE 或明细聚合 → `metric_aggregate(HOUR)` | 幂等 upsert |
 | `rollup-day` | 每日凌晨（也可每小时增量） | 聚合 DAY（Dashboard/用量/会话/可用性）；支持当天增量刷新 | 幂等；补跑按日期参数 |
-| `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按 `log_retention_days` 清理过期 `request_log`（其 trace/cost JSON 随行删除）与 `request_payload`；分批限制；清理过期 `metric_aggregate` 旧分钟/桶（按策略） | 分批 + 断点；记录清理指标 |
-| `quota-window-sync` | 每 1~5 分钟 | 将 Redis/内存配额用量同步到 `quota_window_snapshot` 并重算窗口边界 | 幂等按 (ruleId, windowStart) upsert |
+| `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按框架 Settings `nexmux.service.logRetentionDays` 清理过期 `request_log`（其 trace/cost JSON 随行删除）与 `request_payload`；分批限制；清理过期 `metric_aggregate` 旧分钟/桶（按策略） | 分批 + 断点；记录清理指标 |
+| `quota-counter-reconcile` | 每 1~5 分钟/每日 | 从 `request_log`（按规则窗口与维度）重算核对配额用量，用于校验/重建 Redis/内存计数器或报表；不落独立窗口表 | 只读重算/按需修复计数器；幂等 |
 | `provider-health-probe` | 每 30~60s | 对启用供应商做轻量连接/健康探测/Key 有效检查（可配置；失败更新 health/last_checked） | 每 provider 单飞；超时/熔断 |
 | `alert-evaluate` | 每 30s/1m | 读取指标（Prometheus/内存）评估 `alert_rule` → `alert_event` + Notifier | 规则指纹去重；leader |
 | `snapshot-sync`（Gateway） | 每 2s | 检查 config_revision 并刷新快照（也可由事件触发） | revision 比较/原子切换 |
@@ -204,7 +204,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 - 每日对账：`sum(request_log.cost)` vs `metric_aggregate` 成本汇总，差异阈值告警；缺失/重复 request_id 检查；`usage_json.usageSource=ESTIMATED` 占比监控；未定价（`priced=false`）请求计数告警。
 - 采集丢失检测：请求总计数（网关完成事件） vs `request_log` 写入数（通过内部计数器/对账任务），丢失率指标告警；Writer 写入失败重试/补偿。
-- 时区/日界：聚合桶统一 UTC；页面按 `service_setting.timezone` 展示与按本地日聚合时，在查询/展示层做时区转换（或按配置时区生成日桶；需在实现中固定并测试，避免日界错位）；日期范围参数 `start/end` 按配置时区还是 UTC 需统一约定——建议**按服务设置时区解释日期范围**，聚合桶保存 UTC 起始时间并按查询时区聚合，文档与测试明确）。
+- 时区/日界：聚合桶统一 UTC；页面按框架 Settings `nexmux.service.timezone` 展示与按本地日聚合时，在查询/展示层做时区转换（或按配置时区生成日桶；需在实现中固定并测试，避免日界错位）；日期范围参数 `start/end` 按配置时区还是 UTC 需统一约定——建议**按服务设置时区解释日期范围**，聚合桶保存 UTC 起始时间并按查询时区聚合，文档与测试明确）。
 
 ## 7. 存储与容量设计
 

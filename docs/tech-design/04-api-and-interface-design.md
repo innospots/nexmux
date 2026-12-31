@@ -30,7 +30,7 @@
   - `X-Request-Id`、`traceparent`
   - Console API 响应 JSON；Gateway API 按 OpenAI 协议响应，附加 `x-nexmux-request-id`、`x-nexmux-route`（可选）、`x-nexmux-config-revision`
 - 状态码：遵循 HTTP 语义 + Comlino `StatusCode`（`RESOURCE.NOT_FOUND`→404、`RESOURCE.CONFLICT`→409、`COMMON.VALIDATION_FAILED`→400、`BUSINESS.RULE_VIOLATION`→422、`AUTH.*`→401/403、`SERVICE.RATE_LIMITED`→429、5xx 服务错误）。
-- 时间：所有时间字段 ISO 8601 UTC（如 `2026-12-31T08:30:00.000Z`）；页面按 `service_setting.timezone` 本地化展示；日期范围筛选 query 使用 `start`/`end`（`YYYY-MM-DD`，含端点）。
+- 时间：所有时间字段 ISO 8601 UTC（如 `2026-12-31T08:30:00.000Z`）；页面按框架 Settings 中 `nexmux.service.timezone`（快照内设置）本地化展示；日期范围筛选 query 使用 `start`/`end`（`YYYY-MM-DD`，含端点）。
 - 分页：
   - 请求：`pageNo`（默认 1）、`pageSize`（默认 20，最大 200；用量明细可用 50/100）；
   - 响应：`{ items: T[], total: number, pageNo: number, pageSize: number }`；当前 mock 返回 `total/page/pageSize`（`page` 保留兼容，目标统一 `pageNo`，旧字段过渡期内同时返回）。
@@ -125,8 +125,8 @@
 | POST | `/api/d/clients/:code/app-keys` | 新建 AppKey | 返回 AppKey ID + Secret（仅一次）；提交框架审计/revision |
 | POST | `/api/d/clients/:code/app-keys/:appKeyId/rotate` | 轮换 Secret | 旧 Secret 立即失效；返回新 Secret（仅一次）；提交框架审计/revision |
 | PATCH/DELETE | `/api/d/clients/:code/app-keys/:appKeyId` | 更新/吊销 AppKey | 吊销后不可用 |
-| POST | `/api/d/clients/:code/route-grants` / `DELETE .../route-grants/:routeCode` | 路由授权增删 | 校验路由存在；提交框架审计/revision |
-| GET/POST/PUT/DELETE | `/api/d/clients/:code/quota-rules[/:ruleId]`、`/rate-limit-rules[/:ruleId]` | 配额/限流规则 CRUD | 支持启用/停用；提交框架审计/revision |
+| PUT（或子资源快捷操作） | `/api/d/clients/:code` 的 `config_json.routeGrants` | 路由授权增删 | 路由授权作为网关配置的一部分随网关保存；校验路由存在；提交框架审计/revision |
+| PUT（或子资源快捷操作） | `/api/d/clients/:code` 的 `config_json.quotaRules` / `rateLimitRules` | 配额/限流规则增删改/启停 | 规则带内部 id/status 存在网关 `config_json`；整体保存或薄子资源操作改写同一 JSON；提交框架审计/revision |
 | GET/POST/DELETE | `/api/d/client-templates[/:code]` | 网关模板 | 另存为模板/从模板创建/删除模板；模板不含密钥明文 |
 | GET | `/api/d/clients/:code/access-guide` | 接入信息（Base URL、协议示例、AppKey ID 提示） | 不返回 Secret；可供页面 GatewayAccess 组件消费 |
 | POST | `/api/d/clients/:code/chat`（或 WebSocket/SSE 经网关） | 网关对话测试（目标） | 真实阶段可走 `/v1/**` 携带测试 AppKey；Mock 阶段由客户端 actions 模拟流式 |
@@ -159,12 +159,12 @@
 | 个人资料与密码修改 | Comlino Identity | 「个人资料」页复用框架资料/改密接口，不建业务 profile 表 |
 | 资源与页面权限 | Comlino Resource/页面鉴权 | Nexmux 资源码经 `resource-catalog.yaml`/贡献注册；页面声明 `access` |
 
-Nexmux 仅保留平台业务设置（无重复的用户/审计表）：
+平台设置直接使用框架 Settings 服务/表（无重复的用户/审计/设置表）：
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET | `/api/d/service-settings` / `PUT /api/d/service-settings`（或按项 PATCH） | 服务设置读写 | 按项更新校验（超时≥1000ms、保留天数≥1 等）；提交框架审计 + revision；表 `service_setting` |
-| GET | `/api/d/appearance-settings` / `POST /api/d/appearance-settings` | 外观与导航读写 | 全局/用户作用域；实时保存；表 `appearance_setting`；提交框架审计（可选） |
+| GET/PUT | 框架 Settings API（可经 `/api/d/service-settings` 薄适配层转发，key=`nexmux.service` / `nexmux.service.*`） | 服务设置读写 | **复用 Comlino Settings 表/服务**（不建 Nexmux 设置表）；按项更新校验（超时≥1000ms、保留天数≥1 等）；提交框架审计 + revision（影响运行时的项） |
+| GET/POST | 框架 Settings API（可经 `/api/d/appearance-settings` 薄适配层转发，key=`nexmux.appearance`） | 外观与导航读写 | **复用 Comlino Settings 表/服务**（不建 Nexmux 设置表）；全局/用户作用域按框架 Settings；实时保存；提交框架审计（可选） |
 | — | `/api/iam/**`、框架 Audit/LoginAudit API、个人资料接口 | 框架内置 API | 不作为 Nexmux 自研端点/表重复实现；页面数据源直接引用框架接口或由框架页面承载 |
 
 ### 2.7 插件、工具与页面扩展接口（目标）

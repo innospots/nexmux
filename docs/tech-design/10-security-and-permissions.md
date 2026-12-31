@@ -62,7 +62,7 @@
 | 1. 请求鉴权（API） | Comlino `ApiRegistry` / HTTP 授权管线 | 最终安全边界：认证 principal + resource grant（默认拒绝）；`public`/`service`/`internal` 按声明 | 401/403；不执行业务 |
 | 2. 页面鉴权（页面整体） | Pactor/Comlino Web：页面 DSL `access: { type: 'resource', resource: '...' }` 或 `public` | 决定是否下发页面 DSL/路由可见 | 403/跳转登录 |
 | 3. 节点过滤（页面内部） | 页面 YAML 节点 `access` / 字段策略 | 按钮/操作/敏感字段不下发给无权用户（仅影响展示，不替代 API 校验） | 节点隐藏/脱敏 |
-| 4. 菜单过滤（导航） | `apps/shell`（目标 Console 壳）sitemap/menu 按会话资源过滤 | 决定入口是否显示 | 菜单隐藏（不替代页面/API 校验） |
+| 4. 菜单过滤（导航） | `apps/console`（当前第一阶段过渡壳 `apps/shell`）sitemap/menu 按会话资源过滤 | 决定入口是否显示 | 菜单隐藏（不替代页面/API 校验） |
 
 - 当前第一阶段页面多为 `access: { type: 'public' }`（Mock），生产阶段必须逐一改为 `resource` 并声明对应资源码；后端端点同样从 `public` 迁移为 `resource`（或 `authenticated` 内部接口），并补充访问校验测试。
 - **权限矩阵测试**：为每端点/页面定义最小角色（viewer/operator/admin）测试：未登录 401、无资源 403、有资源成功、越权字段/动作拒绝；契约测试应断言每个受保护页面/端点确有 access 声明。

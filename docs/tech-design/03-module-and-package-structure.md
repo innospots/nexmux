@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 技术设计稿（目标生产架构；当前第一阶段仅 `apps/shell` + `nm-console` 有实现，`nm-core`/`nm-runtime` 占位） |
+| 状态 | 技术设计稿（目标生产架构：运行应用仅 `apps/console` + `apps/gateway`，不设 shell 壳；当前第一阶段由过渡壳 `apps/shell` + `nm-console` 实现） |
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [数据模型](./02-data-model-and-entity-design.md) · [接口设计](./04-api-and-interface-design.md) · [开发规范](./12-development-standards.md) |
 
@@ -11,7 +11,7 @@
 1. **feature-first**：按业务域（provider、model、route、access、ops、stats、settings、monitor、plugin 等；用户/角色/登录日志/审计不建业务域，复用 Comlino 框架）组织目录，禁止全局 `components/`、`endpoints/`、`pages/`、`services/` 大桶。
 2. **依赖单向**：`apps/* → nm-console / nm-runtime → nm-core → @comlino/*`；`nm-console` 与 `nm-runtime` 互不依赖、互相禁止 import。
 3. **领域与传输分离**：`nm-core` 不依赖 Fastify/Pactor/React/HTTP；实体只做持久化；Model 不可变、realm/transport-neutral；Service 拥规则/事务/编排；VO/Mapper 只在端点边界。
-4. **扩展即插件**：业务能力以 Cordis Component / Comlino Extension 交付；`apps/shell`（及目标壳）只做组合根与布局/登录。
+4. **扩展即插件**：业务能力以 Cordis Component / Comlino Extension 交付；目标阶段只保留 `apps/console` 与 `apps/gateway` 两个应用做组合根与布局/登录，不设 `apps/shell` 壳（当前第一阶段 `apps/shell` 仅为过渡开发壳）。
 5. **前后端边界清晰**：页面 DSL 与实际模块分离；前端只通过 `/api/d/**`（管理）与 `/v1/**`（运行时）交互；客户端不 import 服务端/Node/`@comlino/*` 内部。
 
 ## 2. 目标 workspace 结构
@@ -19,9 +19,8 @@
 ```text
 nexmux/
 ├── apps/
-│   ├── shell/                     # 当前第一阶段唯一运行壳（Vite + Fastify :8082，后续可保留为开发/集成壳）
-│   ├── console/                   # 目标管理面壳（Comlino Admin realm：登录/布局/菜单/Pactor Host + nm-console）
-│   └── gateway/                   # 目标数据面壳（standalone realm/runtime：/v1/** + nm-runtime + /metrics）
+│   ├── console/                   # 管理面应用（Comlino Admin realm：登录/布局/菜单/Pactor Host + nm-console）
+│   └── gateway/                   # 数据面应用（standalone realm/runtime：/v1/** + nm-runtime + /metrics）
 ├── packages/
 │   ├── nm-core/                   # 领域核心（实体/仓储/服务/契约/快照/计费/迁移，无 HTTP/UI）
 │   ├── nm-console/                # 管理面扩展：/api/d/** + Pactor 页面/组件 + 资源目录
@@ -44,7 +43,7 @@ nexmux/
 └── pnpm-workspace.yaml
 ```
 
-> 当前阶段：`apps/shell` 一个组合根同时装配 `nm-console`（页面 + mock API）；`nm-runtime` 不装配；目标态拆为 `apps/console` 与 `apps/gateway` 时业务包无需搬家，仅切换壳的组件装配、扩展 config 与部署入口。
+> **目标阶段只有 `apps/console` 与 `apps/gateway` 两个应用，不保留 `apps/shell` 壳**：`apps/console` 装配 `nm-console`（Admin realm、Pactor host），`apps/gateway` 装配 `nm-runtime`（`/v1/**`、`/metrics`）。当前第一阶段暂由过渡壳 `apps/shell` 单进程装配 `nm-console`（Vite + Fastify :8082、页面 + mock API）用于原型开发；进入目标阶段后，过渡壳的装配/页面迁入 `nm-console` 与两个应用，`apps/shell` 不进入目标结构并被移除。
 
 ### 2.1 内置插件目录 `plugin/` 规范
 
@@ -116,7 +115,7 @@ packages/nm-console/
 │   ├── server/
 │   │   ├── contributions.ts              # 启动前纯声明：资源、消息、i18n、迁移（如由本包迁移）
 │   │   ├── component.ts                  # 扩展入口：组合各 feature component（只组合，不写业务）
-│   │   ├── app.ts / dev.ts / main.ts（apps/shell 当前持有） # 宿主，不在扩展内
+│   │   ├── app.ts / dev.ts / main.ts（app 宿主入口：目标位于 apps/console；当前第一阶段暂由 apps/shell 承载）
 │   │   ├── provider/
 │   │   │   ├── component.ts              # 创建 ProviderService，注册端点
 │   │   │   ├── domain/request/           # 请求 DTO + Zod/JSON Schema
@@ -133,7 +132,7 @@ packages/nm-console/
 │   │       ├── actions.ts / shared.messages.ts
 │   │       └── styles.css
 │   └── pages/
-│       ├── sitemap.yaml                  # 仅声明页面路由（菜单由 apps/shell sitemap 定义）
+│       ├── sitemap.yaml                  # 仅声明页面路由（菜单由 apps/console 应用级 sitemap 定义；当前过渡期暂在 apps/shell）
 │       ├── provider/*.yaml
 │       ├── model/*.yaml                  # 模型目录（只读聚合视图，无新增/编辑/删除模型资产）
 │       ├── pricing/*.yaml                # 价格方案（COST/SELL 版本与激活）
@@ -167,7 +166,7 @@ packages/nm-runtime/
 │   ├── component.ts                      # Runtime 扩展入口：装配 GatewayServer、SnapshotRuntime、PolicyEngine、Telemetry
 │   ├── snapshot/
 │   │   ├── snapshot-runtime.ts           # 内存只读 ConfigSnapshot + snapshotHash 条件拉取/原子切换
-│   │   ├── snapshot-source.ts            # DB 拉取/事件监听/定时刷新（Croner 或启动定时器）
+│   │   ├── snapshot-source.ts            # 从 Console 内部快照接口条件拉取（ETag=snapshotHash）+ 事件唤醒/定时刷新；不直连配置表
 │   │   └── snapshot-types.ts
 │   ├── gateway/
 │   │   ├── http/                         # Fastify 路由：/v1/chat/completions、/v1/responses、/v1/models、/metrics、/healthz、/readyz
@@ -257,7 +256,7 @@ packages/plugin-sdk/
 | `nm-core` | `@comlino/*`（base/service 类型）、MikroORM、decimal.js、Zod | Fastify、React、Pactor、`nm-console`、`nm-runtime` |
 | `nm-console` | `nm-core`、`@comlino/*`、Pactor 客户端、Zod、decimal.js（如需） | `nm-runtime`、Pactor 服务端内部实现、Node API 泄漏到 client |
 | `nm-runtime` | `nm-core`、`@comlino/*`、Fastify、Undici、Cockatiel、rate-limiter-flexible、P-Queue、eventsource-parser、prom-client、hdr-histogram-js、pino、decimal.js、systeminformation、Croner | `nm-console`、Pactor/React、页面 DSL |
-| `apps/shell` / `apps/console` / `apps/gateway` | 上述包、Comlino 运行时、Pactor Host | 业务领域逻辑、直接写业务 SQL |
+| `apps/console` / `apps/gateway`（目标应用；当前过渡壳 `apps/shell` 同约束） | 上述包、Comlino 运行时、Pactor Host（仅 console） | 业务领域逻辑、直接写业务 SQL |
 | `plugin-sdk` | `nm-core` 公开插件契约、Zod、Comlino/Pactor 公开类型（构建期） | `nm-console`/`nm-runtime` 内部实现、业务表/仓储 |
 | `nm-plugin-*` | `plugin-sdk`、`nm-core` 插件契约、Comlino 扩展 API | 其他插件内部实现、直接改核心服务私有状态 |
 
@@ -274,22 +273,21 @@ packages/plugin-sdk/
 | --- | --- | --- |
 | `nm-core` | 编译 JS + `.d.ts`（或 workspace TS 源码引用） | SQLite/MySQL 双引擎迁移随包发布目录；不打包页面 |
 | `nm-console` | `dist/server/*`、`dist-module/*`、`dist/nexmux.console-<ver>.tgz` | `pactor module build` 生成 dist-module 与 Manifest；Comlino pack 生成扩展 tgz |
-| `nm-runtime` | `dist/server/*`、扩展 tgz | 目标 `nexmux.runtime` 扩展；`/v1/**` 入口由 runtime 壳加载 |
-| `apps/shell` | `dist/web`、`dist/server` | `vite build` + `tsc`；生产资源由服务端托管 |
-| `apps/console`（目标） | 同上 | Admin realm 壳 |
-| `apps/gateway`（目标） | 服务端产物 + 可选管理静态资源 | 数据面壳，不暴露 Console 页面 |
+| `nm-runtime` | `dist/server/*`、扩展 tgz | 目标 `nexmux.runtime` 扩展；`/v1/**` 入口由 `apps/gateway` 应用加载 |
+| `apps/console` | `dist/web`、`dist/server` | 管理面应用（Admin realm + Pactor host）；`vite build` + `tsc`，生产资源由服务端托管 |
+| `apps/gateway` | 服务端产物 + 可选管理静态资源 | 数据面应用；不暴露 Console 页面 |
 
 ## 8. 第一阶段到目标结构的迁移映射
 
 | 当前目录/数据 | 目标去向 | 动作 |
 | --- | --- | --- |
-| `apps/shell/src/server/yaml/pages/*.page.yaml`（系统页面） | `nm-console/src/pages/system/*.page.yaml` 或 `settings/*.page.yaml` | 保持同一 `pageId` 迁移至扩展包，或由 `apps/console` 作为应用级页面；避免业务页面长期留在壳 |
+| `apps/shell/src/server/yaml/pages/*.page.yaml`（当前过渡壳系统页面） | `nm-console/src/pages/system/*.page.yaml` 或 `settings/*.page.yaml` | 保持同一 `pageId` 迁移至 `nm-console`，或由 `apps/console` 作为应用级页面；迁移后移除过渡页面 |
 | `packages/nm-console/src/pages/*` | 保持 feature 子目录 | 仅补充新页面/字段；隐藏页（成本/模型/详情）保留 |
 | `packages/nm-console/src/server/mock/**` | 移除或仅保留原型测试使用 | 真实实现后由 `nm-core` 实体/仓储/服务与真实 endpoint 替换；mock 契约测试保留或改造为端到端测试 |
 | `packages/nm-console/src/server/<feature>/{domain,endpoint,mapper}` | 保留在 `nm-console`（端点/VO/Mapper）；领域逻辑下沉 `nm-core` | 端点→Service 调用，删除 mock mapper 逻辑 |
 | `nm-core/README.md` 占位 | 完整领域核心包 | 按第 3 节结构建设，先实体/迁移/仓储/服务，再快照/插件契约 |
 | `nm-runtime/README.md` 占位 | 完整数据面包 | 按第 5 节建设，先 `/v1/**` 管线与协议适配，再策略/遥测/插件 |
-| `apps/shell` 单壳 | 保留开发壳；目标拆 `apps/console` + `apps/gateway` | 拆分仅改装配根、配置/扩展 desired state 与部署入口 |
+| `apps/shell` 过渡壳 | 不进入目标结构；拆为 `apps/console` + `apps/gateway` 后移除 | 迁移装配根、页面、配置/扩展 desired state 与部署入口；目标不设 shell 壳 |
 
 ## 9. 关联文档
 

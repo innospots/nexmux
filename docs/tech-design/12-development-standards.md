@@ -32,7 +32,7 @@
 - TypeScript strict ESM；Node 22 LTS；pnpm workspace（`catalog:` 统一版本）；相对导入带 `.js` 后缀。
 - 后端：Comlino（Cordis、Fastify、ApiRegistry、MikroORM）、Zod；前端：Pactor（DSL、Module、Navigation）。
 - 不拷贝/fork Comlino/Pactor 源码；框架依赖以发布版本接入；不引入额外包管理器/运行时（Bun 等）。
-- `nm-console` 与 `nm-runtime` 互不依赖；`nm-core` 不依赖 HTTP/UI；`apps/*` 只做组合根与壳能力。
+- `nm-console` 与 `nm-runtime` 互不依赖；`nm-core` 不依赖 HTTP/UI；目标阶段 `apps/*` 只包含 `apps/console` 与 `apps/gateway` 两个应用组合根（不设 `apps/shell` 壳；当前第一阶段 `apps/shell` 为待移除过渡壳）。
 - 新增依赖需说明用途/体积/维护状态/版本锁定；优先使用本设计指定的运行库（Pino、prom-client、HdrHistogramJS、Cockatiel、Croner、Undici、P-Queue、rate-limiter-flexible、eventsource-parser、systeminformation、decimal.js、Zod）。
 
 ### 2.1 常用命令（当前仓库）
@@ -79,7 +79,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 - 三类边界：Contribution（启动前纯声明，无副作用）/ Component（`apply(ctx)` 创建服务、注册端点、持有清理）/ Extension（`extension.yaml` 打包、targets、依赖、入口）。
 - `inject` 声明真实 Cordis 服务键；`provides`/`ctx.provide` 发布服务；启动失败传播；定时器/监听器/连接必须在 disposer 清理。
-- 每个 feature 有 `component.ts`；包级 `src/server/component.ts` 只组合；不把业务逻辑写进 `apps/shell` 或单一入口。
+- 每个 feature 有 `component.ts`；包级 `src/server/component.ts` 只组合；不把业务逻辑写进 `apps/console`、`apps/gateway` 或当前过渡 `apps/shell` 等应用入口。
 - `extension.yaml`、`package.json`、`pactor.module.json`、`resource-catalog.yaml` 四文件一致；改名同步 `comlino extension explain`；版本/ID/资源码前缀一致。
 - 扩展生命周期固定 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用；`apply` 只写 lock；不在线热装；启动不自动迁移。
 - 新功能需要被其他扩展消费时，只导出必要服务接口/模型/契约（保持公开 API 最小），消费者通过 `ctx.get(key)` 使用契约接口，不引用内部实现。
@@ -152,7 +152,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 - 测试原则：确定性（固定 fixtures/时间/随机种子）、隔离（每个用例独立状态/无残留定时器）、快速（单测毫秒级）、失败可诊断（断言信息明确）。
 - 覆盖率：核心领域/计费/路由/策略/安全路径高覆盖（目标行覆盖≥80%，关键模块≥90%）；不以覆盖率为唯一标准，重点路径/边界/异常必须有断言。
-- 现有测试保持绿色：`packages/nm-console/test/contract.test.ts`、`mock-endpoints.test.ts`、`apps/shell/test/app.test.ts`；新增功能同步新增测试；修改契约/资源/打包后更新对应断言。
+- 现有测试保持绿色：`packages/nm-console/test/contract.test.ts`、`mock-endpoints.test.ts`、当前过渡壳 `apps/shell/test/app.test.ts`（目标阶段改为 `apps/console`/`apps/gateway` 测试）；新增功能同步新增测试；修改契约/资源/打包后更新对应断言。
 
 ## 9. 质量门禁与提交流程
 
@@ -199,7 +199,7 @@ pnpm exec comlino extension explain packages/nm-console
 | 第二阶段 | 建 `nm-core` 完整骨架（实体/迁移/仓储/服务/契约）；`nm-console` 端点接真实 Service/IAM；`nm-runtime` 网关骨架；严格按 feature-first/分层规范；权限矩阵与迁移测试；开始替换 mock |
 | 第三阶段 | 计费/监控/日志/清理/告警按 06/07/08/11 落地；性能基线与测试；SQLite/MySQL 双引擎迁移与 SQL 审查；运行库接入（Pino/prom-client/Cockatiel 等） |
 | 第四阶段 | 扩展/插件规范与示例插件；插件配置注入/诊断；权限/安全评审；第三方扩展接入流程 |
-| 第五阶段 | 双壳拆分/部署规范/灰度回滚/容量与故障演练；生产签名/lock 校验；运维手册与安全合规检查；发布门禁 |
+| 第五阶段 | 落地 Console/Gateway 两应用并移除过渡 shell；部署规范/灰度回滚/容量与故障演练；生产签名/lock 校验；运维手册与安全合规检查；发布门禁 |
 
 ## 11. 关联文档
 

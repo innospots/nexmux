@@ -34,7 +34,7 @@
 
 ### 2.1 实例与输出
 
-- 每个进程（Console/Gateway/Shell）创建根 logger：`pino({ level, base, timestamp: pino.stdTimeFunctions.isoTime, redact, serializers })`；模块用 `logger.child({ component, feature })`。
+- 每个进程（Console/Gateway；当前过渡期含 apps/shell）创建根 logger：`pino({ level, base, timestamp: pino.stdTimeFunctions.isoTime, redact, serializers })`；模块用 `logger.child({ component, feature })`。
 - 生产输出 `stdout` 单行 JSON，由容器/日志采集器收集转发；本地开发可接 `pino-pretty`（仅开发）。
 - 禁止在应用内自行写文件轮转；日志平台保留周期按运维策略（应用运行日志与业务调用日志分离）。
 - 敏感字段 redact 清单（路径前缀覆盖）：
@@ -165,7 +165,7 @@
 
 | 阶段 | 日志/审计落地 |
 | --- | --- |
-| 第一阶段（当前） | Mock 调用日志/成本/登录/访问日志内存数据；Pino 输出当前 shell 运行日志；页面形态定型 |
+| 第一阶段（当前） | Mock 调用日志/成本/登录/访问日志内存数据；Pino 输出当前过渡壳 `apps/shell` 运行日志；页面形态定型 |
 | 第二阶段 | 接通 Comlino IAM/Audit/LoginAudit：用户/角色/登录日志/访问日志使用框架能力，删除/绕开 mock `/api/d/iam-*` 与自建审计数据；落地 Pino+redact；`nm_request_log`/`nm_request_payload` 表与采集写入；`trace_json`/`cost_json` 落地 |
 | 第三阶段 | 留存策略/清理任务；调用日志详情真实数据（含消息内容/成本/路由追踪）；框架审计提交 before/after/diff 脱敏；日志平台接入与保留策略 |
 | 第四/五阶段 | 多实例日志/审计可靠交付、归档/导出、合规审计报表；日志/审计平台仪表与告警；容量优化 |

@@ -44,7 +44,7 @@
 | --- | --- | --- |
 | 语言/运行时 | TypeScript strict ESM、Node 22 LTS、pnpm workspace | 仓库统一基线；相对导入带 `.js` |
 | 后端框架 | Comlino（Cordis + Fastify + ApiRegistry + MikroORM） | `@comlino/*` 以发布版本接入，不拷贝/fork 框架源码 |
-| 前端框架 | Pactor（页面 DSL + Module + Navigation） | 页面 YAML 仅服务端保存；管理端由 `apps/shell`（目标可拆 Console 壳）承载 |
+| 前端框架 | Pactor（页面 DSL + Module + Navigation） | 页面 YAML 仅服务端保存；目标管理端由 `apps/console` 承载（当前第一阶段暂由过渡壳 `apps/shell` 承载，目标不保留 shell） |
 | 数据库 | 开发/测试：嵌入式 SQLite；正式环境：MySQL | MikroORM 实体 + `migrations/{sqlite,mysql}` 双引擎；开发零外部依赖，生产 MySQL；不引入 PostgreSQL |
 | 扩展交付 | Comlino Extension（`extension.yaml` + lock）+ `@nexmux/plugin-sdk` | `validate → pack → install → plan → apply → migrate → restart`；内置插件在 `plugin/<type>/`；支持 NPM 包 / Git 仓库 / tgz 安装；可扩展后端能力与页面，支持安装后 setup 配置与 OAuth/API Key 授权 |
 | 校验 | Zod | 配置、请求 DTO、插件配置、外部输入统一校验 |
@@ -54,7 +54,7 @@
 | 序号 | 组件 | npm 包 | 用途 | 使用位置 |
 | --- | --- | --- | --- | --- |
 | 1 | Cordis | `cordis` | 插件管理、依赖注入、生命周期、事件机制 | 所有组件/扩展 |
-| 2 | Pino | `pino` | 高性能结构化日志、异常日志、请求日志 | `nm-console`、`nm-runtime`、`apps/shell` |
+| 2 | Pino | `pino` | 高性能结构化日志、异常日志、请求日志 | `nm-console`、`nm-runtime`、`apps/console`、`apps/gateway`（当前过渡期含 `apps/shell`） |
 | 3 | Prometheus Client | `prom-client` | 请求量、并发数、延迟、Token 等指标采集 | `nm-runtime`、`nm-console` |
 | 4 | HdrHistogramJS | `hdr-histogram-js` | 高精度 P50/P95/P99 与直方图聚合（实时路由看板、滚动窗口） | `nm-runtime` 实时指标 |
 | 5 | Cockatiel | `cockatiel` | 熔断、重试、超时、并发隔离、故障恢复 | `nm-runtime` 上游调用策略 |
@@ -75,7 +75,7 @@
 - **凭证与密钥安全**：Provider 密钥与 AppKey Secret 不落日志、不明文返回；控制台只显示一次或掩码。
 - **权限四层校验**：API 请求鉴权 → 页面鉴权 → 节点过滤 → 菜单过滤，后者不能替代前者；默认拒绝。
 - **插件受信但受约束**：插件运行在进程内，遵循 Cordis/Comlino Extension 生命周期；不得绕过鉴权、计费与日志。
-- **先设计后开发**：遵循仓库 `AGENTS.md` 与 Comlino/Pactor 技能规范；新能力按 Cordis Component/Extension 开发，不把业务堆进 `apps/shell`。
+- **先设计后开发**：遵循仓库 `AGENTS.md` 与 Comlino/Pactor 技能规范；新能力按 Cordis Component/Extension 开发，不把业务堆进 `apps/console`、`apps/gateway` 或当前过渡壳 `apps/shell`。
 
 ## 4. 插件目录与基础框架复用（要点）
 
@@ -89,11 +89,11 @@
 
 | 阶段 | 当前/目标 | 内容 | 关联文档 |
 | --- | --- | --- | --- |
-| 第一阶段（当前） | 页面端原型 + 全量 Mock | `apps/shell` 单壳同时集成 `nm-console`；所有页面通过 `/api/d/**` 读取内存 `MockStore`；`nm-core`/`nm-runtime` 仅占位；无业务表/迁移 | 全部文档的“阶段落地”小节 |
+| 第一阶段（当前） | 页面端原型 + 全量 Mock | 过渡壳 `apps/shell` 同时集成 `nm-console`（过渡期方案，目标移除）；所有页面通过 `/api/d/**` 读取内存 `MockStore`；`nm-core`/`nm-runtime` 仅占位；无业务表/迁移 | 全部文档的“阶段落地”小节 |
 | 第二阶段 | 领域核心与运行时真实化 | `nm-core` 实体/仓储/服务/迁移；`nm-console` 接真实数据库与 IAM；`nm-runtime` 实现 `/v1/**`、协议适配、路由引擎、配置快照 | 01 / 02 / 03 / 04 / 09 / 10 / 11 |
 | 第三阶段 | 监控、日志与计费完善 | 请求日志/尝试/决策/计费落库；Prometheus/实时看板；成本核算；告警；清理任务 | 06 / 07 / 08 / 11 |
 | 第四阶段 | 插件体系落地 | `plugin/` 官方插件目录；`@nexmux/plugin-sdk` 与 registry；四类插件（供应商含订阅授权/工具技能/监控/中间件）+ 任意插件可选页面贡献；setup 配置与 OAuth/API Key 授权、插件中心；NPM/Git 安装；诊断与配置注入 | 05 / 03 / 04 / 12 |
-| 第五阶段 | 生产化与双壳 | 按运行面拆分独立壳（Console / Gateway）；多实例无状态扩展；共享限流/配额存储；性能压测与故障演练 | 01 / 06 / 11 / 12 |
+| 第五阶段 | 生产化与两应用 | 落地 `apps/console` 与 `apps/gateway` 两个应用（移除过渡 `apps/shell`，不设 shell 壳）；多实例无状态扩展；共享限流/配额存储；性能压测与故障演练 | 01 / 06 / 11 / 12 |
 
 
 ## 6. 核心术语
@@ -103,7 +103,7 @@
 | Console（管理面） | 管理控制台与 `/api/d/**` 管理 API，基于 Comlino Admin realm，负责配置、权限、审计、观测查询 |
 | Runtime / Gateway（数据面） | 对外 `/v1/**` 模型网关；读取配置快照，执行鉴权/路由/限流/熔断/协议适配/计费采集 |
 | Snapshot（配置快照） | `nm-core` 从配置表与框架 Settings 生成的不可变配置视图（供应商、供应商模型、价格方案、路由、网关、策略、密钥引用等），以内容 hash `snapshotHash` 标识 |
-| 双壳（目标） | 目标部署的两个运行单元：管理面 Console 壳与数据面 Gateway 壳；第一阶段由 `apps/shell` 统一装配 |
+| Console / Gateway 两应用（目标） | 目标部署的两个运行单元：`apps/console`（管理面）与 `apps/gateway`（数据面）；不设 shell 壳；第一阶段暂由过渡 `apps/shell` 统一装配，目标阶段移除 |
 | 扩展（Extension） | Comlino 不可变制品（tgz + lock），包含后端 Cordis Component、前端 Pactor Module、资源与配置声明 |
 | 插件（Plugin） | 在扩展内或独立扩展中通过 Cordis 服务注册到 `nm-core` 契约扩展点（provider-adapter、gateway-middleware 等） |
 | Observer | 请求完成后接收用量/成本/耗时事件的插件扩展点（异步、不可修改响应） |

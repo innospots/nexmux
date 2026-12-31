@@ -13,7 +13,7 @@
   - 表数量不多、单表不过宽：无独立查询需求的值对象/快照/子项（定价档位与时段、路由规则/意图/策略参数、请求尝试/决策/成本快照、配额/限流规则参数）内聚为 JSON 列，不为"范式正确"拆成一堆小表；
   - 关键关联/引用/安全凭证/高频维度保留为标量列/独立表并建索引（如 `route_member`、`client_app_key`、`provider_credential`）；
   - 大字段与生命周期不同（Prompt/Response 正文）独立表（`request_payload`），避免主表膨胀；
-  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 21 张表清单为基线，新增需说明理由。
+  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 22 张表清单为基线，新增需说明理由。
 - **务实分层**：领域服务/实体/Mapper 等遵循 Comlino 规范，但不为形式过度设计模式（无独立行为的类/包装/接口不加；一个能力保持单一清晰边界即可）。
 
 ## 1. 规范来源与优先级
@@ -96,9 +96,9 @@ pnpm exec comlino extension explain packages/nm-console
 ### 4.4 数据与迁移
 
 - 实体位于 `nm-core`；表名/列名 snake_case；主键策略（`id` `varchar(40)` + 前缀）、审计列、状态字段、JSON 类型按 [02 文档](./02-data-model-and-entity-design.md)。
-- 迁移位于 `nm-core/migrations/{sqlite,mysql,postgresql}/`；三方言同步；禁止修改已发布迁移；命名/执行遵循 Comlino 数据库迁移规范；迁移独立部署执行（生产禁止启动自动建表/迁移）。
+- 迁移位于 `nm-core/migrations/{sqlite,mysql}/`；**开发/测试环境使用嵌入式 SQLite，正式环境使用 MySQL**；双引擎迁移同步并保持语义一致；禁止修改已发布迁移；命名/执行遵循 Comlino 数据库迁移规范；迁移独立部署执行（生产禁止启动自动建表/迁移）。不在本项目引入 PostgreSQL。
 - 索引/约束：唯一索引覆盖业务唯一键；外键关联尽量用应用层 + 查询索引（或按框架规范）；大表时间索引/分区；新增查询必须评估执行计划/索引。
-- repository 单元测试使用 SQLite 内存库或测试容器；MySQL/PostgreSQL 迁移测试在 CI/本地可用容器验证；测试数据隔离/回滚。
+- repository 单元测试使用 SQLite 内存/临时文件库；CI 使用 MySQL 容器验证 MySQL 迁移与关键查询；测试数据隔离/回滚；同一查询/约束在 SQLite 与 MySQL 双引擎测试通过。
 
 ## 5. 前端开发规范（Pactor + Comlino Page）
 
@@ -144,7 +144,7 @@ pnpm exec comlino extension explain packages/nm-console
 | --- | --- | --- | --- |
 | 单元测试 | 领域 Model/Service 规则、计费/路由策略/协议转换、客户端组件逻辑 | Vitest，`test/` 与源码同包 | 覆盖边界/错误分支；纯函数优先；不依赖网络/真实时钟（假时钟/注入） |
 | 契约测试 | 页面 YAML ↔ `/api/d/**` 端点、资源目录/打包、扩展四文件一致性、OpenAPI schema | `nm-console/test/contract.test.ts`、`mock-endpoints.test.ts`、schema 测试 | 新页面/端点必须更新契约；页面引用的所有 API 必须注册；权限声明存在 |
-| 集成测试 | 网关管线（Mock 上游 SSRF/流式/错误/超时/重试/熔断/限流/配额）、快照发布刷新、DB 仓储/迁移（SQLite/内存 + MySQL/PG 容器可选） | `nm-runtime/test`、`nm-core/test` | 覆盖成功/失败/取消/边界；配置 revision 原子生效/失败保留旧快照 |
+| 集成测试 | 网关管线（Mock 上游 SSRF/流式/错误/超时/重试/熔断/限流/配额）、快照发布刷新、DB 仓储/迁移（SQLite 内存 + MySQL 容器） | `nm-runtime/test`、`nm-core/test` | 覆盖成功/失败/取消/边界；配置 revision 原子生效/失败保留旧快照 |
 | 端到端/浏览器 | 关键页面流程（登录、供应商接入、路由编排、网关创建/对话、监控看板、框架用户/角色页面复用） | Playwright/ego-browser 或现有验收脚本 | 至少验证页面可加载、关键交互/文案/无控制台错误；SSE/长流场景稳定 |
 | 性能/压测 | 网关吞吐/延迟/并发/内存、SSE 并发、限流开销、聚合查询/索引 | k6/autocannon 等（可选） | 建立基线并纳入发布前检查；回归对比 |
 | 安全测试 | 权限矩阵、密钥不泄漏（日志/响应/监控）、SSRF、越权、脱敏、注入/超长输入 | 单测 + 手工/扫描 | 每次权限/认证/凭证改动必跑；生产前渗透自测 |
@@ -161,7 +161,7 @@ pnpm exec comlino extension explain packages/nm-console
 2. 相关包 `vitest run`（当前根 `pnpm test` 含 setup 构建/安装 + 29 测试）；
 3. `pnpm build:console` / 目标 `pnpm build` 通过；扩展 `comlino extension validate/explain` 通过；`node scripts/install-extension.mjs` 安装并 lock 更新（若扩展/前端/服务端产物变更）；
 4. 页面/API 变更：契约测试通过；浏览器验收关键页面；
-5. 数据模型/迁移：三方言迁移测试/审查；权限/审计影响评估；
+5. 数据模型/迁移：SQLite/MySQL 双引擎迁移测试与审查；权限/审计影响评估；
 6. 观测/日志/敏感数据：隐私与脱敏自检；
 7. 文档：更新对应 `docs/tech-design/*` 与 `docs/product-features.md`（如功能变化）；`AGENTS.md` 如规范变化同步（经确认）。
 
@@ -169,7 +169,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 - 边界：是否放在正确包/feature？是否引入禁止依赖（console↔runtime、core→HTTP/UI、client→server）？
 - 架构：是否以 Cordis component/extension 方式接入？端点是否走 ApiRegistry 并声明 access/schema/resource？配置变更是否走 revision/快照/审计？
-- 数据：实体/索引/迁移三方言？事务/并发/幂等？查询是否走索引/避免 N+1？大表/分区/清理？
+- 数据：实体/索引/迁移 SQLite/MySQL 双引擎？事务/并发/幂等？查询是否走索引/避免 N+1？大表/分区/清理？
 - 运行时：热路径是否零 DB？超时/取消/资源释放？熔断/重试/限流语义与错误映射？流式首 token 后不重试？并发/队列有界？
 - 安全：密钥/凭证不泄漏？权限四层？SSRF/输入校验/脱敏/审计？AppKey 生命周期正确？
 - 观测：指标标签基数可控？日志结构化且无敏感信息？Trace/requestId 关联？告警/健康检查？
@@ -183,7 +183,7 @@ pnpm exec comlino extension explain packages/nm-console
 - [ ] 包/feature 目录骨架完整（feature-first）
 - [ ] Cordis component/extension 装配与清理正确
 - [ ] 端点：ApiRegistry、access/schema/resource、错误码、审计、revision
-- [ ] 数据：实体/仓储/服务/迁移（三方言）/索引
+- [ ] 数据：实体/仓储/服务/迁移（SQLite 开发 + MySQL 生产）/索引
 - [ ] 前端：页面 YAML、客户端组件/样式/文案、权限声明、空态/loading
 - [ ] 测试：单元/契约/集成/权限/浏览器验收通过
 - [ ] 观测：指标/日志/Trace 接入，无敏感信息
@@ -196,7 +196,7 @@ pnpm exec comlino extension explain packages/nm-console
 | --- | --- |
 | 第一阶段（当前） | 保持现有页面 + mock 绿色：`pnpm typecheck`、`pnpm test`（29）、扩展 validate/explain；新页面/端点同步契约测试与 `product-features.md`；禁止把阶段一 mock 逻辑当目标实现（后续替换） |
 | 第二阶段 | 建 `nm-core` 完整骨架（实体/迁移/仓储/服务/契约）；`nm-console` 端点接真实 Service/IAM；`nm-runtime` 网关骨架；严格按 feature-first/分层规范；权限矩阵与迁移测试；开始替换 mock |
-| 第三阶段 | 计费/监控/日志/清理/告警按 06/07/08/11 落地；性能基线与测试；三方言迁移与 SQL 审查；运行库接入（Pino/prom-client/Cockatiel 等） |
+| 第三阶段 | 计费/监控/日志/清理/告警按 06/07/08/11 落地；性能基线与测试；SQLite/MySQL 双引擎迁移与 SQL 审查；运行库接入（Pino/prom-client/Cockatiel 等） |
 | 第四阶段 | 扩展/插件规范与示例插件；插件配置注入/诊断；权限/安全评审；第三方扩展接入流程 |
 | 第五阶段 | 双壳拆分/部署规范/灰度回滚/容量与故障演练；生产签名/lock 校验；运维手册与安全合规检查；发布门禁 |
 

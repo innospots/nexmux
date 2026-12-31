@@ -15,7 +15,7 @@
 | 序号 | 文档 | 主题 | 主要内容 |
 | --- | --- | --- | --- |
 | 01 | [整体架构设计](./01-overall-architecture.md) | 架构与技术方案 | 运行面划分、`nm-core` / `nm-console` / `nm-runtime` / `apps/*` 关系、配置快照与发布、部署拓扑、核心链路、故障隔离、阶段演进 |
-| 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 务实建模原则（表数量可控/单表不过宽）、22 张业务表清单（含 `plugin_instance`）、合并后的字段/索引/状态机、JSON 结构、三方言迁移；登录日志/操作审计/用户角色权限复用 Comlino 基础框架不建表 |
+| 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 务实建模原则（表数量可控/单表不过宽）、22 张业务表清单（含 `plugin_instance`）、合并后的字段/索引/状态机、JSON 结构、SQLite/MySQL 双引擎迁移；登录日志/操作审计/用户角色权限复用 Comlino 基础框架不建表 |
 | 03 | [模块划分与包结构](./03-module-and-package-structure.md) | 模块与包结构 | workspace 布局、feature-first 目录、各包职责与依赖方向、`plugin-sdk` 包、模块边界与导入规则、构建产物 |
 | 04 | [接口与契约设计](./04-api-and-interface-design.md) | 接口设计 | 管理面 `/api/d/**` 与数据面 `/v1/**`、统一响应/错误码、DTO 与 Zod Schema、分页/幂等/并发控制、SSE 流式协议、插件配置/授权/工具/页面接口、OpenAPI 与页面契约 |
 | 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | Comlino Extension / Cordis Component / Pactor Module；`plugin/` 内置插件目录（providers/tools/monitors/middleware）；四类插件统一基础机制与差异实现（供应商含订阅授权、工具/技能、监控、中间件）；页面作为任意插件可选通用能力（页面/插槽/工具页）；`@nexmux/plugin-sdk` 封装/安装后 setup 表单与 OAuth/API Key 授权；NPM/Git 安装；隐私搜索示例 |
@@ -45,7 +45,7 @@
 | 语言/运行时 | TypeScript strict ESM、Node 22 LTS、pnpm workspace | 仓库统一基线；相对导入带 `.js` |
 | 后端框架 | Comlino（Cordis + Fastify + ApiRegistry + MikroORM） | `@comlino/*` 以发布版本接入，不拷贝/fork 框架源码 |
 | 前端框架 | Pactor（页面 DSL + Module + Navigation） | 页面 YAML 仅服务端保存；管理端由 `apps/shell`（目标可拆 Console 壳）承载 |
-| 数据库 | SQLite（本地基线）/ MySQL（生产主库）/ PostgreSQL（兼容） | MikroORM 实体 + `migrations/{sqlite,mysql,postgresql}` 三方言 |
+| 数据库 | 开发/测试：嵌入式 SQLite；正式环境：MySQL | MikroORM 实体 + `migrations/{sqlite,mysql}` 双引擎；开发零外部依赖，生产 MySQL；不引入 PostgreSQL |
 | 扩展交付 | Comlino Extension（`extension.yaml` + lock）+ `@nexmux/plugin-sdk` | `validate → pack → install → plan → apply → migrate → restart`；内置插件在 `plugin/<type>/`；支持 NPM 包 / Git 仓库 / tgz 安装；可扩展后端能力与页面，支持安装后 setup 配置与 OAuth/API Key 授权 |
 | 校验 | Zod | 配置、请求 DTO、插件配置、外部输入统一校验 |
 

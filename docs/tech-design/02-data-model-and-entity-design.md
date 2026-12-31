@@ -2,10 +2,10 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 技术设计稿（目标生产架构；逻辑模型，落地时按 MikroORM 实体 + 三方言迁移实现） |
+| 状态 | 技术设计稿（目标生产架构；逻辑模型，落地时按 MikroORM 实体 + SQLite/MySQL 双引擎迁移实现） |
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [接口设计](./04-api-and-interface-design.md) · [数据采集与聚合](./08-data-collection-and-aggregation.md) · [安全与权限](./10-security-and-permissions.md) |
-| 数据库 | MySQL（生产主）/ PostgreSQL（兼容）/ SQLite（本地基线）；MikroORM 三方言迁移 |
+| 数据库 | 开发/测试：嵌入式 SQLite（文件/内存）；正式环境：MySQL；MikroORM 双引擎迁移 |
 
 ## 1. 设计原则与边界
 
@@ -29,7 +29,7 @@
 | 审计列 | 配置类实体带 `created_by`、`updated_by`、`created_at`、`updated_at`（操作者 id/用户名快照）；实际审计记录由 Comlino Audit 负责 |
 | 金额/Token | 金额 `DECIMAL(20,8)` + `currency`；Token `BIGINT`；延迟 `INT` 毫秒；Decimal.js 计算后落定点字符串/定点数 |
 | 状态字段 | 短稳定字符串枚举（`ENABLED`/`DISABLED`、`DRAFT`/`ENABLED`/`DISABLED` 等）；业务错误码在 `domain/status` 定义，与持久化状态分离 |
-| JSON | MySQL `JSON` / PostgreSQL `JSONB` / SQLite `TEXT`；结构由 Zod 校验并带 `schema_version`（放入 JSON 或实体常量）；应用层序列化 |
+| JSON | MySQL `JSON` / SQLite `TEXT`（应用层统一 JSON 序列化/解析）；结构由 Zod 校验并带 `schema_version`（放入 JSON 或实体常量） |
 | 删除 | 有引用关系的对象优先停用；物理删除前校验引用；配置变更写 `config_revision`（影响运行时） |
 
 ### 1.3 复用 Comlino 基础框架（不建表、不定义实体/接口）
@@ -621,14 +621,15 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 
 - **热索引**：列表/过滤（时间 + status/gateway/model/provider/route）、会话（session_id/agent/project，按需加组合索引）、日志详情（request_id/trace_id）。
 - **大表**：`request_log` 按月分区/归档（时间范围筛选可裁剪）；`request_payload` 按 `expires_at` 清理；`metric_aggregate` 维度×桶很小，长期保留（分钟/小时桶按策略归档）；`provider_model`/`client_app_key` 数据量小。
-- **JSON 查询约束**：JSON 列不建数据库索引（除 MySQL/PG 可选表达式索引但跨方言保持简单）；需要过滤/排序的字段保持在标量列；统计走 `metric_aggregate`，不直接对 request_log JSON 做全表聚合。
+- **JSON 查询约束**：JSON 列不建数据库索引（MySQL/SQLite 均不依赖表达式索引，保持双引擎一致）；需要过滤/排序的字段保持在标量列；统计走 `metric_aggregate`，不直接对 request_log JSON 做全表聚合。
 - **写入模式**：请求完成批量写入 `request_log`（带 JSON 字段），按 `request_id` 幂等 upsert；`request_payload` 按策略仅写一次；聚合任务批量 upsert `metric_aggregate`。
 
-## 8. 三方言迁移与兼容
+## 8. 双引擎迁移与兼容（SQLite 嵌入式开发 + MySQL 生产）
 
-- 迁移目录：`packages/nm-core/migrations/{sqlite,mysql,postgresql}/`；一版本三方言同步；不手改已发布迁移；迁移由部署流程 `comlino db migrate` 独立执行，不在应用启动时建表。
-- 差异处理：JSON 列类型（MySQL JSON / PG JSONB / SQLite TEXT）、大整数/`DECIMAL`、唯一索引与索引名前缀；避免方言特有生成列/部分索引，复杂约束在应用层 + 测试保证。
-- 测试：SQLite 内存跑仓储/迁移测试；MySQL/PostgreSQL 用容器（可选 CI）验证迁移与关键查询；每个迁移提供回滚说明（不可逆须标注）。
+- 迁移目录：`packages/nm-core/migrations/{sqlite,mysql}/`；一版本双引擎同步；不手改已发布迁移；迁移由部署流程 `comlino db migrate` 独立执行，不在应用启动时建表。
+- 环境分工：**开发/测试环境使用嵌入式 SQLite**（本地文件或内存，零外部依赖；当前第一阶段为 SQLite 基线 + Mock）；**正式环境统一使用 MySQL**（多副本共享、容量与运维标准）。不在本项目引入 PostgreSQL。
+- 差异处理：JSON 列类型（MySQL `JSON` / SQLite `TEXT`）、大整数/`DECIMAL`、唯一索引与索引名前缀、时间精度；避免引擎特有生成列/部分索引/存储过程，复杂约束在应用层 + 测试保证；查询/索引写法以 SQLite 与 MySQL 均可运行且语义一致为准。
+- 测试：SQLite（内存/临时文件）跑全部仓储/迁移测试；CI 使用 MySQL 容器验证迁移与关键查询；每个迁移提供双引擎变更与回滚说明（不可逆须标注）。
 
 ## 9. 第一阶段 Mock 数据映射
 

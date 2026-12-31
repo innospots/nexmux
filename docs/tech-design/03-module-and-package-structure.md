@@ -89,9 +89,8 @@ packages/nm-core/
 │   ├── settings/                         # ServiceSetting、AppearanceSetting、ConfigRevision、SnapshotBuilder 契约
 │   ├── plugin/                           # 插件契约与 Registry 接口（ProviderAdapter/Tool/PromptSkill/Monitor/Middleware/RoutingStrategy/PricingRule/Notifier/Page&Slot 贡献类型）
 │   └── migrations/
-│       ├── sqlite/
-│       ├── mysql/
-│       └── postgresql/
+│       ├── sqlite/                       # 开发/测试嵌入式 SQLite
+│       └── mysql/                        # 正式环境 MySQL
 ├── test/                                 # 领域/服务/契约/mock 测试
 └── README.md
 ```
@@ -270,7 +269,7 @@ packages/plugin-sdk/
 
 | 包/目标 | 产物 | 说明 |
 | --- | --- | --- |
-| `nm-core` | 编译 JS + `.d.ts`（或 workspace TS 源码引用） | 三方言迁移随包发布目录；不打包页面 |
+| `nm-core` | 编译 JS + `.d.ts`（或 workspace TS 源码引用） | SQLite/MySQL 双引擎迁移随包发布目录；不打包页面 |
 | `nm-console` | `dist/server/*`、`dist-module/*`、`dist/nexmux.console-<ver>.tgz` | `pactor module build` 生成 dist-module 与 Manifest；Comlino pack 生成扩展 tgz |
 | `nm-runtime` | `dist/server/*`、扩展 tgz | 目标 `nexmux.runtime` 扩展；`/v1/**` 入口由 runtime 壳加载 |
 | `apps/shell` | `dist/web`、`dist/server` | `vite build` + `tsc`；生产资源由服务端托管 |

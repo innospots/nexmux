@@ -62,7 +62,7 @@ flowchart TB
   end
 
   subgraph DATA["存储与可观测"]
-    DB[("MySQL / PostgreSQL / SQLite")]
+    DB[("MySQL（生产）/ SQLite（开发嵌入式）")]
     PROM["Prometheus / OTLP"]
     LOGS["Pino JSON stdout → 采集（Loki/ELK 可选）"]
     REDIS[("Redis（可选：共享限流/事件总线）")]
@@ -235,9 +235,9 @@ interface ConfigSnapshot {
 
 | 环境 | 形态 | 说明 |
 | --- | --- | --- |
-| 本地开发/测试 | 单进程 `apps/shell`（Vite middleware + Fastify + SQLite 基线/Mock） | 当前第一阶段形态；页面 + mock API 同进程，便于调试 |
-| 生产最小部署 | `console` 1~N 副本 + `gateway` 1~N 副本 + MySQL/PG | 管理面无状态（session 存共享存储），网关无状态（配置快照内存，指标/日志外发） |
-| 多实例网关 | 多 gateway 副本 + 共享 MySQL/PG + 可选 Redis | 限流/配额可用 Redis 共享；配置快照按 revision 刷新；实时流水通过 Redis Stream/中心 Collector 汇总 |
+| 本地开发/测试 | 单进程 `apps/shell`（Vite middleware + Fastify + SQLite 嵌入式数据库/Mock） | 开发测试环境统一使用嵌入式 SQLite（文件/内存）；当前第一阶段为 SQLite 基线 + Mock，便于调试 |
+| 生产最小部署 | `console` 1~N 副本 + `gateway` 1~N 副本 + MySQL | 正式环境数据库统一使用 MySQL；管理面无状态（session 存共享存储），网关无状态（配置快照内存，指标/日志外发） |
+| 多实例网关 | 多 gateway 副本 + 共享 MySQL + 可选 Redis | 限流/配额可用 Redis 共享；配置快照按 revision 刷新；实时流水通过 Redis Stream/中心 Collector 汇总 |
 
 ### 5.2 职责与状态
 
@@ -272,14 +272,14 @@ interface ConfigSnapshot {
 | 插件模型 | Comlino Extension + Cordis Service/契约 registry | 复用生态，受信进程内，统一生命周期 | 插件无法强沙箱隔离，需要超时/熔断/审计 |
 | 可观测 | Pino + prom-client + HdrHistogramJS + OTel trace 兼容 | 指定选型；日志/指标/实时直方图覆盖 | 指标标签基数治理要求高 |
 | 治理库 | Cockatiel + P-Queue + rate-limiter-flexible | 分治：韧性策略/排队/限流配额 | 多库组合需统一抽象与测试 |
-| 数据存储 | MySQL 主 + PG 兼容 + SQLite 本地；MikroORM 三方言 | 沿用仓库规范 | 三方言迁移与 SQL/JSON 差异维护成本 |
+| 数据存储 | 开发/测试：嵌入式 SQLite；生产：MySQL（MikroORM 双引擎） | 开发环境零外部依赖、嵌入式运行；生产使用 MySQL 承载多实例与容量要求；保持 SQLite/MySQL 行为一致 | 双引擎 SQL/JSON/迁移差异需测试覆盖，不引入 PostgreSQL |
 
 ## 8. 阶段落地路径与验收
 
 | 阶段 | 关键交付 | 退出门禁 |
 | --- | --- | --- |
 | 第一阶段（当前） | 页面 + mock `/api/d/**`，`apps/shell` 单壳，mock 契约测试 | `pnpm typecheck`、`pnpm test`、页面契约测试通过；Mock 数据与产品功能文档一致 |
-| 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + 复用 Comlino IAM/Audit/LoginAudit；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎；`nm-core` 插件契约/Tool/Page 贡献基础类型 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；DB 三方言迁移测试；框架 IAM/Audit 页面接通 |
+| 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + 复用 Comlino IAM/Audit/LoginAudit；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎；`nm-core` 插件契约/Tool/Page 贡献基础类型 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；SQLite(开发)+MySQL(生产) 双引擎迁移测试；框架 IAM/Audit 页面接通 |
 | 第三阶段 | RequestLog（含 trace/cost JSON）/RequestPayload 落库；`plugin_instance` 配置/授权状态；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合；`@nexmux/plugin-sdk` 与首批内置插件 | 每次调用可追溯；实时看板与历史区间一致；成本对账测试；示例插件（隐私搜索/脱敏中间件/监控）安装→配置/授权→READY 验收 |
 | 第四阶段 | 全类型插件（供应商含订阅授权/工具技能/监控/中间件）完整生命周期；`plugin/` 官方插件集；任意插件的页面/插槽扩展；设置表单/授权（API Key/OAuth）/插件中心/诊断；NPM/Git 安装流程 | 四类插件与页面贡献各经示例验收；配置/授权/回滚/卸载可用；hook/工具超时/错误/隔离测试；插件失败不影响核心链路 |
 | 第五阶段 | 双壳拆分；多实例共享限流/实时聚合；性能压测/故障演练；签名/lock 校验 | 双壳独立部署；多实例一致性测试；压测基线满足目标（见 [模型调用方案](./09-model-invocation-design.md)），故障演练通过 |

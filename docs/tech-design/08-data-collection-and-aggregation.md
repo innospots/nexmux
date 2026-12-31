@@ -172,7 +172,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | 查询场景 | 数据来源 | 说明 |
 | --- | --- | --- |
 | 实时监控（最近 60s） | LiveTelemetry 内存/Redis | 不查 DB；秒级 |
-| Dashboard / 用量页（按周期：今天/昨日/7/14/30/自定义） | `metric_aggregate(MINUTE/HOUR/DAY)` 优先；区间精度不足时回退 `request_log` 聚合 | 7 天用 DAY + HOUR 边界；自定义 ≤90 天；查询结果短 TTL 缓存（如 10~30s，按 revision/时间） |
+| Dashboard / 用量页（按周期：今天/昨日/7/14/30/自定义） | `metric_aggregate(MINUTE/HOUR/DAY)` 优先；区间精度不足时回退 `request_log` 聚合 | 7 天用 DAY + HOUR 边界；自定义 ≤90 天；查询结果短 TTL 缓存（如 10~30s，按 snapshotHash/时间） |
 | 调用日志/成本明细/详情 | `request_log`（标量 + `trace_json`/`cost_json`） | 精确明细/分页；索引按时间+过滤维度；无独立 billing/attempt/decision 表 |
 | 可用性监控 | `metric_aggregate(DAY/HOUR)` + `request_log` 错误明细 | 供应商/模型维度聚合 + 最近错误 |
 | 账单/对账 | `request_log` 成本标量 + `cost_json` | 与聚合结果做校验，差异告警 |
@@ -190,7 +190,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | `quota-counter-reconcile` | 每 1~5 分钟/每日 | 从 `request_log`（按规则窗口与维度）重算核对配额用量，用于校验/重建 Redis/内存计数器或报表；不落独立窗口表 | 只读重算/按需修复计数器；幂等 |
 | `provider-health-probe` | 每 30~60s | 对启用供应商做轻量连接/健康探测/Key 有效检查（可配置；失败更新 health/last_checked） | 每 provider 单飞；超时/熔断 |
 | `alert-evaluate` | 每 30s/1m | 读取指标（Prometheus/内存）评估 `alert_rule` → `alert_event` + Notifier | 规则指纹去重；leader |
-| `snapshot-sync`（Gateway） | 每 2s | 检查 config_revision 并刷新快照（也可由事件触发） | revision 比较/原子切换 |
+| `snapshot-sync`（Gateway） | 每 2s | 条件请求 `/internal/config/snapshot`（ETag=`snapshotHash`；也可由事件唤醒） | hash 未变 304 保持；变化则校验后原子切换，失败保留旧快照 |
 | `journal/cleanup plugins` | 按需 | 清理临时缓存/过期诊断（可选） | — |
 
 ### 6.2 调度与多实例

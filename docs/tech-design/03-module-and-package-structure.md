@@ -87,7 +87,7 @@ packages/nm-core/
 │   ├── access/                           # Client（config_json 含 routeGrants/quotaRules/rateLimitRules）、ClientAppKey、ClientTemplate
 │   ├── ops/                              # RequestLog（含 usage/cost/trace JSON）、RequestPayload、MetricAggregate
 │   ├── monitor/                          # LiveSnapshot 类型、MetricAggregate、AlertRule/Event 契约
-│   ├── settings/                         # ConfigRevision、SnapshotBuilder 契约（快照含 providerModels/routes/priceBooks）；服务/外观设置复用框架 Settings 适配
+│   ├── settings/                         # SnapshotBuilder 契约/确定性快照构建（含 providerModels/routes/priceBooks，snapshotHash 标识；无 config_revision）；服务/外观设置复用框架 Settings 适配
 │   ├── plugin/                           # 插件契约与 Registry 接口（ProviderAdapter/Tool/PromptSkill/Monitor/Middleware/RoutingStrategy/PricingRule/Notifier/Page&Slot 贡献类型）
 │   └── migrations/
 │       ├── sqlite/                       # 开发/测试嵌入式 SQLite
@@ -166,7 +166,7 @@ packages/nm-runtime/
 │   ├── contributions.ts
 │   ├── component.ts                      # Runtime 扩展入口：装配 GatewayServer、SnapshotRuntime、PolicyEngine、Telemetry
 │   ├── snapshot/
-│   │   ├── snapshot-runtime.ts           # 内存只读 ConfigSnapshot + revision 校验/原子切换
+│   │   ├── snapshot-runtime.ts           # 内存只读 ConfigSnapshot + snapshotHash 条件拉取/原子切换
 │   │   ├── snapshot-source.ts            # DB 拉取/事件监听/定时刷新（Croner 或启动定时器）
 │   │   └── snapshot-types.ts
 │   ├── gateway/

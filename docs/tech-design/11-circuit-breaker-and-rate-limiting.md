@@ -11,7 +11,7 @@
 1. **分层防护**：客户端/网关规则保护平台不被滥用；路由/供应商模型/供应商/凭证级策略保护上游与全局资源；并发/队列隔离故障域。
 2. **快速失败、可控降级**：超时、重试、熔断、并发上限、排队等待与拒绝策略可配置；不让慢上游拖垮整个网关。
 3. **多实例一致性**：单机有本地快速路径；多实例关键限流/配额共享（Redis/DB 同步），误差受控并显式声明。
-4. **可观测可审计**：每次拒绝/重试/熔断切换/降级都有指标/日志/原因；策略变更写配置 revision 与审计。
+4. **可观测可审计**：每次拒绝/重试/熔断切换/降级都有指标/日志/原因；策略变更提交框架审计并触发配置快照刷新。
 5. **指定库分工**：Cockatiel（熔断/重试/超时/并发隔离/回退）、rate-limiter-flexible（限流/配额）、P-Queue（队列/并发/优先级）、Undici（连接池/超时/取消）、Croner（窗口重置/探测/清理）、prom-client + HdrHistogramJS（观测）、Decimal.js（配额/成本数值）。
 
 ## 2. 策略层次与执行顺序
@@ -35,8 +35,8 @@
 ```
 
 - 多个配额规则同时生效：任一 HARD 规则超限即拒绝（返回配额错误）；SOFT 仅记录告警事件/日志并继续。多条限流规则若同时配置，按最严格可用量（先检查全部，任一不足即拒，返回最先/最严格规则信息）。
-- 规则来源：`client.config_json` 中的 `quotaRules[]` / `rateLimitRules[]`（作为网关配置随 ConfigSnapshot 发布，含 revision；规则带内部 id/status）；路由/供应商级规则可在快照字段扩展；全局默认（如系统默认 RPM/TPM/并发）由框架 Settings（`nexmux.service`）或部署配置提供。
-- 所有判定在**请求开始时读取当次快照**；规则变更随 `config_revision` 原子生效；在途请求使用旧快照规则（一致性边界清晰）。
+- 规则来源：`client.config_json` 中的 `quotaRules[]` / `rateLimitRules[]`（作为网关配置随 ConfigSnapshot 下发；规则带 `quotaRuleId`/`rateLimitRuleId` 与 status）；路由/供应商级规则可在快照字段扩展；全局默认（如系统默认 RPM/TPM/并发）由框架 Settings（`nexmux.service`）或部署配置提供。
+- 所有判定在**请求开始时读取当次快照**；规则变更触发快照重建，Runtime 检测到 `snapshotHash` 变化后原子切换；在途请求使用旧快照规则（一致性边界清晰）。
 
 ## 3. 组件与实现映射
 
@@ -149,7 +149,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 ### 6.3 限流/配额存储键与参数
 
 - Key 命名隔离：`nmx:rl:{ruleId}:{dimension}:{value}`（RPM/TPM）、`nmx:quota:{ruleId}:{clientId}:{windowStart}`、`nmx:conc:{scope}:{id}`；带 TTL 自动过期（窗口长度 + 余量）。
-- 配置缓存：规则快照随 ConfigSnapshot 下发（`serviceSettings`/`clients.rules`），运行时按规则 id 懒创建 limiter 缓存，revision 变更时清理/重建（或 key 含 revision 便于隔离/清理）；
+- 配置缓存：规则快照随 ConfigSnapshot 下发（`serviceSettings`/`clients.rules`），运行时按规则 id 懒创建 limiter 缓存，`snapshotHash` 变更时清理/重建（或 key 含 snapshotHash 便于隔离/清理）；
 - Redis 故障降级：捕获后端错误（`RateLimiterRedis` storeClient error），切换本地 `RateLimiterMemory` 或跳过（按配置），指标/日志告警；不得因 Redis 慢/挂阻塞请求超时（设置 Redis 超时/熔断）；恢复后逐步回归共享存储。
 - 测试：固定时间/假时钟测试窗口重置、边界（正好 limit）、突发、多实例共享（Redis 容器/内存模拟）、TPM 估算差量、并发释放、Redis 故障降级。
 
@@ -169,7 +169,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 
 - 优先级：客户端显式规则 > 部署默认规则 > 全局默认保底；多条规则同时校验，任一 HARD 拒绝即拒；错误响应包含被触发的规则类型/名称（不泄露内部阈值细节给不可信客户端？可返回 `Retry-After`/限额头，错误信息不暴露其他客户数据）。
 - 配置来源与版本：`client.config_json` 的 `quotaRules[]`/`rateLimitRules[]` 及全局默认随 ConfigSnapshot 发布；控制台编辑实时校验数值范围（limit>0、cycle 合法、metric 枚举等），网关配置保存后新请求生效；在途请求继续旧规则结算（计费/配额消耗写入时关联快照规则 id/版本，避免规则变更导致结算丢失）。
-- 规则变更审计：保存/启停/删除配额限流规则通过 Comlino Audit 记录（资源类型 Client，动作含规则变更）并更新 config revision。
+- 规则变更审计：保存/启停/删除配额限流规则通过 Comlino Audit 记录（资源类型 Client，动作含规则变更）并触发配置快照刷新。
 - 规则与服务设置的超时/重试/熔断参数：默认值集中定义（如 `nm-core` 常量/配置 schema），可按 Provider/Route/框架 Settings（nexmux.service.*）覆盖；优先级明确（Route > Provider > 全局默认 > 内置兜底）。
 
 ## 9. 可观测与告警

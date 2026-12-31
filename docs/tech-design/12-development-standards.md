@@ -13,7 +13,7 @@
   - 表数量不多、单表不过宽：无独立查询需求的值对象/快照/子项（定价档位与时段、路由规则/意图/策略参数、请求尝试/决策/成本快照、配额/限流规则参数）内聚为 JSON 列，不为"范式正确"拆成一堆小表；
   - 安全凭证/大字段/独立生命周期数据独立成表（如 `provider_credential`、`client_app_key`、`request_payload`）；路由成员/客户端规则等聚合内配置进所属主表 `config_json`，不单独拆关联表/规则表；
   - 大字段与生命周期不同（Prompt/Response 正文）独立表（`request_payload`），避免主表膨胀；
-  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 16 张表清单为基线，新增需说明理由。
+  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 15 张表清单为基线，新增需说明理由。
   - 模型相关不得新增 `model`/`model_catalog` 逻辑资产表：`provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 按 `model_family` 只读聚合；路由成员直接引用 `providerModelId`；成本/售价用 `price_book`（COST/SELL）版本化，不建 `model_price`。
 - **务实分层**：领域服务/实体/Mapper 等遵循 Comlino 规范，但不为形式过度设计模式（无独立行为的类/包装/接口不加；一个能力保持单一清晰边界即可）。
 
@@ -91,12 +91,12 @@ pnpm exec comlino extension explain packages/nm-console
 - 数据域：Nexmux 平台全局表路由声明 `dataScope: { require: 'none', reason: '...' }` 并使用 `globalRepository`；不得绕过仓储直接使用 `EntityManager`/`db.raw`；租户过滤（如需）显式写。
 - 请求校验：请求 DTO + JSON Schema（ApiRegistry `schema`）与 Zod/领域校验一致；外部输入不信任；错误使用 `ValidationError`/领域状态码。
 - 错误：业务错误用 `<Feature>Codes`（`domain/status/`）与统一 HTTP 映射；框架码不重复定义；错误消息面向用户可读但不泄露内部/密钥/上游敏感信息。
-- 写操作：事务包裹业务写 + 审计 + `config_revision` 发布；幂等/乐观锁按接口设计（`version`/`Idempotency-Key`）；冲突返回 409 `RESOURCE.VERSION_CONFLICT`；删除/停用前引用校验。
+- 写操作：事务包裹业务写 + 框架审计；影响运行时配置的写成功后使配置快照缓存失效（`snapshotHash` 变化），不设 `config_revision` 表/全局修订号；幂等/乐观锁按接口设计（`version`/`Idempotency-Key`）；冲突返回 409 `RESOURCE.VERSION_CONFLICT`；删除/停用前引用校验。
 - 观测：端点错误/耗时统一日志/指标；密钥/正文不可进日志；审计写失败必须使业务失败/回滚（强一致场景）或可靠补偿。
 
 ### 4.4 数据与迁移
 
-- 实体位于 `nm-core`；表名/列名 snake_case；主键策略（`id` `varchar(40)` + 前缀）、审计列、状态字段、JSON 类型按 [02 文档](./02-data-model-and-entity-design.md)。
+- 实体位于 `nm-core`；表名/列名 snake_case；**遵循 Comlino 库表结构规范**：业务命名主键 `<entity>_id`（禁止裸 `id`），`varchar(32)`（`FIELD_LENGTH.id`），值为 `<3 位 prefix>_<12 位 Base36 Snowflake>`（总长 16，每个实体唯一 3 位 `static idPrefix()`）；字符串长度仅 2 的幂（`8/16/32/64/128/256/512/1024`）；外键/引用列 `<entity>_id` + 逻辑关联（无物理 FK）；审计列、状态字段、JSON 类型按 [02 文档](./02-data-model-and-entity-design.md)。
 - 迁移位于 `nm-core/migrations/{sqlite,mysql}/`；**开发/测试环境使用嵌入式 SQLite，正式环境使用 MySQL**；双引擎迁移同步并保持语义一致；禁止修改已发布迁移；命名/执行遵循 Comlino 数据库迁移规范；迁移独立部署执行（生产禁止启动自动建表/迁移）。不在本项目引入 PostgreSQL。
 - 索引/约束：唯一索引覆盖业务唯一键；外键关联尽量用应用层 + 查询索引（或按框架规范）；大表时间索引/分区；新增查询必须评估执行计划/索引。
 - repository 单元测试使用 SQLite 内存/临时文件库；CI 使用 MySQL 容器验证 MySQL 迁移与关键查询；测试数据隔离/回滚；同一查询/约束在 SQLite 与 MySQL 双引擎测试通过。
@@ -145,7 +145,7 @@ pnpm exec comlino extension explain packages/nm-console
 | --- | --- | --- | --- |
 | 单元测试 | 领域 Model/Service 规则、计费/路由策略/协议转换、客户端组件逻辑 | Vitest，`test/` 与源码同包 | 覆盖边界/错误分支；纯函数优先；不依赖网络/真实时钟（假时钟/注入） |
 | 契约测试 | 页面 YAML ↔ `/api/d/**` 端点、资源目录/打包、扩展四文件一致性、OpenAPI schema | `nm-console/test/contract.test.ts`、`mock-endpoints.test.ts`、schema 测试 | 新页面/端点必须更新契约；页面引用的所有 API 必须注册；权限声明存在 |
-| 集成测试 | 网关管线（Mock 上游 SSRF/流式/错误/超时/重试/熔断/限流/配额）、快照发布刷新、DB 仓储/迁移（SQLite 内存 + MySQL 容器） | `nm-runtime/test`、`nm-core/test` | 覆盖成功/失败/取消/边界；配置 revision 原子生效/失败保留旧快照 |
+| 集成测试 | 网关管线（Mock 上游 SSRF/流式/错误/超时/重试/熔断/限流/配额）、快照发布刷新、DB 仓储/迁移（SQLite 内存 + MySQL 容器） | `nm-runtime/test`、`nm-core/test` | 覆盖成功/失败/取消/边界；`snapshotHash` 条件拉取/原子切换/失败保留旧快照 |
 | 端到端/浏览器 | 关键页面流程（登录、供应商接入、路由编排、网关创建/对话、监控看板、框架用户/角色页面复用） | Playwright/ego-browser 或现有验收脚本 | 至少验证页面可加载、关键交互/文案/无控制台错误；SSE/长流场景稳定 |
 | 性能/压测 | 网关吞吐/延迟/并发/内存、SSE 并发、限流开销、聚合查询/索引 | k6/autocannon 等（可选） | 建立基线并纳入发布前检查；回归对比 |
 | 安全测试 | 权限矩阵、密钥不泄漏（日志/响应/监控）、SSRF、越权、脱敏、注入/超长输入 | 单测 + 手工/扫描 | 每次权限/认证/凭证改动必跑；生产前渗透自测 |
@@ -169,7 +169,7 @@ pnpm exec comlino extension explain packages/nm-console
 ### 9.2 评审清单（PR / Review）
 
 - 边界：是否放在正确包/feature？是否引入禁止依赖（console↔runtime、core→HTTP/UI、client→server）？
-- 架构：是否以 Cordis component/extension 方式接入？端点是否走 ApiRegistry 并声明 access/schema/resource？配置变更是否走 revision/快照/审计？
+- 架构：是否以 Cordis component/extension 方式接入？端点是否走 ApiRegistry 并声明 access/schema/resource？配置变更是否提交审计并正确触发快照失效/刷新？
 - 数据：实体/索引/迁移 SQLite/MySQL 双引擎？事务/并发/幂等？查询是否走索引/避免 N+1？大表/分区/清理？
 - 运行时：热路径是否零 DB？超时/取消/资源释放？熔断/重试/限流语义与错误映射？流式首 token 后不重试？并发/队列有界？
 - 安全：密钥/凭证不泄漏？权限四层？SSRF/输入校验/脱敏/审计？AppKey 生命周期正确？
@@ -183,7 +183,7 @@ pnpm exec comlino extension explain packages/nm-console
 - [ ] 设计文档（本目录对应文档）已更新并评审
 - [ ] 包/feature 目录骨架完整（feature-first）
 - [ ] Cordis component/extension 装配与清理正确
-- [ ] 端点：ApiRegistry、access/schema/resource、错误码、审计、revision
+- [ ] 端点：ApiRegistry、access/schema/resource、错误码、审计、快照刷新（`snapshotHash`）
 - [ ] 数据：实体/仓储/服务/迁移（SQLite 开发 + MySQL 生产）/索引
 - [ ] 前端：页面 YAML、客户端组件/样式/文案、权限声明、空态/loading
 - [ ] 测试：单元/契约/集成/权限/浏览器验收通过

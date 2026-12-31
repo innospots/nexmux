@@ -46,7 +46,7 @@ flowchart TB
   subgraph CORE["领域核心 nm-core"]
     DOM["领域模型 · 值对象 · 状态码 · 契约"]
     REPO["Repository 接口（MikroORM 实现）"]
-    SNAP["Config Snapshot Builder / Revision"]
+    SNAP["Config Snapshot Builder / Snapshot Service"]
     PLUGC["插件契约（Provider / Tool / PromptSkill / Monitor / Middleware / Strategy / Pricing / Observer / Notifier / Page&Slot）"]
     BILL["计费 / 用量 / 价格核算（decimal.js）"]
   end
@@ -76,8 +76,8 @@ flowchart TB
   CSVC --> BILL
   CSVC --> SNAP
   REPO --> DB
-  SNAP -->|发布 config_revision| DB
-  SNAPR -->|按 revision 拉取/监听| DB
+  SNAP -->|从配置表/框架 Settings 构建快照| DB
+  SNAPR -->|按 snapshotHash 拉取/条件请求| SNAP
   SNAPR --> ROUTE
   AUTH --> ROUTE
   ROUTE --> POLICY
@@ -113,7 +113,7 @@ flowchart TB
 | Access / Gateway | `nm-core` | Client（主数据 + `config_json` 含路由授权/配额/限流规则）、ClientAppKey（独立 Key 数据）、ClientTemplate | 网关鉴权材料、配置快照、策略规则快照（用量窗口不落表） |
 | Ops / 观测 | `nm-core` | RequestLog（标量 + usage/cost/trace JSON）、RequestPayload、MetricAggregate、AlertRule/Event | 查询/聚合/采集入口 |
 | Audit / IAM | **Comlino 基础框架**（不在 `nm-core` 重复定义） | Identity/User/Role/Grant/Binding/ResourceCatalog/LoginAudit/Audit | 框架 API/UI；Nexmux 仅注册资源码并调用框架审计服务提交业务事件 |
-| Settings | `nm-core` + 框架 Settings | ConfigRevision（Nexmux 配置修订）；服务设置/外观设置复用 Comlino 框架 Settings 表与服务 | 设置读写（框架）、配置修订发布；不建自有设置表 |
+| Settings | `nm-core` + 框架 Settings | 服务设置/外观设置复用 Comlino 框架 Settings 表与服务；不建自有设置表/配置修订表 | 设置读写（框架）、配置快照构建（内容 hash 标识） |
 | Runtime | `nm-runtime` | Gateway pipeline、ProtocolAdapter、StrategyExecutor、PolicyEngine、LiveTelemetry | `/v1/**`、内部插件 registry、实时指标快照 |
 
 ## 3. 核心链路
@@ -129,13 +129,13 @@ Pactor 页面
   → nm-console endpoint → feature service
   → nm-core domain service → Repository（MikroORM）→ DB（事务）
   → 通过 Comlino Audit 记录业务事件（actor/action/resource/before/after/diff/requestId）
-  → 若影响运行时配置：递增 config_revision 并生成新 Snapshot
+  → 若影响运行时配置：使配置快照缓存失效（下次构建得到新 snapshotHash）
   → 返回 VO（脱敏）
 ```
 
 约束：
-- 写配置必须在同一事务内更新业务表、写入 `config_revision`，并向 Comlino Audit 提交脱敏审计事件；失败整体回滚或可靠补偿。
-- 管理面写操作不直接通知 Runtime 进程；由 Runtime 按修订号/事件感知并原子切换快照。
+- 写配置必须在同一事务内更新业务表，并向 Comlino Audit 提交脱敏审计事件；失败整体回滚或可靠补偿。不设 `config_revision` 表/全局修订号。
+- 管理面写操作不直接通知 Runtime 进程；写后使内存快照缓存失效，由 Runtime 轮询/条件请求感知 `snapshotHash` 变化并原子切换。
 - 删除/停用须做引用校验（如存在关联模型、路由引用、网关授权时给出业务错误），并在确认弹窗展示影响范围。
 
 ### 3.2 数据面模型调用链路
@@ -145,7 +145,7 @@ Pactor 页面
   → /v1/** HTTP 进入 Fastify（Runtime 壳）
   → 请求上下文初始化：requestId / traceparent / 开始时间 / 客户端 IP / 协议
   → AppKey 鉴权（Authorization / x-api-key）→ 绑定 Client（网关）
-  → 读取 Snapshot（revision 固定到本次请求）
+  → 读取 Snapshot（本次请求固定使用同一 snapshotHash）
   → 限流 / 配额预检（Client + 规则；rate-limiter-flexible）
   → 解析请求模型标识（对外模型 ID / alias）→ 匹配 Route
   → 路由规则匹配（RuleMatcher）+ 策略排序（RoutingStrategy）→ 候选成员序列
@@ -163,7 +163,7 @@ Pactor 页面
 - **只读内存快照**：配置、路由、规则、Provider 元数据、模型定价在内存中；数据库不在请求热路径。
 - **有界与隔离**：上游请求通过 Undici 连接池；Provider/并发有界；P-Queue 控制排队；超时/熔断/重试全部通过 Cockatiel 策略执行。
 - **写后异步**：日志/指标/计费记录异步落库与导出，失败不阻塞响应；对丢弃计数可观测。
-- **请求级上下文**：携带 requestId/traceId/routeRevision；任何插件 hook 仅见必要字段，密钥不进入日志/事件/响应。
+- **请求级上下文**：携带 requestId/traceId/routeVersionId；任何插件 hook 仅见必要字段，密钥不进入日志/事件/响应。
 
 ### 3.3 实时路由监控链路
 
@@ -189,16 +189,16 @@ Runtime 请求完成/失败/切换
 
 - Runtime 热路径不能逐条查表，也不能因 Console/DB 抖动影响调用。
 - 配置修改（供应商凭证、模型目录/成本价、售价方案、路由规则、网关限流/配额）需要原子生效、可追溯、可回滚。
-- 多实例 Runtime 必须对同一 `config_revision` 达成一致视图。
+- 多实例 Runtime 必须对同一份配置达成一致视图：以**内容寻址的 `snapshotHash`** 作为快照身份，不设 `config_revision` 表/全局修订号。
 
-### 4.2 修订模型
+### 4.2 快照模型（内容 hash 标识）
 
-- 每次配置写事务产生新的 `config_revision`（单调递增整数 + 校验重/hash + 发布者/时间/摘要）。
-- `SnapshotBuilder` 以 revision 为界构建不可变快照：
+- 配置快照不持久化为独立业务表：`SnapshotBuilder` 从配置表（provider/provider_model/price_book/route/route_version/client/client_app_key/plugin_instance 等）与框架 Settings 构建完整快照，并按规范化 JSON 计算 `snapshotHash`（SHA-256）；同内容必得同 hash。
+- 无全局递增修订号；每次构建结果包含 `snapshotHash` 与 `generatedAt`：
 
 ```ts
 interface ConfigSnapshot {
-  revision: number
+  snapshotHash: string                              // 规范化内容 SHA-256（快照身份/条件请求 ETag）
   generatedAt: string
   providers: Record<string, ProviderSnapshot>       // 含 baseUrl、protocol、advanced 配置（不含明文密钥）
   credentials: Record<string, CredentialRefSnapshot> // 仅引用/元数据，Key 明文不进入快照
@@ -213,21 +213,22 @@ interface ConfigSnapshot {
 ```
 
 - Snapshot 中**不包含** Provider 明文 API Key / AppKey Secret 明文；凭证由 `CredentialRef` 指向受控的 SecretStore，在请求时按引用解析（内存缓存加密材料/可解密缓存策略，见 [安全与权限设计](./10-security-and-permissions.md)）。
-- 输入校验/引用校验在构建快照前完成；若快照构建失败，**不替换旧快照**，修订状态记录失败并告警。
+- 输入校验/引用校验在配置写入与构建快照前完成；若快照构建失败，**不替换旧快照**，保留上一份有效快照并告警。
+- 多 Console 实例从同一数据库构建得到同一 `snapshotHash`；Console 可短 TTL 缓存构建结果，配置写成功后使本实例缓存失效（其他实例最迟在 TTL 后一致）。
 
-### 4.3 发布与刷新
+### 4.3 发布与刷新（Console 提供，Runtime 拉取）
 
 | 步骤 | 管理面（nm-console） | 数据面（nm-runtime） |
 | --- | --- | --- |
-| 1 | 配置写事务提交 + `config_revision+1` + 框架审计事件 | — |
-| 2 | `SnapshotBuilder.build(revision)` 校验并生成不可变快照 | — |
-| 3 | 持久化 `config_revision`（含 `snapshot_hash`/状态；可选写入 `config_snapshot` 表便于回放） | — |
-| 4 | — | 定时（默认 2s）检查 `config_revision`/或收到事件通知；发现新 revision 拉取并构建/反序列化 |
-| 5 | — | 原子替换 `currentSnapshot`（`revision` 校验成功才切换）；失败保留旧快照并上报指标/日志 |
-| 6 | 页面显示当前生效 revision | 响应头/监控指标暴露 `nexmux_config_revision` |
+| 1 | 配置写事务提交 + 框架审计事件 + 标记快照缓存失效 | — |
+| 2 | 按需构建快照并校验（引用/结构/价格方案 purpose 等），计算 `snapshotHash` | — |
+| 3 | 通过内部接口 `GET /internal/config/snapshot` 提供快照；`ETag` = `snapshotHash`；请求带 `If-None-Match` 且一致时返回 304 | — |
+| 4 | — | 定时（默认 2s）或收到失效事件后条件请求快照；hash 未变（304）则保持当前快照 |
+| 5 | — | hash 变化：校验/反序列化新快照 → 原子替换 `currentSnapshot`；失败保留旧快照并上报指标/日志 |
+| 6 | 诊断接口展示当前构建的 `snapshotHash`/`generatedAt` | 响应头（可选 `x-nexmux-config-hash`）/监控指标/诊断展示已加载 `snapshotHash` |
 
-- 支持**回滚**：将历史快照内容复制为新 revision 发布，Runtime 不感知"回滚"差异，框架审计记录原因。
-- 配置发布采用 `config_revision` + 事件/轮询；不引入在线热装扩展，扩展配置变更仍通过 Comlino 扩展生命周期重启生效。
+- **回滚**：不做全局快照回滚。通过业务版本能力回滚（路由 `route_version` 回滚生成新版本、价格方案以新版本重新发布等），随后快照 `snapshotHash` 变化并由 Runtime 切换；框架审计记录原因。
+- 配置刷新采用**条件轮询 + 可选事件通知**（Redis pub/sub 仅作提前唤醒，不承担一致性）；`snapshotHash` 才是最终一致性依据。不引入在线热装扩展，扩展配置变更仍通过 Comlino 扩展生命周期重启生效。
 
 ## 5. 部署拓扑与扩展性
 
@@ -237,7 +238,7 @@ interface ConfigSnapshot {
 | --- | --- | --- |
 | 本地开发/测试 | 单进程 `apps/shell`（Vite middleware + Fastify + SQLite 嵌入式数据库/Mock） | 开发测试环境统一使用嵌入式 SQLite（文件/内存）；当前第一阶段为 SQLite 基线 + Mock，便于调试 |
 | 生产最小部署 | `console` 1~N 副本 + `gateway` 1~N 副本 + MySQL | 正式环境数据库统一使用 MySQL；管理面无状态（session 存共享存储），网关无状态（配置快照内存，指标/日志外发） |
-| 多实例网关 | 多 gateway 副本 + 共享 MySQL + 可选 Redis | 限流/配额可用 Redis 共享；配置快照按 revision 刷新；实时流水通过 Redis Stream/中心 Collector 汇总 |
+| 多实例网关 | 多 gateway 副本 + 共享 MySQL + 可选 Redis | 限流/配额可用 Redis 共享；配置快照按 `snapshotHash` 条件拉取刷新；实时流水通过 Redis Stream/中心 Collector 汇总 |
 
 ### 5.2 职责与状态
 
@@ -259,7 +260,7 @@ interface ConfigSnapshot {
 | 上游 Provider 故障/限流 | 该模型/供应商调用失败或延迟升高 | Cockatiel 熔断/超时/重试（仅可重试场景）+ 路由 Failover 下一候选；`429/5xx` 返回 OpenAI 兼容错误；指标/告警 |
 | Redis 不可用（可选依赖） | 共享限流/多实例实时事件降级 | 本地限流兜底（策略可配置 fail-open/fail-closed），记录降级指标；不阻塞核心调用路径 |
 | 插件异常/超时 | 可能拖慢/污染请求 | Hook 分阶段超时 + 隔离 + 熔断/禁用（连续失败）；Observer 异步有界队列；插件失败不改变核心鉴权/计费 |
-| 配置快照更新失败 | 新配置不生效 | 保留旧快照并告警；修订状态标记失败；不影响在途/新请求 |
+| 配置快照更新失败 | 新配置不生效 | 保留旧快照并通过指标/日志/诊断告警；已发布配置不丢失；不影响在途/新请求 |
 | 流式响应中断 | 客户端收到不完整流/错误事件 | 记录 unfinished/cancelled 与用量（已产生部分），释放上游连接与并发名额；不允许首 token 后重试/切换 |
 
 ## 7. 关键架构决策（ADR 摘要）
@@ -267,13 +268,13 @@ interface ConfigSnapshot {
 | 决策 | 选择 | 理由 | 代价/约束 |
 | --- | --- | --- | --- |
 | 演进形态 | 模块化单体 + 双壳（方案 A） | 当前团队规模与阶段匹配；边界清晰；后续可拆 | 需严格包边界与快照一致性 |
-| 配置一致性 | 版本化不可变快照 + revision 轮询/事件 | 热路径零 DB 查询；原子切换；可回滚 | 需要 SnapshotBuilder 与失效规则 |
+| 配置一致性 | 版本化不可变快照 + `snapshotHash` 条件轮询/事件 | 热路径零 DB 查询；原子切换；不设 `config_revision` 表，避免全局修订号与并发写编号瓶颈 | 需要确定性 SnapshotBuilder、缓存失效与差异诊断能力 |
 | 前后端边界 | Pactor 页面 DSL + 管理 API；Runtime 独立 `/v1/**` | 遵循基础框架；管理页面与运行时隔离 | 两套 API 契约需分别维护与测试 |
 | 插件模型 | Comlino Extension + Cordis Service/契约 registry | 复用生态，受信进程内，统一生命周期 | 插件无法强沙箱隔离，需要超时/熔断/审计 |
 | 可观测 | Pino + prom-client + HdrHistogramJS + OTel trace 兼容 | 指定选型；日志/指标/实时直方图覆盖 | 指标标签基数治理要求高 |
 | 治理库 | Cockatiel + P-Queue + rate-limiter-flexible | 分治：韧性策略/排队/限流配额 | 多库组合需统一抽象与测试 |
 | 模型目录与选路 | 不建逻辑模型/ModelCatalog 表；`provider_model` 即供应商模型目录，按 `model_family` 聚合为只读目录视图；路由成员直接引用 `providerModelId` | 选路只有路由一层，避免路由与逻辑模型两级选路重复；供应商目录与可调用实例一致 | 跨供应商同型号统一展示/默认参数靠 `model_family` 约定与模板，不保存全局主数据 |
-| 定价模型 | 成本价属 `provider_model`（引用 COST `price_book` + `cost_rate`）；售价属路由/成员（引用 SELL `price_book`）；价格方案版本化 | 保留供应商真实成本差异；统一对外售价通过共享 SELL 方案实现，不强制挂逻辑模型；历史按请求快照可追溯 | 需要维护价格方案版本与生效/激活流程，改价递增 revision |
+| 定价模型 | 成本价属 `provider_model`（引用 COST `price_book` + `cost_rate`）；售价属路由/成员（引用 SELL `price_book`）；价格方案版本化 | 保留供应商真实成本差异；统一对外售价通过共享 SELL 方案实现，不强制挂逻辑模型；历史按请求快照可追溯 | 需要维护价格方案版本与激活流程，改价触发快照重建 |
 | 数据存储 | 开发/测试：嵌入式 SQLite；生产：MySQL（MikroORM 双引擎） | 开发环境零外部依赖、嵌入式运行；生产使用 MySQL 承载多实例与容量要求；保持 SQLite/MySQL 行为一致 | 双引擎 SQL/JSON/迁移差异需测试覆盖，不引入 PostgreSQL |
 
 ## 8. 阶段落地路径与验收

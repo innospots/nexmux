@@ -15,7 +15,7 @@
 | 序号 | 文档 | 主题 | 主要内容 |
 | --- | --- | --- | --- |
 | 01 | [整体架构设计](./01-overall-architecture.md) | 架构与技术方案 | 运行面划分、`nm-core` / `nm-console` / `nm-runtime` / `apps/*` 关系、配置快照与发布、部署拓扑、核心链路、故障隔离、阶段演进 |
-| 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 务实建模原则（表数量可控/单表不过宽）、16 张业务表清单（`provider_model` 即供应商模型目录、按 `model_family` 的只读 ModelCatalog、`price_book` 成本/售价方案、路由内成员直连 `providerModelId`、客户端主数据+配置+Key、请求日志聚合 JSON、框架 Settings 复用等建模理由；含 `plugin_instance`）、合并后的字段/索引/状态机、JSON 结构、SQLite/MySQL 双引擎迁移；登录日志/操作审计/用户角色权限/设置复用 Comlino 基础框架不建表 |
+| 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 务实建模原则（表数量可控/单表不过宽）、15 张业务表清单与 `price_book` 关联/使用说明（`provider_model` 即供应商模型目录、按 `model_family` 的只读 ModelCatalog、`price_book` COST/SELL 价格方案、路由内成员直连 `providerModelId`、客户端主数据+配置+Key、请求日志聚合 JSON、框架 Settings 复用；业务命名主键/`varchar(32)`/2 的幂长度等 Comlino 库表规范；含 `plugin_instance`）、合并后的字段/索引/状态机、JSON 结构、SQLite/MySQL 双引擎迁移；登录日志/操作审计/用户角色权限/设置复用 Comlino 基础框架不建表 |
 | 03 | [模块划分与包结构](./03-module-and-package-structure.md) | 模块与包结构 | workspace 布局、feature-first 目录、各包职责与依赖方向、`plugin-sdk` 包、模块边界与导入规则、构建产物 |
 | 04 | [接口与契约设计](./04-api-and-interface-design.md) | 接口设计 | 管理面 `/api/d/**` 与数据面 `/v1/**`、统一响应/错误码、DTO 与 Zod Schema、分页/幂等/并发控制、SSE 流式协议、插件配置/授权/工具/页面接口、OpenAPI 与页面契约 |
 | 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | Comlino Extension / Cordis Component / Pactor Module；`plugin/` 内置插件目录（providers/tools/monitors/middleware）；四类插件统一基础机制与差异实现（供应商含订阅授权、工具/技能、监控、中间件）；页面作为任意插件可选通用能力（页面/插槽/工具页）；`@nexmux/plugin-sdk` 封装/安装后 setup 表单与 OAuth/API Key 授权；NPM/Git 安装；隐私搜索示例 |
@@ -83,7 +83,7 @@
 - **四类插件 + 通用页面能力**：不同插件类型有各自的接口/执行机制（供应商适配与订阅授权、工具/技能、监控采集、中间件拦截），但共用统一的扩展交付、SDK 定义、registry 注册/清理、资源码、诊断与配置/授权状态机制；**页面不是独立插件类型**，任何插件有需要都可以按框架插件体系声明页面/插槽/工具页。
 - **安装后设置/授权**：需要初始化的插件声明 `setup` 字段与 `auth`（API Key/校验、OAuth2 点击授权/设备码/自定义）；状态与加密凭据引用于 `plugin_instance`，Console 插件中心渲染设置表单与授权按钮，未 READY 前不启用运行时能力。
 - **基础框架复用**：用户、角色/权限、登录日志、操作审计复用 Comlino IAM/Identity/Audit/LoginAudit；服务设置/外观设置复用框架 Settings（不建独立表）；不重复建表/接口/页面后端。
-- **建模要点**：不设逻辑模型/ModelCatalog 表——`provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 是按 `model_family` 聚合的只读视图；路由成员直接引用 `providerModelId`（成员内聚 `route.config_json`，成员级可覆盖售价方案）；成本价属 `provider_model`（引用 COST `price_book`+`cost_rate`），售价属路由/成员（引用 SELL `price_book`），价格方案版本化；客户端分主数据+`config_json`（路由授权/配额/限流规则）+独立 `client_app_key`；配额窗口不落表（运行时/日志聚合）；总表数 16。
+- **建模要点**：不设逻辑模型/ModelCatalog 表——`provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 是按 `model_family` 聚合的只读视图；路由成员直接引用 `providerModelId`（成员内聚 `route.config_json`，成员级可覆盖售价方案）；成本价属 `provider_model`（引用 COST `price_book`+`cost_rate`），售价属路由/成员（引用 SELL `price_book`），价格方案版本化；客户端分主数据+`config_json`（路由授权/配额/限流规则）+独立 `client_app_key`；配额窗口不落表（运行时/日志聚合）；不设 `config_revision` 表，快照以 `snapshotHash` 标识；总表数 15。
 
 ## 5. 当前阶段到目标架构的演进
 
@@ -102,11 +102,10 @@
 | --- | --- |
 | Console（管理面） | 管理控制台与 `/api/d/**` 管理 API，基于 Comlino Admin realm，负责配置、权限、审计、观测查询 |
 | Runtime / Gateway（数据面） | 对外 `/v1/**` 模型网关；读取配置快照，执行鉴权/路由/限流/熔断/协议适配/计费采集 |
-| Snapshot（配置快照） | `nm-core` 生成的不可变配置视图（供应商、模型、路由、网关、策略、密钥引用等），带 `config_revision` |
+| Snapshot（配置快照） | `nm-core` 从配置表与框架 Settings 生成的不可变配置视图（供应商、供应商模型、价格方案、路由、网关、策略、密钥引用等），以内容 hash `snapshotHash` 标识 |
 | 双壳（目标） | 目标部署的两个运行单元：管理面 Console 壳与数据面 Gateway 壳；第一阶段由 `apps/shell` 统一装配 |
 | 扩展（Extension） | Comlino 不可变制品（tgz + lock），包含后端 Cordis Component、前端 Pactor Module、资源与配置声明 |
 | 插件（Plugin） | 在扩展内或独立扩展中通过 Cordis 服务注册到 `nm-core` 契约扩展点（provider-adapter、gateway-middleware 等） |
-| Config Revision | 配置发布修订号；配置写入成功后递增，Runtime 按修订号刷新快照 |
 | Observer | 请求完成后接收用量/成本/耗时事件的插件扩展点（异步、不可修改响应） |
 | Live Monitor | 路由监控实时看板的数据通道：内存环形缓冲 + 滑动窗口 + SSE/轮询查询 |
 | 管理面页面契约 | Pactor 页面 YAML 中 `dataSources` 与 `/api/d/**` 端点的映射约束，由 `contract.test.ts` 校验 |

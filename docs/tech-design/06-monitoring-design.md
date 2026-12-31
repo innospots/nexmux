@@ -12,9 +12,9 @@
 2. 以【Prometheus 指标（prom-client） + 实时滑动窗口（HdrHistogramJS） + Pino 结构化日志 + OpenTelemetry 兼容 Trace】为核心，满足：
    - 实时看板：每 3 秒可读的 RPM、成功率、P95 延迟、吞吐趋势、路由执行状态与实时流水；
    - 历史分析：按天/小时聚合的请求量、Token、成本、成功率、Failover；
-   - 告警与排障：熔断/限流拒单、队列积压、上游错误、配置修订不一致；
+   - 告警与排障：熔断/限流拒单、队列积压、上游错误、配置快照不一致；
    - 低开销：热路径只记录小对象/计数，不在响应线程做重 IO。
-3. 指标、日志、Trace 三者通过 `requestId` / `traceId` / `routeCode` / `configRevision` 关联。
+3. 指标、日志、Trace 三者通过 `requestId` / `traceId` / `routeCode` / `routeVersionId` 关联；当前配置快照以 `snapshotHash` 标识。
 
 非目标：不引入独立 APM 厂商 SDK 绑定；不记录 Prompt/Response 正文到监控系统（正文仅在请求日志按策略留存）。
 
@@ -22,7 +22,7 @@
 
 ```text
                  ┌────────────────────────── nm-runtime ──────────────────────────┐
-  HTTP /v1/** ──▶│ RequestContext (requestId, traceparent, routeRevision)            │
+  HTTP /v1/** ──▶│ RequestContext (requestId, traceparent, routeVersionId)            │
                  │   │                                                            │
                  │   ├─ metrics: prom-client counters/histograms (内置 Registry)   │
                  │   ├─ timers: HdrHistogramJS rolling window (1s/5s/60s)          │
@@ -83,7 +83,9 @@
 | `nexmux_retry_total` | Counter | `provider, model, reason` | 重试次数（与 attempts 互补） |
 | `nexmux_sse_connections` | Gauge | `protocol` | 当前 SSE 活跃连接数 |
 | `nexmux_sse_events_total` | Counter | `protocol, type(delta|done|error|heartbeat)` | SSE 事件计数 |
-| `nexmux_config_revision` | Gauge | `component(console|gateway)` | 当前加载/生效的配置修订号（多实例对比/告警） |
+| `nexmux_config_snapshot_loaded` | Gauge | `component(console|gateway)` | 是否已加载有效 ConfigSnapshot（1/0） |
+| `nexmux_config_snapshot_generated_timestamp_seconds` | Gauge | `component(console|gateway)` | 当前快照生成时间（Unix 秒；长时间不更新可告警） |
+| `nexmux_config_snapshot_refresh_failures_total` | Counter | `component(console|gateway), reason(build|fetch|validate)` | 快照构建/拉取/校验失败次数 |
 | `nexmux_observer_events_total` | Counter | `observer, result(ok|dropped|error)` | Observer 派发结果 |
 | `nexmux_observer_dropped_total` | Counter | `observer, reason(queue_full|timeout)` | 丢弃计数（严禁阻塞响应） |
 | `nexmux_provider_health` | Gauge | `provider, status(healthy|degraded|down)`（可用 1/0 分指标） | 健康探测状态 |
@@ -216,10 +218,10 @@ interface LiveSnapshot {
   - 网关 P95 5 分钟 > 5000ms（warning）；
   - 熔断器 open 持续 N 秒 / 切换次数异常；
   - 限流/配额拒绝率突增；
-  - 配置修订落后：`nexmux_config_revision{component="gateway"}` 小于 Console/期望 revision（或各实例 revision 不一致）；
+  - 配置快照过期/刷新失败：`nexmux_config_snapshot_generated_timestamp_seconds` 长时间未更新、`nexmux_config_snapshot_refresh_failures_total` 增长；或 `/api/d/monitor/health` 显示 Gateway 已加载 `snapshotHash` 与 Console 当前构建 hash 不一致；
   - Observer 丢弃率 > 阈值；
   - Provider 健康探测失败/未知密钥。
-- 事件去重：`fingerprint = hash(rule_id + dimension_json)`；触发写 `alert_event`（FIRING），恢复写 `RESOLVED`；通知通过 `Notifier` 插件（Webhook/IM/邮件）异步发送，带超时/重试/脱敏。
+- 事件去重：`fingerprint = hash(alert_rule_id + dimension_json)`；触发写 `alert_event`（FIRING），恢复写 `RESOLVED`；通知通过 `Notifier` 插件（Webhook/IM/邮件）异步发送，带超时/重试/脱敏。
 - 当前阶段：告警仅设计，页面「可用性监控」已有近期错误列表；后续增加告警页面/通知配置。
 
 ### 6.2 健康检查
@@ -227,10 +229,10 @@ interface LiveSnapshot {
 | 端点 | 语义 | 检查项 |
 | --- | --- | --- |
 | `GET /healthz`（Runtime/Console） | liveness | 进程存活、事件循环响应；不访问 DB/Redis（避免级联重启） |
-| `GET /readyz`（Gateway） | readiness | 已加载有效 ConfigSnapshot（revision > 0）、必要服务已初始化；可选检查 Redis（如配置为必需） |
+| `GET /readyz`（Gateway） | readiness | 已加载有效 ConfigSnapshot（`snapshotHash` 非空）、必要服务已初始化；可选检查 Redis（如配置为必需） |
 | `GET /readyz`（Console） | readiness | DB 连接、IAM 服务可用、扩展已加载；Redis 可选 |
 | `GET /metrics` | 内部监控 | Prometheus 文本格式；仅内网/鉴权暴露（不要公网） |
-| `GET /api/d/monitor/health`（Console，目标） | 运行态诊断 | 期望/当前 config revision、gateway 实例数/版本、最近聚合任务执行等（只读） |
+| `GET /api/d/monitor/health`（Console，目标） | 运行态诊断 | Console 当前构建与各 Gateway 已加载的 `snapshotHash/generatedAt`、刷新失败计数、gateway 实例数/版本、最近聚合任务执行等（只读） |
 
 ## 7. 采集、性能与基数治理
 
@@ -239,7 +241,7 @@ interface LiveSnapshot {
 - **采样**：Trace 采样率按环境配置；慢请求/错误可 100% 采样（tail sampling 由 OTel Collector 支持）；日志不采样关键错误但可对高频调试降低级别。
 - **性能预算**：单请求热路径监控开销目标 <2ms（不含上游）；`/metrics` 抓取 <100ms；实时快照查询 <20ms（内存）；3s 轮询接口响应 <200ms。
 - **测试**：指标名/标签单元测试；HdrHistogram P95/分桶测试；实时快照结构与时间窗口测试；Prometheus 抓取测试（注册表输出包含预期指标）；多实例聚合一致性/延迟测试。
-- **部署**：Prometheus 抓取各 Gateway `/metrics` 与 Console `/metrics`；Grafana 看板展示请求量/延迟/错误/限流/熔断/队列/Token/成本/配置修订；告警经 Alertmanager 或内置告警规则转发。具体采集/聚合作业见 [08 文档](./08-data-collection-and-aggregation.md)。
+- **部署**：Prometheus 抓取各 Gateway `/metrics` 与 Console `/metrics`；Grafana 看板展示请求量/延迟/错误/限流/熔断/队列/Token/成本/配置快照加载状态；告警经 Alertmanager 或内置告警规则转发。具体采集/聚合作业见 [08 文档](./08-data-collection-and-aggregation.md)。
 
 ## 8. 阶段落地
 

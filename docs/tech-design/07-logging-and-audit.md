@@ -54,7 +54,7 @@
 | `feature`、`action`、`resourceType`、`resourceId` | 业务操作摘要（审计由框架记录，业务日志仅辅助排障，不复制审计全文） |
 | `errorCode`、`errorType`、`errorMessage`（脱敏） | 错误摘要；堆栈只在 error 且确保无敏感数据 |
 | `clientId`、`appKeyId`（非 Secret）、`routeCode`、`modelFamily`、`providerCode`、`providerModelId` | 调用上下文 |
-| `configRevision` | 配置快照版本/刷新事件 |
+| `snapshotHash` | 本次请求使用的配置快照 hash（与快照刷新/诊断关联；不设全局修订号） |
 
 ### 2.3 日志级别与规则
 
@@ -105,7 +105,7 @@
 | --- | --- |
 | 概览 | `request_log` 标量 + `subject_json` + `trace_json.decision`（端到端延迟、Token、计费/成本、留存到期、基本信息） |
 | 消息内容 | `request_payload`（仅 `FULL` 且未到期；`METADATA_ONLY` 时返回未留存说明） |
-| 用量与计费 | `request_log` 用量标量 + `usage_json` + `cost_json`（标准/计费/成本/毛利/定价版本） |
+| 用量与计费 | `request_log` 用量标量 + `usage_json` + `cost_json`（成本/售价方案 code+version、成本/计费/毛利、定价快照） |
 | 成本明细 | `request_log.cost_json`（pricingSnapshot、档位、时段倍率、公式、分项计算） |
 | 网关用量 | `request_log` 按 client/appKey 的摘要/聚合 |
 | 路由追踪 | `trace_json.decision`（steps/候选/规则/fallback）+ `trace_json.attempts[]` |
@@ -157,7 +157,7 @@
 ## 6. 排障关联与检索
 
 - 一次请求证据链：`requestId` → Pino 访问/错误日志 → `request_log`（含 `trace_json`/`cost_json`/`usage_json`）→ `request_payload`（若 FULL）→ OTel Trace（traceId）。不再需要 join `request_attempt`/`route_decision`/`billing_record`。
-- 一次管理操作：`requestId` → Pino 摘要日志 → Comlino Audit 记录/详情（访问日志页面）→ `config_revision`（如触发配置发布）。
+- 一次管理操作：`requestId` → Pino 摘要日志 → Comlino Audit 记录/详情（访问日志页面）→ 若影响运行时配置则配置快照缓存失效/重建（`snapshotHash` 变化）。
 - 成本对账：`request_log` 成本标量 + `metric_aggregate`；与 `request_log.cost_json.pricingSnapshot` 可复核到单请求；未定价 `priced=false` 单列。
 - 告警联动：采集失败/丢弃、错误日志突增、审计写入失败（框架侧）纳入监控告警。
 

@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | 管理面 API（Console API） | `/api/d/**`（保持现有页面契约路径） | 管理控制台（Comlino Admin 会话）、内部调用 | CRUD、查询、配置发布、观测查询、I/O（SSE/长轮询） |
 | 数据面 API（Gateway API） | `/v1/**` | 外部应用（AppKey） | OpenAI/Responses/Anthropic 兼容协议、`/v1/models` |
-| 内部/运维接口 | `/healthz`、`/readyz`、`/metrics` | 运维/K8s/Prometheus | 仅内网/受控访问；不对外暴露 |
+| 内部/运维接口 | `/healthz`、`/readyz`、`/metrics`、`/internal/config/snapshot` | 运维/K8s/Prometheus、Runtime | 仅内网/service 身份访问；不对外暴露；快照接口按 `snapshotHash` 条件返回（ETag/If-None-Match） |
 | IAM 复用接口 | `/api/iam/users`、`/api/iam/roles`、`/api/iam/roles/options` 等 | 控制台用户/角色页面 | 复用 Comlino Admin IAM 能力（用户/角色/绑定/选项），Nexmux 不重复造账号接口 |
 
 ### 1.2 通用 HTTP 约定
@@ -28,7 +28,7 @@
   - `If-Match` / `version`（配置写操作乐观锁，可选字段）
 - 响应头：
   - `X-Request-Id`、`traceparent`
-  - Console API 响应 JSON；Gateway API 按 OpenAI 协议响应，附加 `x-nexmux-request-id`、`x-nexmux-route`（可选）、`x-nexmux-config-revision`
+  - Console API 响应 JSON；Gateway API 按 OpenAI 协议响应，附加 `x-nexmux-request-id`、`x-nexmux-route`（可选）、`x-nexmux-config-hash`（可选，当前快照 hash）
 - 状态码：遵循 HTTP 语义 + Comlino `StatusCode`（`RESOURCE.NOT_FOUND`→404、`RESOURCE.CONFLICT`→409、`COMMON.VALIDATION_FAILED`→400、`BUSINESS.RULE_VIOLATION`→422、`AUTH.*`→401/403、`SERVICE.RATE_LIMITED`→429、5xx 服务错误）。
 - 时间：所有时间字段 ISO 8601 UTC（如 `2026-12-31T08:30:00.000Z`）；页面按框架 Settings 中 `nexmux.service.timezone`（快照内设置）本地化展示；日期范围筛选 query 使用 `start`/`end`（`YYYY-MM-DD`，含端点）。
 - 分页：
@@ -47,7 +47,7 @@
 ```
 
 - 成功响应：`{ "success": true, "code": "OK", "data": ..., "requestId": "..." }`（列表 `data` 为分页对象/数组按约定）。
-- 幂等与并发：配置更新（如启用/停用/发布/保存）支持 `version`（或 `updatedAt`）乐观锁，冲突返回 409 `RESOURCE.VERSION_CONFLICT`；发布路由/配置变更附带 `changeSummary` 写入审计与 revision 摘要。
+- 幂等与并发：配置更新（如启用/停用/发布/保存）支持 `version`（或 `updatedAt`）乐观锁，冲突返回 409 `RESOURCE.VERSION_CONFLICT`；发布路由/配置变更附带 `changeSummary` 写入框架审计，并在写成功后使配置快照缓存失效（快照以 `snapshotHash` 标识，无全局修订号）。
 - 内容类型与大小限制：JSON body 默认 ≤1MB（图片/多模态走上传或 base64 限制单请求 ≤20MB，按部署配置）；拒绝未知 Content-Type。
 
 ### 1.3 资源命名与访问声明
@@ -81,15 +81,15 @@
 | GET | `/api/d/provider-templates/:code` | 模板详情 | 预置配置、模型、能力、协议 |
 | GET | `/api/d/providers` | 供应商列表 | 搜索 `keyword`、分页；卡片聚合可用模型数/状态（`provider:view`） |
 | POST | `/api/d/providers` | 创建供应商（自定义/快速接入） | body：基础信息+协议+凭证+模型/高级参数；凭证只写不回显；`provider:manage` |
-| POST | `/api/d/providers/:code/toggle` 或 `PATCH /api/d/providers/:code` | 启停/更新 | 启停影响模型可用性；冲突/引用校验；记录框架审计与 revision |
+| POST | `/api/d/providers/:code/toggle` 或 `PATCH /api/d/providers/:code` | 启停/更新 | 启停影响模型可用性；冲突/引用校验；记录框架审计并触发配置快照刷新 |
 | GET | `/api/d/providers/:code` | 供应商详情 | 返回 `detail`（含凭证掩码/key_status、模型数量、`advanced` 各分组配置）；敏感字段仅掩码 |
-| PUT | `/api/d/providers/:code` | 编辑供应商 | 更新基础/连接/高级配置；提交框架审计 + revision |
+| PUT | `/api/d/providers/:code` | 编辑供应商 | 更新基础/连接/高级配置；提交框架审计并触发配置快照刷新 |
 | DELETE | `/api/d/providers/:code` | 删除供应商 | 存在关联模型时 422 `BUSINESS.RULE_VIOLATION` |
 | POST | `/api/d/providers/:code/pull-models` | 拉取上游模型目录 | 调用 ProviderAdapter.listModels，写入/刷新 `provider_model`（`model_family` 按约定归一）；失败保留旧目录；返回目录/缓存时间；`provider:manage` |
 | GET | `/api/d/providers/:code/models` | 供应商模型目录条目列表 | 返回 `provider_model` 条目（目录元数据、成本方案 code、启用状态）；`provider:view` |
-| POST | `/api/d/providers/:code/models` | 手动添加供应商模型 | 自定义模型；`upstreamModelId`、`modelFamily`、展示/上下文/能力/默认参数、成本方案 code/倍率；`provider:manage`；提交审计 + revision |
-| PUT | `/api/d/providers/:code/models/:modelId` | 编辑供应商模型条目 | 目录元数据、默认参数/能力、成本价格方案 code、`costRate`、`modelFamily`；`provider:manage`；提交审计 + revision |
-| POST | `/api/d/providers/:code/models/:modelId/enable` / `disable` | 模型目录条目启用/停用 | 与 `provider_model.enabled` 对应；被路由引用时停用提示/校验引用；提交审计 + revision |
+| POST | `/api/d/providers/:code/models` | 手动添加供应商模型 | 自定义模型；`upstreamModelId`、`modelFamily`、展示/上下文/能力/默认参数、成本方案 code/倍率；`provider:manage`；提交审计并触发快照刷新 |
+| PUT | `/api/d/providers/:code/models/:modelId` | 编辑供应商模型条目 | 目录元数据、默认参数/能力、成本价格方案 code、`costRate`、`modelFamily`；`provider:manage`；提交审计并触发快照刷新 |
+| POST | `/api/d/providers/:code/models/:modelId/enable` / `disable` | 模型目录条目启用/停用 | 与 `provider_model.enabled` 对应；被路由引用时停用提示/校验引用；提交审计并触发快照刷新 |
 | POST | `/api/d/providers/:code/models/:modelId/invoke-test` | 供应商模型调用测试 | 发送测试请求（Mock 阶段模拟；真实阶段走 Runtime 内部调试通道），返回状态与回复摘要，不暴露凭证 |
 | POST | `/api/d/providers/:code/connection-test` | 连接测试/校验密钥 | 不返回密钥；超时/错误脱敏摘要 |
 | GET | `/api/d/model-catalog` | 模型目录（只读聚合） | 按 `model_family` 聚合 `provider_model`；`keyword,typeChip,provChips,pageNo,pageSize`；返回分页+筛选项（型号、供应商实例数、能力、路由引用摘要） |
@@ -97,7 +97,7 @@
 | GET/POST | `/api/d/price-books` | 价格方案列表/新建 | 按 `purpose=COST|SELL` 筛选；新建生成初始 DRAFT 版本；资源 `pricing:view` / `pricing:manage` |
 | GET | `/api/d/price-books/:code` | 价格方案详情/版本历史 | 返回各版本档位/时段/状态/生效时间与当前 ACTIVE 版本 |
 | POST | `/api/d/price-books/:code/versions` | 新建价格版本 | 已发布版本不可修改；创建 DRAFT；提交审计 |
-| POST | `/api/d/price-books/:code/versions/:version/activate` | 激活价格版本 | 校验 purpose/引用兼容；旧 ACTIVE → ARCHIVED；写框架审计 + `config_revision`；`pricing:manage` |
+| POST | `/api/d/price-books/:code/versions/:version/activate` | 激活价格版本 | 校验 purpose/引用兼容；旧 ACTIVE → ARCHIVED；写框架审计并触发配置快照刷新；`pricing:manage` |
 | POST | `/api/d/price-books/:code/versions/:version/archive` | 归档版本 | 不可归档唯一 ACTIVE（需先激活新版本）；写审计 |
 | GET | `/api/d/provider-options`、`/api/d/route-member-options` | 选项数据源 | `route-member-options` 直接返回供应商模型实例（`providerModelId`、provider、`modelFamily`、`upstreamModelId`、启用状态、可选售价方案），不经过逻辑模型 |
 
@@ -111,9 +111,9 @@
 | GET | `/api/d/routes/:code` | 路由详情 | 元信息、成员（含 `providerModelId/modelFamily`）、售价方案引用、规则、意图模型、策略/调度/上下文/内容处理完整配置、版本摘要 |
 | POST | `/api/d/routes` | 新建路由 | 支持模板/智能创建后保存草稿；`route:manage` |
 | PUT | `/api/d/routes/:code` | 更新路由 | 保存草稿（版本递增或新 draft）；校验 `providerModelId` 成员引用存在/启用、售价方案引用与规则结构 |
-| POST | `/api/d/routes/:code/publish` | 发布路由 | 生成新 `route_version`、更新状态 `ENABLED`、revision，并提交框架审计；`route:publish` |
-| POST | `/api/d/routes/:code/enable` / `disable` | 启停路由 | 停用后 Runtime 不再匹配；提交框架审计/revision |
-| POST | `/api/d/routes/:code/rollback` | 回滚到历史版本 | 复制历史版本为新 revision/version，保留历史；`route:publish` |
+| POST | `/api/d/routes/:code/publish` | 发布路由 | 生成新 `route_version`、更新状态 `ENABLED`，提交框架审计并触发配置快照刷新；`route:publish` |
+| POST | `/api/d/routes/:code/enable` / `disable` | 启停路由 | 停用后 Runtime 不再匹配；提交框架审计并触发快照刷新 |
+| POST | `/api/d/routes/:code/rollback` | 回滚到历史版本 | 复制历史版本为新的 `route_version`，保留历史；提交审计并触发快照刷新；`route:publish` |
 | POST | `/api/d/routes/:code/simulate` | 模拟路由/决策 | 输入样例请求摘要，返回匹配规则/候选/策略/预计命中的供应商模型（不实际调用上游） |
 | GET | `/api/d/routes/:code/versions` | 路由版本列表/详情 | 版本、状态、变更摘要、时间 |
 | GET | `/api/d/routes/:code/decisions` 或 `/api/d/route-monitor` | 路由决策/监控数据 | 实时数据见 2.5；历史决策读取 `request_log.trace_json.decision` / 内存事件环 |
@@ -126,14 +126,14 @@
 | GET | `/api/d/clients` | 网关列表（卡片） | `keyword,pageNo,pageSize`；返回状态/协议/授权路由数/有效期/AppKey 摘要 |
 | POST | `/api/d/clients` | 新建网关 | 基础/对外访问/路由授权/配额/限流；返回一次性 AppKey Secret（仅创建响应） |
 | GET | `/api/d/clients/:code` | 网关详情 | 含 AppKeys 摘要、授权路由、配额/限流规则、接入信息（不返回 Secret） |
-| PUT | `/api/d/clients/:code` | 编辑网关 | 基础配置+规则数组更新（或拆子资源接口）；提交框架审计/revision |
-| DELETE | `/api/d/clients/:code` | 删除网关 | 确认后删除；提交框架审计/revision |
-| POST | `/api/d/clients/:code/enable` / `disable` | 启停网关 | 停用后 AppKey 调用被拒绝；提交框架审计/revision |
-| POST | `/api/d/clients/:code/app-keys` | 新建 AppKey | 返回 AppKey ID + Secret（仅一次）；提交框架审计/revision |
-| POST | `/api/d/clients/:code/app-keys/:appKeyId/rotate` | 轮换 Secret | 旧 Secret 立即失效；返回新 Secret（仅一次）；提交框架审计/revision |
+| PUT | `/api/d/clients/:code` | 编辑网关 | 基础配置+规则数组更新（或拆子资源接口）；提交框架审计并触发快照刷新 |
+| DELETE | `/api/d/clients/:code` | 删除网关 | 确认后删除；提交框架审计并触发快照刷新 |
+| POST | `/api/d/clients/:code/enable` / `disable` | 启停网关 | 停用后 AppKey 调用被拒绝；提交框架审计并触发快照刷新 |
+| POST | `/api/d/clients/:code/app-keys` | 新建 AppKey | 返回 AppKey ID + Secret（仅一次）；提交框架审计并触发快照刷新 |
+| POST | `/api/d/clients/:code/app-keys/:appKeyId/rotate` | 轮换 Secret | 旧 Secret 立即失效；返回新 Secret（仅一次）；提交框架审计并触发快照刷新 |
 | PATCH/DELETE | `/api/d/clients/:code/app-keys/:appKeyId` | 更新/吊销 AppKey | 吊销后不可用 |
-| PUT（或子资源快捷操作） | `/api/d/clients/:code` 的 `config_json.routeGrants` | 路由授权增删 | 路由授权作为网关配置的一部分随网关保存；校验路由存在；提交框架审计/revision |
-| PUT（或子资源快捷操作） | `/api/d/clients/:code` 的 `config_json.quotaRules` / `rateLimitRules` | 配额/限流规则增删改/启停 | 规则带内部 id/status 存在网关 `config_json`；整体保存或薄子资源操作改写同一 JSON；提交框架审计/revision |
+| PUT（或子资源快捷操作） | `/api/d/clients/:code` 的 `config_json.routeGrants` | 路由授权增删 | 路由授权作为网关配置的一部分随网关保存；校验路由存在；提交框架审计并触发快照刷新 |
+| PUT（或子资源快捷操作） | `/api/d/clients/:code` 的 `config_json.quotaRules` / `rateLimitRules` | 配额/限流规则增删改/启停 | 规则带内部 id/status 存在网关 `config_json`；整体保存或薄子资源操作改写同一 JSON；提交框架审计并触发快照刷新 |
 | GET/POST/DELETE | `/api/d/client-templates[/:code]` | 网关模板 | 另存为模板/从模板创建/删除模板；模板不含密钥明文 |
 | GET | `/api/d/clients/:code/access-guide` | 接入信息（Base URL、协议示例、AppKey ID 提示） | 不返回 Secret；可供页面 GatewayAccess 组件消费 |
 | POST | `/api/d/clients/:code/chat`（或 WebSocket/SSE 经网关） | 网关对话测试（目标） | 真实阶段可走 `/v1/**` 携带测试 AppKey；Mock 阶段由客户端 actions 模拟流式 |
@@ -170,7 +170,7 @@
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET/PUT | 框架 Settings API（可经 `/api/d/service-settings` 薄适配层转发，key=`nexmux.service` / `nexmux.service.*`） | 服务设置读写 | **复用 Comlino Settings 表/服务**（不建 Nexmux 设置表）；按项更新校验（超时≥1000ms、保留天数≥1 等）；提交框架审计 + revision（影响运行时的项） |
+| GET/PUT | 框架 Settings API（可经 `/api/d/service-settings` 薄适配层转发，key=`nexmux.service` / `nexmux.service.*`） | 服务设置读写 | **复用 Comlino Settings 表/服务**（不建 Nexmux 设置表）；按项更新校验（超时≥1000ms、保留天数≥1 等）；提交框架审计；影响运行时的项触发配置快照刷新 |
 | GET/POST | 框架 Settings API（可经 `/api/d/appearance-settings` 薄适配层转发，key=`nexmux.appearance`） | 外观与导航读写 | **复用 Comlino Settings 表/服务**（不建 Nexmux 设置表）；全局/用户作用域按框架 Settings；实时保存；提交框架审计（可选） |
 | — | `/api/iam/**`、框架 Audit/LoginAudit API、个人资料接口 | 框架内置 API | 不作为 Nexmux 自研端点/表重复实现；页面数据源直接引用框架接口或由框架页面承载 |
 
@@ -202,6 +202,15 @@
 - 每个 Pactor 页面 YAML `dataSources` 引用的 `/api/d/**` 路径必须在 `ApiRegistry` 注册（`contract.test.ts` 扫描页面 YAML 校验）；新增/修改页面时同步更新契约测试。
 - 页面查询参数命名与端点对齐（`start/end/pageNo/pageSize/keyword` 等）；隐藏详情页参数通过 `route.params`/`route.query` 传递（如 `roleId`、`:id`）。
 - 页面动作 `request/util.request` 的响应解包沿用 Comlino envelope（`success/data/code/message`）；失败时 `actions.<id>.error` 处理，成功时 `actions.<id>.data`（注意 Pactor 动作 `id` 记录语义：成功为 `result.data`，失败为 `{ok:false,error}`）。
+
+### 2.9 内部配置快照接口（Runtime 拉取，非管理面公开 API）
+
+| 方法 | 路径 | 说明 | 关键点 |
+| --- | --- | --- | --- |
+| GET | `/internal/config/snapshot` | 获取当前有效 ConfigSnapshot（`service`/内网鉴权） | 响应 `ETag: "<snapshotHash>"`；Runtime 携带 `If-None-Match` 且一致返回 304；内容含 `snapshotHash/generatedAt/providers/credentials/providerModels/routes/modelAliases/clients/appKeys/serviceSettings/priceBooks`；不返回明文密钥；构建/校验失败返回 5xx 且不覆盖旧快照 |
+| GET | `/api/d/monitor/health`（目标） | 诊断当前快照 | 返回 Console 当前构建的 `snapshotHash/generatedAt`、Gateway 实例加载的 `snapshotHash`/刷新失败计数等，用于漂移诊断 |
+
+> 不设 `config_revision` 表/全局修订号：快照身份是内容 hash；条件请求（ETag/If-None-Match）避免重复传输，Runtime 轮询/事件唤醒后用 hash 判断是否原子切换。
 
 ## 3. 数据面接口设计（`/v1/**`）
 

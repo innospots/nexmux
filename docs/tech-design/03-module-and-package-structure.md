@@ -13,6 +13,7 @@
 3. **领域与传输分离**：`nm-core` 不依赖 Fastify/Pactor/React/HTTP；实体只做持久化；Model 不可变、realm/transport-neutral；Service 拥规则/事务/编排；VO/Mapper 只在端点边界。
 4. **扩展即插件**：业务能力以 Cordis Component / Comlino Extension 交付；目标阶段只保留 `apps/console` 与 `apps/gateway` 两个应用做组合根与布局/登录，不设 `apps/shell` 壳（当前第一阶段 `apps/shell` 仅为过渡开发壳）。
 5. **前后端边界清晰**：页面 DSL 与实际模块分离；前端只通过 `/api/d/**`（管理）与 `/v1/**`（运行时）交互；客户端不 import 服务端/Node/`@comlino/*` 内部。
+6. **最小模块粒度**：一个文件一个清晰职责（一文件一 Service/Repository/端点路由），禁止大文件堆多个实现类/定义类；单文件 ≤ 300 行、单方法 ≤ 50 行、单类 ≤ 15 个方法，超限按能力拆分（详见 [12 文档 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。
 
 ## 2. 目标 workspace 结构
 
@@ -75,8 +76,8 @@ packages/nm-core/
 │   │   │   ├── vo/                       # ProviderVo、ProviderDetailVo、ProviderModelVo
 │   │   │   ├── status/                   # ProviderCodes（业务状态码）
 │   │   │   ├── mapper/                   # Model ↔ Entity / Model → VO 边界转换辅助
-│   │   │   └── repository/               # ProviderRepository 接口
-│   │   ├── service/                      # ProviderService、ProviderModelSyncService（同步即刷新供应商模型目录）、CredentialService
+│   │   │   └── repository/               # 按聚合拆文件：ProviderRepository、ProviderCredentialRepository、ProviderModelRepository（接口/实现/查询辅助分文件）
+│   │   ├── service/                      # 按能力拆文件，一文件一 Service：ProviderQueryService、ProviderLifecycleService、ProviderCredentialService、ProviderModelSyncService（同步即刷新供应商模型目录）
 │   │   ├── mock/                         # 第一阶段 mock fixtures/mapper（仅 nm-console 用，后续可移除）
 │   │   └── index.ts
 │   ├── model/                            # 只读 ModelCatalog 聚合（无实体/表/仓储）：按 model_family 汇总 nm_provider_model
@@ -117,12 +118,13 @@ packages/nm-console/
 │   │   ├── component.ts                  # 扩展入口：组合各 feature component（只组合，不写业务）
 │   │   ├── app.ts / dev.ts / main.ts（app 宿主入口：目标位于 apps/console；当前第一阶段暂由 apps/shell 承载）
 │   │   ├── provider/
-│   │   │   ├── component.ts              # 创建 ProviderService，注册端点
-│   │   │   ├── domain/request/           # 请求 DTO + Zod/JSON Schema
-│   │   │   ├── domain/vo/                # 传输 VO
-│   │   │   ├── mapper/                   # Model → VO
-│   │   │   ├── endpoint/                 # 一文件一路由：list/create/update/enable/disable/delete/pull-models…
-│   │   │   └── register-provider-endpoints.ts
+│   │   │   ├── component.ts              # 创建 Provider 各拆分 Service（Query/Lifecycle/Credential/ModelSync），注册端点
+│   │   │   ├── domain/request/           # 请求 DTO + Zod/JSON Schema（一文件一请求）
+│   │   │   ├── domain/vo/                # 传输 VO（一文件一 VO）
+│   │   │   ├── mapper/                   # Model → VO（按能力拆分）
+│   │   │   ├── endpoint/                 # 一文件一路由：list/create/update/enable/disable/delete/pull-models…（handler 只做边界）
+│   │   │   ├── register-provider-endpoints.ts        # 仅注册清单聚合（按子资源可拆多个 register-*.ts）
+│   │   │   └── register-provider-model-endpoints.ts # 子资源端点注册聚合（模型目录/同步）
 │   │   ├── model/（只读模型目录聚合） pricing/ route/ access/ ops/ stats/ settings/ monitor/ plugins/ (tools/pages 管理)
 │   │   └── mock/                         # 仅第一阶段：MockStore、fixtures、mock/service/mapper（目标态移除；含 iam/audit/login 模拟数据）
 │   ├── client/
@@ -151,6 +153,7 @@ packages/nm-console/
 规范要点：
 - **每个 feature 一个 `component.ts`**：声明 Cordis `inject` / `provides`，注册端点/服务，返回清理函数；`src/server/component.ts` 只做组合。
 - **一个端点文件一个路由**：`src/server/<feature>/endpoint/<verb>-<name>.endpoint.ts`，统一走 `createApi`/`ApiRegistry`，声明 `id/method/path/access/schema/successStatus/dataScope`。
+- **最小模块粒度**：Service、Repository、Mapper、端点注册聚合均按能力拆文件，一文件一实现类；禁止一个 feature 只放一个超大 `service.ts` / `repository.ts` / `endpoints.ts`；具体阈值与拆分要求见 [12 文档 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)。
 - **两个入口**：`contributions.ts` 只做启动前纯声明（无 DB/定时器/HTTP 副作用）；component 才执行装配。
 - **页面与客户端组件分离**：页面 YAML 由 Pactor 运行时直接读取，只存在服务端 `src/pages/`；客户端组件位于 `src/client/shared/components`（目标按 `src/client/<feature>` 拆分），不 import 服务端/Node/@comlino 内部。
 - **mock 位置**：当前第一阶段 `src/server/mock/`（`store.ts`、`fixtures/`、各 feature `*.mock.ts`）；真实后端接入后按 feature 迁出，不保留在运行时包。

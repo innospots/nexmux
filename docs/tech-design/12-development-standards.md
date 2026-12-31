@@ -56,11 +56,37 @@ pnpm exec comlino extension explain packages/nm-console
 - 文件/目录命名 kebab-case；类/类型 PascalCase；函数/变量 camelCase；常量 UPPER_SNAKE_CASE。
 - 命名模板（详见 AGENTS）：
   - 实体 `<Feature>Entity`、模型 `<Feature>Model`、请求 `<Action><Feature>Request`、VO `<Feature>Vo`；
-  - 仓储 `<Feature>Repository`、服务 `<Feature>Service`；
+  - 仓储 `<Feature>Repository`（按聚合拆分）/ `<Capability>QueryRepository`（复杂只读查询）；服务 `<Capability>Service`（按能力拆多个，一文件一个实现类）；禁止单文件多实现类；
   - 端点 `register<Action><Feature>Endpoint` + 聚合 `register-<feature>-endpoints.ts`；
   - 资源码 `<extension>.<entity>:<action>`；端点 `id` `<extension>.<feature>.<action>`。
 - 目录归属：页面 YAML 只放 `src/pages/<feature>`；客户端组件 `src/client/<feature>/components`；服务端端点/服务/领域按 feature；测试在包 `test/`。
 - 禁止：`any`、`as never`、注释掉的代码、魔法字符串（用常量/枚举/status code）；服务端源码内相对导入必须 `.js`。
+
+### 3.1 文件与模块粒度（最小模块原则）
+
+**一个文件只承担一个清晰职责；按职责拆分优先于按行数拆分，规模阈值只作为强制拆分的信号。** 禁止把大量实现类、定义类、方法堆进单个源码文件；禁止"一个 feature 一个大 Service / 一个大 Repository / 一个大端点文件"。
+
+硬性阈值（源码文件；不含迁移 SQL、生成代码、fixtures/快照数据）：
+
+| 维度 | 推荐 | 硬上限（必须拆分） | 说明 |
+| --- | --- | --- | --- |
+| 单文件行数 | ≤ 200 行 | > 300 行 | 空行/注释计入；超 300 行必须按职责拆成多个文件 |
+| 单文件实现类 | 1 个 | > 1 个 | 禁止一个文件放多个 Service/Repository/Endpoint/组件实现；紧密相关的 Request 与枚举等同主题小定义可同文件 |
+| 单方法/函数行数 | ≤ 30 行 | > 50 行 | 超长方法拆为私有步骤方法或独立纯函数，主流程保持可读 |
+| 单类方法数 | ≤ 10 个 | > 15 个 | 超限说明职责过多，按能力拆为多个类/服务 |
+| 圈复杂度 / 嵌套深度 | ≤ 8 / ≤ 3 | > 15 / > 4 | 早返回、提取策略/领域函数，禁止深层嵌套 `if`/`for` |
+| 参数个数 | ≤ 3 | > 5 | 超出改用参数对象（Command/Query/Options） |
+
+拆分要求：
+
+- **Service 按能力/用例拆分**：禁止一个模块只有一个"上帝 Service"。以 provider 为例拆为 `ProviderQueryService`（查询）、`ProviderLifecycleService`（新建/更新/启停/删除）、`ProviderCredentialService`（凭证与连通性）、`ProviderModelSyncService`（模型目录同步）；一个文件一个 Service，只依赖所需 Repository/领域对象；跨 Service 复用通过构造注入，不互相 `new`。
+- **Repository 按聚合/查询职责拆分**：一个聚合一个 `XxxRepository`（基础读写、按 ID/唯一键读取）；复杂只读查询、统计聚合、跨表列表拆到独立的 `XxxQueryRepository` / `XxxStatsRepository` 或 `<feature>/domain/repository/` 同目录的 `queries/<name>.query.ts` 独立文件；不得把几十个查询方法塞进一个 Repository；查询条件构建放同目录独立 `*.query.ts` 辅助文件。
+- **Endpoint 一文件一路由且只做边界**：`endpoint/<verb>-<name>.endpoint.ts` 每个文件仅注册一个路由，handler 只做解包 → 调 Service → Mapper → VO，不写业务分支；`register-<feature>-endpoints.ts` 只做注册清单聚合，端点较多时按子资源拆多个注册文件（如 `register-provider-endpoints.ts`、`register-provider-model-endpoints.ts`），聚合文件不得包含 handler/schema 细节；请求/响应 schema 与 request/vo 定义放各自独立文件，不内联大段 schema。
+- **定义类/类型一文件一个主题**：实体、Model、Request、VO、Mapper、状态码、常量分别按 Comlino 约定独立文件，禁止一个文件堆多个实体定义或多个无关 DTO；同主题的小枚举/字面量可随主类型放一个文件。
+- **辅助代码禁止大杂烩**：不新建全局 `utils.ts` / `helpers.ts` / `common.ts`；辅助函数按领域命名放同 feature 目录（如 `provider-url.policy.ts`、`route-match.helper.ts`），被 2 个以上 feature 使用才提升到 `shared/`。
+- **拆分不牺牲内聚**：不为凑行数制造无意义的一行转发/包装或过度抽象（禁止为了拆而拆）；优先按变化原因/业务能力拆；拆出的文件必须可独立单测。
+- **新增/改动纪律**：存量超限文件不要求一次性重写，但触碰时须拆分或至少不得继续增长；新增文件从第一天起满足阈值；拆出的类型/常量/纯函数文件同样纳入评审。
+- **度量与门禁**：ESLint 开启 `max-lines`（300）、`max-lines-per-function`（50）、`max-classes-per-file`（1，类型文件除外）、`max-depth`（4）、`complexity`（15）、`max-params`（5）；当前仓库未配置 ESLint，第二阶段随 `nm-core` 骨架接入并纳入 9.1 门禁（`pnpm lint`）。
 
 ## 4. 后端开发规范（Comlino）
 
@@ -74,6 +100,8 @@ pnpm exec comlino extension explain packages/nm-console
 | Service | 规则、校验、事务、编排；返回 Model；依赖 Repository/其他 Service 接口 | 感知 HTTP/Request/Response；直接返回 VO |
 | Mapper | Model → VO（端点边界纯函数）；请求 DTO→Model/Command 转换 | 反向依赖服务/持久化 |
 | Endpoint | 一个文件一个路由；解包请求（params/query/body）→ 调 Service → Mapper→VO；声明 `access/schema/resource/successStatus` | 在 handler 写业务逻辑/直接 repository；裸 Fastify 路由 |
+
+> 各层均按 [3.1 最小模块原则](#31-文件与模块粒度最小模块原则) 拆分：Service/Repository/Endpoint 一个文件一个实现类或一个路由；单个类/文件/方法超限时按能力拆分为多个文件，不得继续堆大文件。
 
 ### 4.2 Cordis 组件/扩展
 
@@ -158,7 +186,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 ### 9.1 每批改动（本地/CI）
 
-1. `pnpm typecheck` 全仓通过；
+1. `pnpm typecheck` 全仓通过（ESLint 接入后追加 `pnpm lint`，含 3.1 文件粒度规则）；
 2. 相关包 `vitest run`（当前根 `pnpm test` 含 setup 构建/安装 + 29 测试）；
 3. `pnpm build:console` / 目标 `pnpm build` 通过；扩展 `comlino extension validate/explain` 通过；`node scripts/install-extension.mjs` 安装并 lock 更新（若扩展/前端/服务端产物变更）；
 4. 页面/API 变更：契约测试通过；浏览器验收关键页面；
@@ -169,6 +197,7 @@ pnpm exec comlino extension explain packages/nm-console
 ### 9.2 评审清单（PR / Review）
 
 - 边界：是否放在正确包/feature？是否引入禁止依赖（console↔runtime、core→HTTP/UI、client→server）？
+- 粒度：新增/改动文件是否满足 3.1 阈值（单文件 ≤ 300 行、单方法 ≤ 50 行、一文件一实现类/一路由）？Service/Repository/Endpoint 是否按能力拆分，而非一个大文件堆多个实现类/定义类？是否存在超长方法、过多方法或 `utils.ts` 大杂烩？
 - 架构：是否以 Cordis component/extension 方式接入？端点是否走 ApiRegistry 并声明 access/schema/resource？配置变更是否提交审计并正确触发快照失效/刷新？
 - 数据：实体/索引/迁移 SQLite/MySQL 双引擎？事务/并发/幂等？查询是否走索引/避免 N+1？大表/分区/清理？
 - 运行时：热路径是否零 DB？超时/取消/资源释放？熔断/重试/限流语义与错误映射？流式首 token 后不重试？并发/队列有界？
@@ -180,6 +209,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 ### 9.3 新功能交付检查清单
 
+- [ ] 文件粒度：新增/改动文件满足 3.1 阈值（单文件 ≤ 300 行、单方法 ≤ 50 行、一文件一实现类/一路由），超限已拆分
 - [ ] 设计文档（本目录对应文档）已更新并评审
 - [ ] 包/feature 目录骨架完整（feature-first）
 - [ ] Cordis component/extension 装配与清理正确
@@ -196,7 +226,7 @@ pnpm exec comlino extension explain packages/nm-console
 | 阶段 | 规范/质量重点 |
 | --- | --- |
 | 第一阶段（当前） | 保持现有页面 + mock 绿色：`pnpm typecheck`、`pnpm test`（29）、扩展 validate/explain；新页面/端点同步契约测试与 `product-features.md`；禁止把阶段一 mock 逻辑当目标实现（后续替换） |
-| 第二阶段 | 建 `nm-core` 完整骨架（实体/迁移/仓储/服务/契约）；`nm-console` 端点接真实 Service/IAM；`nm-runtime` 网关骨架；严格按 feature-first/分层规范；权限矩阵与迁移测试；开始替换 mock |
+| 第二阶段 | 建 `nm-core` 完整骨架（实体/迁移/仓储/服务/契约）；`nm-console` 端点接真实 Service/IAM；`nm-runtime` 网关骨架；严格按 feature-first/分层规范与 3.1 最小模块原则（Service/Repository 按能力拆分）；接入 ESLint 文件粒度门禁；权限矩阵与迁移测试；开始替换 mock |
 | 第三阶段 | 计费/监控/日志/清理/告警按 06/07/08/11 落地；性能基线与测试；SQLite/MySQL 双引擎迁移与 SQL 审查；运行库接入（Pino/prom-client/Cockatiel 等） |
 | 第四阶段 | 扩展/插件规范与示例插件；插件配置注入/诊断；权限/安全评审；第三方扩展接入流程 |
 | 第五阶段 | 落地 Console/Gateway 两应用并移除过渡 shell；部署规范/灰度回滚/容量与故障演练；生产签名/lock 校验；运维手册与安全合规检查；发布门禁 |

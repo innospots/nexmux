@@ -1,0 +1,192 @@
+# 12 开发规范与质量门禁
+
+| 项 | 内容 |
+| --- | --- |
+| 状态 | 技术设计稿（规范落地约定；与仓库 `AGENTS.md`、`comlino/skills`、`pactor/skills` 一致） |
+| 日期 | 2026-12-31 |
+| 关联 | [整体架构](./01-overall-architecture.md) · [模块与包结构](./03-module-and-package-structure.md) · [接口设计](./04-api-and-interface-design.md) · [扩展与插件](./05-extension-and-plugin-system.md) |
+
+## 1. 规范来源与优先级
+
+1. **当前源码与测试**（实现事实）。
+2. **`AGENTS.md` + Comlino 技能**：`cml-design`、`cml-dev`、`cml-check`、`cml-scaffold`、`cml-page`（`../comlino/skills/` 或 GitHub）。
+3. **`AGENTS.md` + Pactor 技能**：`pactor-dsl`、`pactor-module`、`pactor-prd`、`pactor-project`（`../pactor/skills/` 或 GitHub）。
+4. 本技术设计文档（目标架构/接口/实体设计）。
+5. 通用框架惯例（不得覆盖上层规范）。
+
+出现冲突时：先报告冲突，不臆造 API/目录；以仓库源码/测试和技能 references 为准，并同步更新本目录文档。
+
+## 2. 技术栈与工程基线
+
+- TypeScript strict ESM；Node 22 LTS；pnpm workspace（`catalog:` 统一版本）；相对导入带 `.js` 后缀。
+- 后端：Comlino（Cordis、Fastify、ApiRegistry、MikroORM）、Zod；前端：Pactor（DSL、Module、Navigation）。
+- 不拷贝/fork Comlino/Pactor 源码；框架依赖以发布版本接入；不引入额外包管理器/运行时（Bun 等）。
+- `nm-console` 与 `nm-runtime` 互不依赖；`nm-core` 不依赖 HTTP/UI；`apps/*` 只做组合根与壳能力。
+- 新增依赖需说明用途/体积/维护状态/版本锁定；优先使用本设计指定的运行库（Pino、prom-client、HdrHistogramJS、Cockatiel、Croner、Undici、P-Queue、rate-limiter-flexible、eventsource-parser、systeminformation、decimal.js、Zod）。
+
+### 2.1 常用命令（当前仓库）
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test                    # setup + vitest run（当前 29 测试）
+pnpm build:console           # build nm-console（server + client）
+node scripts/install-extension.mjs
+pnpm --filter @nexmux/shell dev
+pnpm exec comlino extension validate packages/nm-console
+pnpm exec comlino extension explain packages/nm-console
+```
+
+目标阶段新增命令（建议）：`pnpm --filter @nexmux/nm-core test`、`pnpm --filter @nexmux/nm-runtime test`、`pnpm --filter @nexmux/nm-core migrate:validate`、`pnpm test:e2e`、`pnpm test:load`。
+
+## 3. 仓库与目录规范
+
+- **feature-first**：`provider`、`model`、`route`、`access`、`ops`、`monitor`、`stats`、`audit`、`settings`、`debug`、`plugin` 等；禁止全局 `components/`、`endpoints/`、`services/`、`pages/` 大桶（当前 `nm-console/src/client/shared` 为第一阶段共享目录，新增优先按 feature 分目录）。
+- 文件/目录命名 kebab-case；类/类型 PascalCase；函数/变量 camelCase；常量 UPPER_SNAKE_CASE。
+- 命名模板（详见 AGENTS）：
+  - 实体 `<Feature>Entity`、模型 `<Feature>Model`、请求 `<Action><Feature>Request`、VO `<Feature>Vo`；
+  - 仓储 `<Feature>Repository`、服务 `<Feature>Service`；
+  - 端点 `register<Action><Feature>Endpoint` + 聚合 `register-<feature>-endpoints.ts`；
+  - 资源码 `<extension>.<entity>:<action>`；端点 `id` `<extension>.<feature>.<action>`。
+- 目录归属：页面 YAML 只放 `src/pages/<feature>`；客户端组件 `src/client/<feature>/components`；服务端端点/服务/领域按 feature；测试在包 `test/`。
+- 禁止：`any`、`as never`、注释掉的代码、魔法字符串（用常量/枚举/status code）；服务端源码内相对导入必须 `.js`。
+
+## 4. 后端开发规范（Comlino）
+
+### 4.1 分层与职责
+
+| 层 | 职责 | 禁止 |
+| --- | --- | --- |
+| Entity | 持久化映射（表/列/索引/关联），MikroORM 装饰器；不做业务规则 | 暴露到 HTTP/VO；直接返回给前端；跨领域编排 |
+| Model | 不可变领域对象、realm/transport-neutral、值对象；封装领域状态与不变量 | 依赖 Fastify/Request/JSON Schema/ORM 实体生命周期 |
+| Repository | 数据访问（`globalRepository` 或领域仓储接口）；显式过滤/查询 | 业务规则；绕过仓储用 `EntityManager`/`db.raw` 裸写 |
+| Service | 规则、校验、事务、编排；返回 Model；依赖 Repository/其他 Service 接口 | 感知 HTTP/Request/Response；直接返回 VO |
+| Mapper | Model → VO（端点边界纯函数）；请求 DTO→Model/Command 转换 | 反向依赖服务/持久化 |
+| Endpoint | 一个文件一个路由；解包请求（params/query/body）→ 调 Service → Mapper→VO；声明 `access/schema/resource/successStatus` | 在 handler 写业务逻辑/直接 repository；裸 Fastify 路由 |
+
+### 4.2 Cordis 组件/扩展
+
+- 三类边界：Contribution（启动前纯声明，无副作用）/ Component（`apply(ctx)` 创建服务、注册端点、持有清理）/ Extension（`extension.yaml` 打包、targets、依赖、入口）。
+- `inject` 声明真实 Cordis 服务键；`provides`/`ctx.provide` 发布服务；启动失败传播；定时器/监听器/连接必须在 disposer 清理。
+- 每个 feature 有 `component.ts`；包级 `src/server/component.ts` 只组合；不把业务逻辑写进 `apps/shell` 或单一入口。
+- `extension.yaml`、`package.json`、`pactor.module.json`、`resource-catalog.yaml` 四文件一致；改名同步 `comlino extension explain`；版本/ID/资源码前缀一致。
+- 扩展生命周期固定 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用；`apply` 只写 lock；不在线热装；启动不自动迁移。
+- 新功能需要被其他扩展消费时，只导出必要服务接口/模型/契约（保持公开 API 最小），消费者通过 `ctx.get(key)` 使用契约接口，不引用内部实现。
+
+### 4.3 端点与数据域
+
+- 统一 `ApiRegistry` 注册；禁止裸 Fastify 路由；Handler 顺序：认证 → 数据域/归属校验 → 资源授权 → schema/参数校验 → handler → 字段策略/脱敏 → 审计（按框架管线执行；业务补充校验在 Service）。
+- 显式 `access`：`public`（匿名）/`authenticated`（仅登录）/`resource`（登录+资源）/`service`/`internal`。管理面新端点默认 `resource`；`public` 仅登录等必要场景。
+- 数据域：Nexmux 平台全局表路由声明 `dataScope: { require: 'none', reason: '...' }` 并使用 `globalRepository`；不得绕过仓储直接使用 `EntityManager`/`db.raw`；租户过滤（如需）显式写。
+- 请求校验：请求 DTO + JSON Schema（ApiRegistry `schema`）与 Zod/领域校验一致；外部输入不信任；错误使用 `ValidationError`/领域状态码。
+- 错误：业务错误用 `<Feature>Codes`（`domain/status/`）与统一 HTTP 映射；框架码不重复定义；错误消息面向用户可读但不泄露内部/密钥/上游敏感信息。
+- 写操作：事务包裹业务写 + 审计 + `config_revision` 发布；幂等/乐观锁按接口设计（`version`/`Idempotency-Key`）；冲突返回 409 `RESOURCE.VERSION_CONFLICT`；删除/停用前引用校验。
+- 观测：端点错误/耗时统一日志/指标；密钥/正文不可进日志；审计写失败必须使业务失败/回滚（强一致场景）或可靠补偿。
+
+### 4.4 数据与迁移
+
+- 实体位于 `nm-core`；表名/列名 snake_case；主键策略（`id` `varchar(40)` + 前缀）、审计列、状态字段、JSON 类型按 [02 文档](./02-data-model-and-entity-design.md)。
+- 迁移位于 `nm-core/migrations/{sqlite,mysql,postgresql}/`；三方言同步；禁止修改已发布迁移；命名/执行遵循 Comlino 数据库迁移规范；迁移独立部署执行（生产禁止启动自动建表/迁移）。
+- 索引/约束：唯一索引覆盖业务唯一键；外键关联尽量用应用层 + 查询索引（或按框架规范）；大表时间索引/分区；新增查询必须评估执行计划/索引。
+- repository 单元测试使用 SQLite 内存库或测试容器；MySQL/PostgreSQL 迁移测试在 CI/本地可用容器验证；测试数据隔离/回滚。
+
+## 5. 前端开发规范（Pactor + Comlino Page）
+
+- 页面 YAML 只存在服务端；不拷贝到 `public`/`dist`/静态目录；`src/pages/sitemap.yaml` 只声明页面路由，菜单由应用 sitemap 定义。
+- 页面契约：
+  - 一级页面首块 `PageHeader`（不写页面级面包屑）；详情页返回按钮放在 PageHeader 右侧/规范位置；页面显式 `access`（`public` / `resource`；缺省私有/需登录；当前第一阶段 mock 页面多为 public，目标迁移）。
+  - 表单：一组「字段 + 校验 + 提交」用 `Form` + `Field`（搜索区 `Form layout: inline`）；字段 `props.name` + `rules`；不散放控件手写校验；弹窗表单 `name` 供 `overlay.open`/`form.setValues`/提交使用。
+  - 列表：操作列用 `Button variant: link`（`size: small`，`fitContent: true` 居中）；空态/loading 明确；分页与筛选参数进 `dataSources`。
+  - 动作：`request`/`util.request` 结果语义注意：Pactor 命名 action `id` 成功时记录 `result.data`（可直接 `actions.x.field` 访问），失败记录 `{ok:false,error}`（判断 `.error != null`）；`util.request` 返回 `{ok,data|error}` 用 `.ok`/`.data` 判断。弹窗/流程动作 `overlay.open` 会等待关闭，链内顺序需注意；跨组件状态用页面 state。
+  - DSL 表达式保持简洁，不在 YAML 写复杂逻辑（放客户端 actions/组件）；不要用未注册组件/端点；`For`/`Grid` 等按框架版本使用。
+- 客户端组件：
+  - 放 `src/client/<feature>/components/`（当前共享组件在 `shared/components`，新增优先 feature 目录）；props 类型与端点 VO 对齐但本地声明（不 import 服务端）。
+  - 只跑浏览器：不得 import Node API、ORM、服务端代码或 `@comlino/*` 后端内部；TSX 显式 `import React from 'react'`（当前组件风格）；异步请求用 `fetch` 并处理 `{success,data,code,message}` envelope。
+  - 样式：使用主题 CSS 变量（`var(--...)`）和现有类名前缀（如 `.rlb`/`.rlm`/`.dash-*`/`.cl-*`）；支持浅/深色主题；新增组件样式放对应 feature `styles.css` 或共享 styles；避免硬编码颜色（除语义色）。
+  - 文案：feature `.messages.ts` 与服务端 `resources/i18n`；DSL `$i18n{}` 只用已登记字段；普通 props 用 `t()`/文本；不把未解析 `$i18n` 对象传给普通组件。
+  - 客户端 actions：仅浏览器侧需要（复杂交互、流式模拟、图表/剪贴板等）；无状态优先，注意清理定时器/监听器；不要绕过 API 直接读 mock 数据。
+- 模块与打包：`pactor.module.json` 的 `id`/`basePath`/`targets` 与扩展一致；`pactor module build` 产物 `dist-module/`；修改后运行 `pactor module validate`/契约测试；模块页面 basePath 稳定。
+
+## 6. 扩展/插件开发规范
+
+- 扩展开发按 `comlino generate extension` / `pactor-module` 完整骨架：四配置文件、`contributions.ts`/`component.ts`、`resource-catalog.yaml`、`resources/i18n`、页面/客户端/测试；不得只丢几个文件。
+- 插件开发：依赖 `nm-core` 契约；在 `component.ts` 中 `inject` 对应 registry 服务，注册能力，返回清理函数；不得直接访问其他包内部实现；插件配置走 `extension.yaml.configuration` schema/defaults + 环境覆盖；失败/超时隔离、指标/诊断、审计按 [05 文档](./05-extension-and-plugin-system.md)。
+- 版本与兼容：`extension.yaml` 的 `compatibility`（comlino/cordis/pactor/databases）与依赖声明正确；升级框架/插件需运行 `comlino extension explain` 检查跨文件契约与 lock 更新；生产锁签名/verifyLock。
+- 插件测试：注册/卸载清理、命名冲突（禁止覆盖内置，第三方 `<plugin>/<name>`）、超时/异常/熔断/降级、配置校验、资源码/页面契约。
+
+## 7. 安全与日志规范（开发视角）
+
+- 凭证/密钥（Provider API Key、AppKey Secret、密码、Token）：不落日志/事件/监控标签/Trace；不以明文入库；响应只展示一次或掩码；`redact` 清单与脱敏工具统一使用；代码评审必查。
+- 权限：每个新端点/页面必须同时声明并测试 access/资源码；禁止用菜单/前端隐藏代替服务端授权；权限矩阵测试覆盖未登录/无权限/有权限。
+- 审计：所有管理写操作（创建/更新/启停/删除/发布/重置密码/授权/设置/插件变更）写 `audit_operation`（before/after 脱敏、diff、context、requestId/IP/UA）；敏感操作确认弹窗与提示；审计 append-only。
+- 输入与输出：校验 schema/Zod；限制 body 大小/字符串长度/数值范围；日志/错误脱敏；避免在日志记录完整 prompt/response（业务留存在 `request_payload` 受策略控制）。
+- SSRF/外链：Provider URL/图标/模型拉取/Webhook 等外部请求做 URL 校验（协议/内网拒绝/重定向限制）；出站代理/超时/取消。
+- 依赖安全：lockfile 固定版本；新增依赖评估/审计；生产扩展签名/lock 校验，`allowUnsigned` 仅限本地/非生产。
+
+## 8. 测试体系
+
+| 层级 | 范围 | 工具/位置 | 要求 |
+| --- | --- | --- | --- |
+| 单元测试 | 领域 Model/Service 规则、计费/路由策略/协议转换、客户端组件逻辑 | Vitest，`test/` 与源码同包 | 覆盖边界/错误分支；纯函数优先；不依赖网络/真实时钟（假时钟/注入） |
+| 契约测试 | 页面 YAML ↔ `/api/d/**` 端点、资源目录/打包、扩展四文件一致性、OpenAPI schema | `nm-console/test/contract.test.ts`、`mock-endpoints.test.ts`、schema 测试 | 新页面/端点必须更新契约；页面引用的所有 API 必须注册；权限声明存在 |
+| 集成测试 | 网关管线（Mock 上游 SSRF/流式/错误/超时/重试/熔断/限流/配额）、快照发布刷新、DB 仓储/迁移（SQLite/内存 + MySQL/PG 容器可选） | `nm-runtime/test`、`nm-core/test` | 覆盖成功/失败/取消/边界；配置 revision 原子生效/失败保留旧快照 |
+| 端到端/浏览器 | 关键页面流程（登录、供应商接入、路由编排、网关创建/对话、监控看板、用户/角色） | Playwright/ego-browser 或现有验收脚本 | 至少验证页面可加载、关键交互/文案/无控制台错误；SSE/长流场景稳定 |
+| 性能/压测 | 网关吞吐/延迟/并发/内存、SSE 并发、限流开销、聚合查询/索引 | k6/autocannon 等（可选） | 建立基线并纳入发布前检查；回归对比 |
+| 安全测试 | 权限矩阵、密钥不泄漏（日志/响应/监控）、SSRF、越权、脱敏、注入/超长输入 | 单测 + 手工/扫描 | 每次权限/认证/凭证改动必跑；生产前渗透自测 |
+
+- 测试原则：确定性（固定 fixtures/时间/随机种子）、隔离（每个用例独立状态/无残留定时器）、快速（单测毫秒级）、失败可诊断（断言信息明确）。
+- 覆盖率：核心领域/计费/路由/策略/安全路径高覆盖（目标行覆盖≥80%，关键模块≥90%）；不以覆盖率为唯一标准，重点路径/边界/异常必须有断言。
+- 现有测试保持绿色：`packages/nm-console/test/contract.test.ts`、`mock-endpoints.test.ts`、`apps/shell/test/app.test.ts`；新增功能同步新增测试；修改契约/资源/打包后更新对应断言。
+
+## 9. 质量门禁与提交流程
+
+### 9.1 每批改动（本地/CI）
+
+1. `pnpm typecheck` 全仓通过；
+2. 相关包 `vitest run`（当前根 `pnpm test` 含 setup 构建/安装 + 29 测试）；
+3. `pnpm build:console` / 目标 `pnpm build` 通过；扩展 `comlino extension validate/explain` 通过；`node scripts/install-extension.mjs` 安装并 lock 更新（若扩展/前端/服务端产物变更）；
+4. 页面/API 变更：契约测试通过；浏览器验收关键页面；
+5. 数据模型/迁移：三方言迁移测试/审查；权限/审计影响评估；
+6. 观测/日志/敏感数据：隐私与脱敏自检；
+7. 文档：更新对应 `docs/tech-design/*` 与 `docs/product-features.md`（如功能变化）；`AGENTS.md` 如规范变化同步（经确认）。
+
+### 9.2 评审清单（PR / Review）
+
+- 边界：是否放在正确包/feature？是否引入禁止依赖（console↔runtime、core→HTTP/UI、client→server）？
+- 架构：是否以 Cordis component/extension 方式接入？端点是否走 ApiRegistry 并声明 access/schema/resource？配置变更是否走 revision/快照/审计？
+- 数据：实体/索引/迁移三方言？事务/并发/幂等？查询是否走索引/避免 N+1？大表/分区/清理？
+- 运行时：热路径是否零 DB？超时/取消/资源释放？熔断/重试/限流语义与错误映射？流式首 token 后不重试？并发/队列有界？
+- 安全：密钥/凭证不泄漏？权限四层？SSRF/输入校验/脱敏/审计？AppKey 生命周期正确？
+- 观测：指标标签基数可控？日志结构化且无敏感信息？Trace/requestId 关联？告警/健康检查？
+- 前端：YAML 规范（PageHeader/Form+Field/列表操作/空态）？access 声明？主题/暗色适配？客户端仅浏览器安全代码？i18n？
+- 测试：新增/修改测试是否覆盖规则与边界？契约/权限/失败场景是否覆盖？测试确定性？
+- 文档/版本：接口/实体/权限/资源码/插件契约变更同步文档；扩展版本/兼容/lock 更新正确。
+
+### 9.3 新功能交付检查清单
+
+- [ ] 设计文档（本目录对应文档）已更新并评审
+- [ ] 包/feature 目录骨架完整（feature-first）
+- [ ] Cordis component/extension 装配与清理正确
+- [ ] 端点：ApiRegistry、access/schema/resource、错误码、审计、revision
+- [ ] 数据：实体/仓储/服务/迁移（三方言）/索引
+- [ ] 前端：页面 YAML、客户端组件/样式/文案、权限声明、空态/loading
+- [ ] 测试：单元/契约/集成/权限/浏览器验收通过
+- [ ] 观测：指标/日志/Trace 接入，无敏感信息
+- [ ] 文档：产品功能文档 + 技术设计文档同步
+- [ ] 质量门禁命令全部通过
+
+## 10. 阶段实施建议
+
+| 阶段 | 规范/质量重点 |
+| --- | --- |
+| 第一阶段（当前） | 保持现有页面 + mock 绿色：`pnpm typecheck`、`pnpm test`（29）、扩展 validate/explain；新页面/端点同步契约测试与 `product-features.md`；禁止把阶段一 mock 逻辑当目标实现（后续替换） |
+| 第二阶段 | 建 `nm-core` 完整骨架（实体/迁移/仓储/服务/契约）；`nm-console` 端点接真实 Service/IAM；`nm-runtime` 网关骨架；严格按 feature-first/分层规范；权限矩阵与迁移测试；开始替换 mock |
+| 第三阶段 | 计费/监控/日志/清理/告警按 06/07/08/11 落地；性能基线与测试；三方言迁移与 SQL 审查；运行库接入（Pino/prom-client/Cockatiel 等） |
+| 第四阶段 | 扩展/插件规范与示例插件；插件配置注入/诊断；权限/安全评审；第三方扩展接入流程 |
+| 第五阶段 | 双壳拆分/部署规范/灰度回滚/容量与故障演练；生产签名/lock 校验；运维手册与安全合规检查；发布门禁 |
+
+## 11. 关联文档
+
+- [README 文档索引](./README.md) · [整体架构](./01-overall-architecture.md) · [模块与包结构](./03-module-and-package-structure.md) · [接口与契约](./04-api-and-interface-design.md)
+- [扩展与插件](./05-extension-and-plugin-system.md) · [监控体系](./06-monitoring-design.md) · [日志与审计](./07-logging-and-audit.md) · [数据采集与聚合](./08-data-collection-and-aggregation.md)
+- [模型调用技术方案](./09-model-invocation-design.md) · [安全与权限](./10-security-and-permissions.md) · [熔断、限流与配额](./11-circuit-breaker-and-rate-limiting.md)

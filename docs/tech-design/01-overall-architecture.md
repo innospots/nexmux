@@ -1,0 +1,295 @@
+# 01 整体架构设计
+
+| 项 | 内容 |
+| --- | --- |
+| 状态 | 技术设计稿（目标生产架构 + 阶段落地路径） |
+| 日期 | 2026-12-31 |
+| 关联 | [README](./README.md) · [模块与包结构](./03-module-and-package-structure.md) · [接口设计](./04-api-and-interface-design.md) · [数据模型](./02-data-model-and-entity-design.md) · [插件体系](./05-extension-and-plugin-system.md) · [模型调用](./09-model-invocation-design.md) |
+| 技术栈 | Comlino（Cordis/Fastify/ApiRegistry/MikroORM）+ Pactor + 指定 Node 运行库（Pino、prom-client、HdrHistogramJS、Cockatiel、Croner、Undici、P-Queue、rate-limiter-flexible、eventsource-parser、systeminformation、decimal.js、Zod） |
+
+## 1. 目标与边界
+
+### 1.1 目标
+
+1. 在一个仓库内清晰分层：**领域核心**、**管理面 Console**、**数据面 Runtime Gateway**、**运行壳**，各自可独立演进、独立测试、独立扩展。
+2. 管理面配置与数据面执行解耦：配置写入不进入调用热路径，运行时通过不可变快照完成路由、鉴权、限流、熔断与协议转换。
+3. 运行时具备生产级治理能力：流式调用、Failover、重试、超时、熔断、限流、配额、并发隔离、可观测、可审计。
+4. 插件化可扩展：供应商协议适配、路由策略、网关中间件、计费规则、观测与通知通过契约扩展，不修改核心。
+5. 管理端统一采用 Comlino + Pactor 基础框架，沿用 Cordis 插件/扩展、ApiRegistry、Pactor DSL/Module、资源码与四层鉴权规范。
+6. 提供明确的阶段落地路径：第一阶段页面 + Mock → 领域核心与运行时真实化 → 监控/日志/计费 → 插件体系 → 生产化双壳。
+
+### 1.2 非目标（本设计不展开实现）
+
+- 不设计模型训练/微调、Agent 工具编排、MCP 宿主、内容审核平台等非网关职责。
+- 不引入 Bun/独立 RPC 插件宿主；不复制或 fork Comlino/Pactor 源码。
+- 不提供多租户计费出账（发票/支付）细节；仅设计配额/计费/用量数据与核算口径。
+- 第一阶段（当前）不落业务表、不建迁移、不实现真实 `/v1/**` 网关；这些属于第二至第五阶段。
+
+## 2. 总体架构
+
+### 2.1 逻辑分层
+
+```mermaid
+flowchart TB
+  subgraph UI["Pactor 管理端（Pactor Module / DSL）"]
+    P1[概览 / 路由监控 / 调用日志]
+    P2[供应商 / 模型 / 路由 / 网关]
+    P3[用户 / 角色 / 日志 / 外观 / 服务设置]
+  end
+
+  subgraph CP["管理面 apps/console（Comlino Admin realm）"]
+    CAPI["/api/d/** · ApiRegistry"]
+    CAUTH["Comlino Identity / IAM / Resource / Audit"]
+    CSVC["nm-console feature services"]
+  end
+
+  subgraph CORE["领域核心 nm-core"]
+    DOM["领域模型 · 值对象 · 状态码 · 契约"]
+    REPO["Repository 接口（MikroORM 实现）"]
+    SNAP["Config Snapshot Builder / Revision"]
+    PLUGC["插件契约（Provider / Strategy / Middleware / Pricing / Observer / Notifier）"]
+    BILL["计费 / 用量 / 价格核算（decimal.js）"]
+  end
+
+  subgraph DP["数据面 apps/gateway（Runtime · /v1/**）"]
+    AUTH["AppKey 鉴权 / 配额 / 限流"]
+    ROUTE["路由引擎（规则 + 策略）"]
+    POLICY["Cockatiel 熔断/重试/超时 + P-Queue 并发队列"]
+    PROTO["协议适配（openai/anthropic/...）"]
+    UP["Undici 上游请求 + eventsource-parser 流解析"]
+    TEL["Telemetry: Pino / prom-client / HdrHistogramJS / live ring"]
+    SNAPR["Snapshot Runtime（内存只读）"]
+  end
+
+  subgraph DATA["存储与可观测"]
+    DB[("MySQL / PostgreSQL / SQLite")]
+    PROM["Prometheus / OTLP"]
+    LOGS["Pino JSON stdout → 采集（Loki/ELK 可选）"]
+    REDIS[("Redis（可选：共享限流/事件总线）")]
+  end
+
+  UI --> CAPI
+  CAPI --> CAUTH
+  CAPI --> CSVC
+  CSVC --> DOM
+  CSVC --> REPO
+  CSVC --> BILL
+  CSVC --> SNAP
+  REPO --> DB
+  SNAP -->|发布 config_revision| DB
+  SNAPR -->|按 revision 拉取/监听| DB
+  SNAPR --> ROUTE
+  AUTH --> ROUTE
+  ROUTE --> POLICY
+  POLICY --> PROTO
+  PROTO --> UP
+  UP --> TEL
+  AUTH --> TEL
+  TEL --> PROM
+  TEL --> LOGS
+  TEL -->|observer 事件| DB
+  POLICY --> REDIS
+  CP -.->|nm-console 与 nm-runtime 不直接 import| DP
+```
+
+### 2.2 运行面与壳
+
+| 运行面 | 目标壳（目标态） | 当前阶段 | 职责 | 依赖包 |
+| --- | --- | --- | --- | --- |
+| 管理面 Console | `apps/console`（Comlino Admin realm） | 当前由 `apps/shell` 承载 | 页面 DSL/静态资源 hosting、`/api/d/**` 管理 API、登录/IAM/审计、调用 Runtime 快照构建 | `nm-console`、`nm-core` |
+| 数据面 Gateway | `apps/gateway`（standalone / runtime realm） | 当前由 `apps/shell` 同时装配（占位） | `/v1/**` 模型调用、流式转发、路由执行、限流熔断、实时指标/流水 | `nm-runtime`、`nm-core` |
+| 领域核心 | `packages/nm-core`（库包，无 HTTP/UI） | 当前仅 README 占位 | 实体/仓储接口/服务/领域模型/插件契约/快照/计费/迁移 | `@comlino/*`（类型与基础库） |
+| 资产/插件包（可选） | `packages/nm-plugin-*` | 未创建 | 第三方/内置插件：ProviderAdapter、Middleware 等 | `nm-core` 契约 |
+
+> 双壳拆分是目标态：拆分时业务包代码不搬动，仅将 `apps/shell` 中装配的 `nm-console` 与 `nm-runtime` 组件分别装入两个组合根，并替换各自配置/入口。当前阶段禁止在 `apps/shell` 中写业务逻辑。
+
+### 2.3 域边界
+
+| 域 | 所属包 | 核心对象 | 对外暴露 |
+| --- | --- | --- | --- |
+| Provider | `nm-core` | Provider、ProviderCredential、ProviderModel | 仓储/服务、模型目录同步、凭证引用（不返回明文） |
+| Model | `nm-core` | Model、ModelProviderBinding、ModelPriceVersion/Tier/TimeRule | 模型资产、默认参数、定价解析（PricingResolver） |
+| Route | `nm-core` | Route、RouteVersion、RouteMember、RouteRule | 路由发布快照、路由选项/规则校验 |
+| Access / Gateway | `nm-core` | Client（网关）、ClientAppKey、ClientRouteGrant、ClientQuotaRule、ClientRateLimitRule、ClientTemplate | 网关鉴权材料、授权路由集合、规则快照 |
+| Ops / 观测 | `nm-core` | RequestLog、RequestAttempt、RouteDecision、BillingRecord、MetricAggregate、AlertRule/Event | 查询/聚合/采集入口 |
+| Audit / IAM | Comlino Admin IAM + `nm-core` 审计适配 | 用户/角色/绑定/资源（复用 Comlino）、AuditOperation、LoginLog | `/api/d/**` 管理 API、审计事件 |
+| Settings | `nm-core` + `nm-console` | ServiceSetting、AppearanceSetting、ConfigRevision | 全局设置读/写、外观配置、配置修订发布 |
+| Runtime | `nm-runtime` | Gateway pipeline、ProtocolAdapter、StrategyExecutor、PolicyEngine、LiveTelemetry | `/v1/**`、内部插件 registry、实时指标快照 |
+
+## 3. 核心链路
+
+### 3.1 管理面配置写入链路
+
+```text
+Pactor 页面
+  → 用户交互（action request/util.request）
+  → Fastify /api/d/**
+  → Comlino 认证（session/principal）→ 资源授权（resource code）→ 数据域校验
+  → Zod/JSON Schema 校验
+  → nm-console endpoint → feature service
+  → nm-core domain service → Repository（MikroORM）→ DB（事务）
+  → 写操作生成审计（actor/action/resource/before/after/diff/requestId）
+  → 若影响运行时配置：递增 config_revision 并生成新 Snapshot
+  → 审计/返回 VO（脱敏）
+```
+
+约束：
+- 写配置必须在同一事务内更新业务表、写入 `config_revision`、写审计；失败整体回滚。
+- 管理面写操作不直接通知 Runtime 进程；由 Runtime 按修订号/事件感知并原子切换快照。
+- 删除/停用须做引用校验（如存在关联模型、路由引用、网关授权时给出业务错误），并在确认弹窗展示影响范围。
+
+### 3.2 数据面模型调用链路
+
+```text
+客户端（OpenAI/Responses/...）
+  → /v1/** HTTP 进入 Fastify（Runtime 壳）
+  → 请求上下文初始化：requestId / traceparent / 开始时间 / 客户端 IP / 协议
+  → AppKey 鉴权（Authorization / x-api-key）→ 绑定 Client（网关）
+  → 读取 Snapshot（revision 固定到本次请求）
+  → 限流 / 配额预检（Client + 规则；rate-limiter-flexible）
+  → 解析请求模型标识（对外模型 ID / alias）→ 匹配 Route
+  → 路由规则匹配（RuleMatcher）+ 策略排序（RoutingStrategy）→ 候选成员序列
+  → 并发控制/队列（P-Queue）→ Cockatiel 策略（超时/熔断/重试）
+  → 取 Provider 凭证引用 → ProtocolAdapter 构造上游请求（Undici）
+  → 上游响应（普通 / SSE）→ eventsource-parser 解码 → 协议转换（流式逐事件）
+  → 若失败且允许 Failover：下一候选（记录 RouteDecision / Attempt）
+  → 收集 usage / 延迟 / TTFT / 状态 / 错误
+  → 计费：PricingSnapshot → decimal.js 计算 cost / billed / margin
+  → 异步发布 UsageRow / RequestLog / Observer 事件 / 指标 / 实时事件环
+  → 返回响应（附带 x-nexmux-request-id、模型/用量头，流式含 [DONE]）
+```
+
+热路径原则：
+- **只读内存快照**：配置、路由、规则、Provider 元数据、模型定价在内存中；数据库不在请求热路径。
+- **有界与隔离**：上游请求通过 Undici 连接池；Provider/并发有界；P-Queue 控制排队；超时/熔断/重试全部通过 Cockatiel 策略执行。
+- **写后异步**：日志/指标/计费记录异步落库与导出，失败不阻塞响应；对丢弃计数可观测。
+- **请求级上下文**：携带 requestId/traceId/routeRevision；任何插件 hook 仅见必要字段，密钥不进入日志/事件/响应。
+
+### 3.3 实时路由监控链路
+
+```text
+Runtime 请求完成/失败/切换
+  → LiveTelemetry（进程内）
+      ├─ 全局/路由/模型/供应商 1s~5s 滑动窗口（HdrHistogramJS：P50/P95/P99）
+      ├─ 最近 60s 吞吐桶（5s 桶：requests/errors/latency）
+      ├─ 事件环（最近 N=200 条 RouteDecision 事件，含 ruleName/ruleSummary/ruleDetail/steps）
+      └─ prom-client 指标（requests/duration/ttft/tokens/cost/...）
+  → 查询侧：
+      ├─ 当前阶段：`/api/d/route-monitor-live` 聚合返回 summary/buckets/routes/events/streamRanges
+      ├─ 目标：`/api/d/route-monitor/stream`（SSE）推送增量，或 `route-monitor-live` 每 3s 拉取
+      └─ 历史区间（今天/昨天/日期）→ `RequestLog`/`RouteDecision`/`MetricAggregate` 查询
+  → 页面：实时看板（RPM/成功率/P95 + 60s 趋势）、路由执行状态（含查看规则）、实时流水（胶囊筛选）
+```
+
+多实例时：第一阶段单 Runtime 实例直接读本地 ring；多实例通过共享 Redis Stream/PubSub 或中心 Collector 聚合，详见 [监控体系设计](./06-monitoring-design.md) 与 [数据采集与聚合](./08-data-collection-and-aggregation.md)。
+
+## 4. 配置快照（Config Snapshot）机制
+
+### 4.1 为什么需要快照
+
+- Runtime 热路径不能逐条查表，也不能因 Console/DB 抖动影响调用。
+- 配置修改（供应商凭证、模型定价、路由规则、网关限流/配额）需要原子生效、可追溯、可回滚。
+- 多实例 Runtime 必须对同一 `config_revision` 达成一致视图。
+
+### 4.2 修订模型
+
+- 每次配置写事务产生新的 `config_revision`（单调递增整数 + 校验重/hash + 发布者/时间/摘要）。
+- `SnapshotBuilder` 以 revision 为界构建不可变快照：
+
+```ts
+interface ConfigSnapshot {
+  revision: number
+  generatedAt: string
+  providers: Record<string, ProviderSnapshot>       // 含 baseUrl、protocol、advanced 配置（不含明文密钥）
+  credentials: Record<string, CredentialRefSnapshot> // 仅引用/元数据，Key 明文不进入快照
+  models: Record<string, ModelSnapshot>             // 默认参数、定价版本/档位/时段、供应商绑定
+  routes: Record<string, RouteSnapshot>             // 成员、规则、策略、容错/会话/内容处理参数
+  modelAliases: Record<string, string>              // 对外模型 ID -> routeId/code
+  clients: Record<string, ClientSnapshot>           // 网关配置、授权路由、配额/限流规则、AppKey 摘要
+  appKeys: Record<string, AppKeySnapshot>           // appKeyId -> clientId + secret 摘要校验材料
+  serviceSettings: ServiceSettingsSnapshot          // 超时、币种、精度、Token 显示等
+  pricing: Record<string, ModelPricingSnapshot>     // version、tier、时段倍率、currency
+}
+```
+
+- Snapshot 中**不包含** Provider 明文 API Key / AppKey Secret 明文；凭证由 `CredentialRef` 指向受控的 SecretStore，在请求时按引用解析（内存缓存加密材料/可解密缓存策略，见 [安全与权限设计](./10-security-and-permissions.md)）。
+- 输入校验/引用校验在构建快照前完成；若快照构建失败，**不替换旧快照**，修订状态记录失败并告警。
+
+### 4.3 发布与刷新
+
+| 步骤 | 管理面（nm-console） | 数据面（nm-runtime） |
+| --- | --- | --- |
+| 1 | 配置写事务提交 + `config_revision+1` + 审计 | — |
+| 2 | `SnapshotBuilder.build(revision)` 校验并生成不可变快照 | — |
+| 3 | 持久化 `config_revision`（含 `snapshot_hash`/状态；可选写入 `config_snapshot` 表便于回放） | — |
+| 4 | — | 定时（默认 2s）检查 `config_revision`/或收到事件通知；发现新 revision 拉取并构建/反序列化 |
+| 5 | — | 原子替换 `currentSnapshot`（`revision` 校验成功才切换）；失败保留旧快照并上报指标/日志 |
+| 6 | 页面显示当前生效 revision | 响应头/监控指标暴露 `nexmux_config_revision` |
+
+- 支持**回滚**：将历史快照内容复制为新 revision 发布，Runtime 不感知"回滚"差异，审计记录原因。
+- 配置发布采用 `config_revision` + 事件/轮询；不引入在线热装扩展，扩展配置变更仍通过 Comlino 扩展生命周期重启生效。
+
+## 5. 部署拓扑与扩展性
+
+### 5.1 形态
+
+| 环境 | 形态 | 说明 |
+| --- | --- | --- |
+| 本地开发/测试 | 单进程 `apps/shell`（Vite middleware + Fastify + SQLite 基线/Mock） | 当前第一阶段形态；页面 + mock API 同进程，便于调试 |
+| 生产最小部署 | `console` 1~N 副本 + `gateway` 1~N 副本 + MySQL/PG | 管理面无状态（session 存共享存储），网关无状态（配置快照内存，指标/日志外发） |
+| 多实例网关 | 多 gateway 副本 + 共享 MySQL/PG + 可选 Redis | 限流/配额可用 Redis 共享；配置快照按 revision 刷新；实时流水通过 Redis Stream/中心 Collector 汇总 |
+
+### 5.2 职责与状态
+
+- **Console 无业务热状态**：用户会话/权限由 Comlino IAM 与数据库/共享 session 支持；配置只读或写库。
+- **Gateway 有内存态**：`ConfigSnapshot`、限流窗口（本地/Redis）、熔断器状态、P-Queue、Live ring、Prometheus registry。
+- **Gateway 启动/关闭**：启动必须成功加载至少一个有效快照（或加载失败快速失败）；`SIGTERM` 停止接收新请求、等待在途请求完成、关闭 Undici agent/Redis/定时器；Croner 任务停止。
+- **健康检查**：`/healthz`（进程存活）与 `/readyz`（快照已加载、数据库/Redis 依赖状态按配置）；`/metrics` 暴露 Prometheus。
+
+### 5.3 反向代理与网络边界
+
+`Client` → LB/Ingress → Gateway（`/v1/**`、`/metrics` 仅内网）→ 上游 Provider。Console 与 Gateway 的管理流量分离，Console 的 `/api/d/**` 不对公网暴露；内部认证/网络策略由部署侧承担。SSE 流式需要关闭代理缓冲、放宽读超时并与网关超时策略对齐。
+
+## 6. 可靠性与故障隔离
+
+| 故障 | 影响 | 处理 |
+| --- | --- | --- |
+| Console 不可用 | 配置不可修改、管理查询不可用 | Gateway 继续以内存快照提供服务；已发布配置不丢失 |
+| DB 不可用 | 管理写/读失败，日志异步落库积压 | Gateway 热路径不依赖 DB；Observer 有界队列，超限丢弃并计数 `observer_dropped_total`；恢复后可重放/补偿 |
+| 上游 Provider 故障/限流 | 该模型/供应商调用失败或延迟升高 | Cockatiel 熔断/超时/重试（仅可重试场景）+ 路由 Failover 下一候选；`429/5xx` 返回 OpenAI 兼容错误；指标/告警 |
+| Redis 不可用（可选依赖） | 共享限流/多实例实时事件降级 | 本地限流兜底（策略可配置 fail-open/fail-closed），记录降级指标；不阻塞核心调用路径 |
+| 插件异常/超时 | 可能拖慢/污染请求 | Hook 分阶段超时 + 隔离 + 熔断/禁用（连续失败）；Observer 异步有界队列；插件失败不改变核心鉴权/计费 |
+| 配置快照更新失败 | 新配置不生效 | 保留旧快照并告警；修订状态标记失败；不影响在途/新请求 |
+| 流式响应中断 | 客户端收到不完整流/错误事件 | 记录 unfinished/cancelled 与用量（已产生部分），释放上游连接与并发名额；不允许首 token 后重试/切换 |
+
+## 7. 关键架构决策（ADR 摘要）
+
+| 决策 | 选择 | 理由 | 代价/约束 |
+| --- | --- | --- | --- |
+| 演进形态 | 模块化单体 + 双壳（方案 A） | 当前团队规模与阶段匹配；边界清晰；后续可拆 | 需严格包边界与快照一致性 |
+| 配置一致性 | 版本化不可变快照 + revision 轮询/事件 | 热路径零 DB 查询；原子切换；可回滚 | 需要 SnapshotBuilder 与失效规则 |
+| 前后端边界 | Pactor 页面 DSL + 管理 API；Runtime 独立 `/v1/**` | 遵循基础框架；管理页面与运行时隔离 | 两套 API 契约需分别维护与测试 |
+| 插件模型 | Comlino Extension + Cordis Service/契约 registry | 复用生态，受信进程内，统一生命周期 | 插件无法强沙箱隔离，需要超时/熔断/审计 |
+| 可观测 | Pino + prom-client + HdrHistogramJS + OTel trace 兼容 | 指定选型；日志/指标/实时直方图覆盖 | 指标标签基数治理要求高 |
+| 治理库 | Cockatiel + P-Queue + rate-limiter-flexible | 分治：韧性策略/排队/限流配额 | 多库组合需统一抽象与测试 |
+| 数据存储 | MySQL 主 + PG 兼容 + SQLite 本地；MikroORM 三方言 | 沿用仓库规范 | 三方言迁移与 SQL/JSON 差异维护成本 |
+
+## 8. 阶段落地路径与验收
+
+| 阶段 | 关键交付 | 退出门禁 |
+| --- | --- | --- |
+| 第一阶段（当前） | 页面 + mock `/api/d/**`，`apps/shell` 单壳，mock 契约测试 | `pnpm typecheck`、`pnpm test`、页面契约测试通过；Mock 数据与产品功能文档一致 |
+| 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + IAM；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；DB 三方言迁移测试 |
+| 第三阶段 | RequestLog/Attempt/Decision/Billing 落库；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合 | 每次调用可追溯到日志/决策/计费；实时看板与历史区间一致；成本对账测试 |
+| 第四阶段 | 插件契约与 registry；示例插件（adapter/strategy/middleware/pricing/observer）；插件诊断 | 插件经扩展生命周期安装生效；hook 超时/错误/熔断测试；插件失败不影响核心链路 |
+| 第五阶段 | 双壳拆分；多实例共享限流/实时聚合；性能压测/故障演练；签名/lock 校验 | 双壳独立部署；多实例一致性测试；压测基线满足目标（见 [模型调用方案](./09-model-invocation-design.md)），故障演练通过 |
+
+## 9. 关联文档
+
+- [数据模型与数据库实体设计](./02-data-model-and-entity-design.md)
+- [模块划分与包结构](./03-module-and-package-structure.md)
+- [接口与契约设计](./04-api-and-interface-design.md)
+- [扩展体系与插件体系设计](./05-extension-and-plugin-system.md)
+- [监控体系设计](./06-monitoring-design.md) · [日志与审计体系设计](./07-logging-and-audit.md) · [数据采集与聚合设计](./08-data-collection-and-aggregation.md)
+- [模型调用技术方案](./09-model-invocation-design.md) · [安全与权限设计](./10-security-and-permissions.md) · [熔断、限流与配额设计](./11-circuit-breaker-and-rate-limiting.md)
+- [开发规范与质量门禁](./12-development-standards.md)

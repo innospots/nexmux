@@ -1,0 +1,256 @@
+# 03 模块划分与包结构
+
+| 项 | 内容 |
+| --- | --- |
+| 状态 | 技术设计稿（目标生产架构；当前第一阶段仅 `apps/shell` + `nm-console` 有实现，`nm-core`/`nm-runtime` 占位） |
+| 日期 | 2026-12-31 |
+| 关联 | [整体架构](./01-overall-architecture.md) · [数据模型](./02-data-model-and-entity-design.md) · [接口设计](./04-api-and-interface-design.md) · [开发规范](./12-development-standards.md) |
+
+## 1. 目标与原则
+
+1. **feature-first**：按业务域（provider、model、route、access、ops、stats、audit、settings、monitor、plugin 等）组织目录，禁止全局 `components/`、`endpoints/`、`pages/`、`services/` 大桶。
+2. **依赖单向**：`apps/* → nm-console / nm-runtime → nm-core → @comlino/*`；`nm-console` 与 `nm-runtime` 互不依赖、互相禁止 import。
+3. **领域与传输分离**：`nm-core` 不依赖 Fastify/Pactor/React/HTTP；实体只做持久化；Model 不可变、realm/transport-neutral；Service 拥规则/事务/编排；VO/Mapper 只在端点边界。
+4. **扩展即插件**：业务能力以 Cordis Component / Comlino Extension 交付；`apps/shell`（及目标壳）只做组合根与布局/登录。
+5. **前后端边界清晰**：页面 DSL 与实际模块分离；前端只通过 `/api/d/**`（管理）与 `/v1/**`（运行时）交互；客户端不 import 服务端/Node/`@comlino/*` 内部。
+
+## 2. 目标 workspace 结构
+
+```text
+nexmux/
+├── apps/
+│   ├── shell/                     # 当前第一阶段唯一运行壳（Vite + Fastify :8082，后续可保留为开发/集成壳）
+│   ├── console/                   # 目标管理面壳（Comlino Admin realm：登录/布局/菜单/Pactor Host + nm-console）
+│   └── gateway/                   # 目标数据面壳（standalone realm/runtime：/v1/** + nm-runtime + /metrics）
+├── packages/
+│   ├── nm-core/                   # 领域核心（实体/仓储/服务/契约/快照/计费/迁移，无 HTTP/UI）
+│   ├── nm-console/                # 管理面扩展：/api/d/** + Pactor 页面/组件 + 资源目录
+│   ├── nm-runtime/                # 数据面扩展：/v1/** 网关管线 + 协议适配 + 策略 + 遥测
+│   └── nm-plugin-*/               # 可选：内置/第三方插件扩展包（ProviderAdapter/Middleware/...）
+├── config/
+│   ├── extensions.admin.yaml      # 管理面扩展期望状态
+│   ├── extensions.admin.lock.yaml # 锁定制品摘要（apply 写入）
+│   └── extensions.runtime.yaml    # 目标数据面扩展期望状态（后续）
+├── docs/                          # 产品功能、重构方案、技术设计文档
+├── scripts/                       # 构建/打包/安装/apply/验收脚本
+├── archive/legacy/                # 归档（只读）
+└── pnpm-workspace.yaml
+```
+
+> 当前阶段：`apps/shell` 一个组合根同时装配 `nm-console`（页面 + mock API）；`nm-runtime` 不装配；目标态拆为 `apps/console` 与 `apps/gateway` 时业务包无需搬家，仅切换壳的组件装配、扩展 config 与部署入口。
+
+## 3. `nm-core` 包结构
+
+```text
+packages/nm-core/
+├── package.json
+├── tsconfig.json
+├── src/
+│   ├── index.ts                          # 公开导出（仅契约/服务接口/模型，保持最小）
+│   ├── shared/
+│   │   ├── domain/                       # 基础值对象：Money、Tokens、Latency、PageResult、AuditMeta
+│   │   ├── errors/                       # Comlino/Codes 映射辅助、Nexmux 公共错误语义
+│   │   ├── contracts/                    # 服务接口、插件契约（导出给 nm-console/nm-runtime/插件）
+│   │   ├── util/                         # id 生成、时间、hash/加密辅助抽象（不依赖 Node 的放接口）
+│   │   └── constants/
+│   ├── provider/
+│   │   ├── domain/
+│   │   │   ├── entity/                   # ProviderEntity、ProviderCredentialEntity、ProviderModelEntity
+│   │   │   ├── model/                    # ProviderModel、CredentialRef、ProviderCapability
+│   │   │   ├── request/                  # CreateProviderRequest、UpdateProviderRequest…
+│   │   │   ├── vo/                       # ProviderVo、ProviderDetailVo、ProviderModelVo
+│   │   │   ├── status/                   # ProviderCodes（业务状态码）
+│   │   │   ├── mapper/                   # Model ↔ Entity / Model → VO 边界转换辅助
+│   │   │   └── repository/               # ProviderRepository 接口
+│   │   ├── service/                      # ProviderService、ProviderModelSyncService、CredentialService
+│   │   ├── mock/                         # 第一阶段 mock fixtures/mapper（仅 nm-console 用，后续可移除）
+│   │   └── index.ts
+│   ├── model/                            # 同构：Entity/Model/Request/VO/status/repository/service
+│   │   └── ...                           # Model、ModelProviderBinding、PriceVersion/Tier/TimeRule、PricingResolver
+│   ├── route/                            # Route、RouteVersion、RouteMember、RouteRule、RouteIntentModel
+│   ├── access/                           # Client、ClientAppKey、ClientRouteGrant、ClientQuotaRule、ClientRateLimitRule、ClientTemplate
+│   ├── ops/                              # RequestLog、RequestAttempt、RouteDecision、BillingRecord、RequestPayload
+│   ├── monitor/                          # LiveSnapshot 类型、MetricAggregate、AlertRule/Event 契约
+│   ├── audit/                            # AuditOperation、LoginLog（+ Comlino Audit 适配接口）
+│   ├── settings/                         # ServiceSetting、AppearanceSetting、ConfigRevision、SnapshotBuilder 契约
+│   ├── plugin/                           # 插件契约与 Registry 接口（ProviderAdapter/RoutingStrategy/GatewayMiddleware/PricingRule/Observer/Notifier）
+│   └── migrations/
+│       ├── sqlite/
+│       ├── mysql/
+│       └── postgresql/
+├── test/                                 # 领域/服务/契约/mock 测试
+└── README.md
+```
+
+职责边界：
+- `nm-core` **不依赖** `nm-console` / `nm-runtime` / Fastify / Pactor / React / REST DTO 框架；只依赖 `@comlino/base` 等公共库和 MikroORM（实体/迁移）。
+- 只导出真实需要的服务接口、模型与契约（保持 API 最小）；内部 repository 实现不导出给消费者，由 Service 封装。
+- `migrations` 位于 `nm-core`，由部署流程执行；`nm-console`/`nm-runtime` 启动不建表。
+
+## 4. `nm-console` 包结构
+
+```text
+packages/nm-console/
+├── package.json
+├── extension.yaml                        # id=nexmux.console、targets=[admin]、backend/frontend 入口
+├── pactor.module.json                    # basePath=/console、yamlRoot=src/pages、clientEntry=src/client/index.tsx
+├── resource-catalog.yaml                 # 资源码目录（view/operation 分组、本地化）
+├── resources/i18n/{zh-CN,en-US}.json     # 服务端文案（扩展贡献注册）
+├── src/
+│   ├── server/
+│   │   ├── contributions.ts              # 启动前纯声明：资源、消息、i18n、迁移（如由本包迁移）
+│   │   ├── component.ts                  # 扩展入口：组合各 feature component（只组合，不写业务）
+│   │   ├── app.ts / dev.ts / main.ts（apps/shell 当前持有） # 宿主，不在扩展内
+│   │   ├── provider/
+│   │   │   ├── component.ts              # 创建 ProviderService，注册端点
+│   │   │   ├── domain/request/           # 请求 DTO + Zod/JSON Schema
+│   │   │   ├── domain/vo/                # 传输 VO
+│   │   │   ├── mapper/                   # Model → VO
+│   │   │   ├── endpoint/                 # 一文件一路由：list/create/update/enable/disable/delete/pull-models…
+│   │   │   └── register-provider-endpoints.ts
+│   │   ├── model/ route/ access/ ops/ stats/ audit/ iam/ settings/ monitor/ profile/
+│   │   └── mock/                         # 仅第一阶段：MockStore、fixtures、mock/service/mapper（目标态移除）
+│   ├── client/
+│   │   ├── index.tsx                     # 只聚合 extensions = { components, actions, messages }
+│   │   └── shared/
+│   │       ├── components/               # 当前第一阶段跨 feature 的共享 UI（目标逐步按 feature 分目录）
+│   │       ├── actions.ts / shared.messages.ts
+│   │       └── styles.css
+│   └── pages/
+│       ├── sitemap.yaml                  # 仅声明页面路由（菜单由 apps/shell sitemap 定义）
+│       ├── provider/*.yaml
+│       ├── model/*.yaml
+│       ├── route/*.yaml
+│       ├── access/*.yaml
+│       ├── ops/*.yaml
+│       ├── stats/*.yaml
+│       ├── settings/*.yaml
+│       └── shared/login.yaml
+├── test/
+│   ├── contract.test.ts                  # 页面/接口/资源码/打包契约
+│   └── mock-endpoints.test.ts / 领域测试
+└── dist/ dist-module/                    # 构建产物（不手工修改）
+```
+
+规范要点：
+- **每个 feature 一个 `component.ts`**：声明 Cordis `inject` / `provides`，注册端点/服务，返回清理函数；`src/server/component.ts` 只做组合。
+- **一个端点文件一个路由**：`src/server/<feature>/endpoint/<verb>-<name>.endpoint.ts`，统一走 `createApi`/`ApiRegistry`，声明 `id/method/path/access/schema/successStatus/dataScope`。
+- **两个入口**：`contributions.ts` 只做启动前纯声明（无 DB/定时器/HTTP 副作用）；component 才执行装配。
+- **页面与客户端组件分离**：页面 YAML 由 Pactor 运行时直接读取，只存在服务端 `src/pages/`；客户端组件位于 `src/client/shared/components`（目标按 `src/client/<feature>` 拆分），不 import 服务端/Node/@comlino 内部。
+- **mock 位置**：当前第一阶段 `src/server/mock/`（`store.ts`、`fixtures/`、各 feature `*.mock.ts`）；真实后端接入后按 feature 迁出，不保留在运行时包。
+
+## 5. `nm-runtime` 包结构
+
+```text
+packages/nm-runtime/
+├── package.json
+├── extension.yaml                        # 目标：id=nexmux.runtime、targets=[standalone/shared]（或 runtime）
+├── src/server/
+│   ├── contributions.ts
+│   ├── component.ts                      # Runtime 扩展入口：装配 GatewayServer、SnapshotRuntime、PolicyEngine、Telemetry
+│   ├── snapshot/
+│   │   ├── snapshot-runtime.ts           # 内存只读 ConfigSnapshot + revision 校验/原子切换
+│   │   ├── snapshot-source.ts            # DB 拉取/事件监听/定时刷新（Croner 或启动定时器）
+│   │   └── snapshot-types.ts
+│   ├── gateway/
+│   │   ├── http/                         # Fastify 路由：/v1/chat/completions、/v1/responses、/v1/models、/metrics、/healthz、/readyz
+│   │   ├── pipeline.ts                   # 请求管线编排（鉴权→限流→路由→策略→上游→转换→计费→观测）
+│   │   ├── context.ts                    # RequestContext（requestId/traceId/client/route/attempts/usage...）
+│   │   └── errors.ts                     # 网关错误映射（OpenAI-compatible error）
+│   ├── protocol/
+│   │   ├── ir.ts                         # 内部中间表示（请求/响应/流事件/工具调用/推理内容）
+│   │   ├── adapters/                     # openai-chat、openai-responses、anthropic-messages、embeddings…
+│   │   ├── sse.ts                        # SSE 编解码，eventsource-parser 封装
+│   │   └── registry.ts
+│   ├── routing/
+│   │   ├── model-resolver.ts             # 对外模型 ID/alias → route
+│   │   ├── rule-matcher.ts               # 分发规则条件匹配
+│   │   ├── strategy/                     # 内置策略实现 + 注册表
+│   │   └── decision-trace.ts             # 规则/候选/切换决策轨迹
+│   ├── provider/
+│   │   ├── upstream-client.ts            # Undici Agent/连接池/流式请求
+│   │   ├── credential-resolver.ts        # CredentialRef → 解密材料（不落日志）
+│   │   ├── provider-adapter.registry.ts  # 内置 + 插件 ProviderAdapter
+│   │   └── model-catalog.ts
+│   ├── policy/
+│   │   ├── circuit-breaker.ts            # Cockatiel policy 工厂/缓存
+│   │   ├── retry.ts / timeout.ts / bulkhead.ts
+│   │   ├── rate-limit.ts / quota.ts      # rate-limiter-flexible + 配额窗口
+│   │   └── concurrency-queue.ts          # P-Queue（按 provider/model/credential/global 分组）
+│   ├── usage/
+│   │   ├── usage-extractor.ts            # 上游 usage / 估算器
+│   │   ├── cost-calculator.ts            # Decimal.js 计费
+│   │   └── usage-events.ts               # UsageRow/Attempt/Decision/Billing 事件
+│   ├── telemetry/
+│   │   ├── logger.ts                     # Pino 实例/redact/serializers
+│   │   ├── metrics.ts                    # prom-client 注册/指标定义
+│   │   ├── histogram.ts                  # HdrHistogramJS 滚动窗口
+│   │   ├── live-buffer.ts                # 实时监控内存环/5s 桶/事件环
+│   │   ├── tracing.ts                    # OTel API 桥接/span 工具
+│   │   └── observer.ts                   # 有界队列 + ObserverRegistry 派发
+│   ├── jobs/                             # Croner：健康探测、指标聚合、清理、告警评估
+│   ├── plugins/
+│   │   └── registry.ts                   # 实现 nm-core 插件契约的 registry（网关侧）
+│   └── ...
+└── test/
+```
+
+规范要点：
+- `nm-runtime` 不 import `nm-console`；只依赖 `nm-core` 契约/领域模型（以及 Comlino 服务/HTTP 基础能力）。
+- 协议适配器与插件契约分离：内置适配器实现在 `protocol/adapters`，第三方适配器通过 `ProviderAdapter` 插件注册到 `provider-adapter.registry`。
+- 热路径内禁止读取 `nm-console`/DB 配置：唯一读取配置入口是 `SnapshotRuntime`；定时器/后台任务统一挂到 `component` 生命周期并在 disposer 清理。
+- 观测实现与业务分离：`telemetry/*` 只接收事件/指标，不反向依赖 pipeline；Observer 插件通过 `plugin/observer` 派发。
+
+## 6. Pactor 前端模块与前端的目录归属
+
+- 页面 YAML 只放 `packages/nm-console/src/pages/<feature>/*.yaml`（服务端保存；不拷贝到 `public/`/`dist/`）。
+- 自定义 React 组件按 feature 放 `src/client/<feature>/components/`；当前第一阶段许多组件位于 `src/client/shared/components/`，后续新增应优先 feature 目录，既有共享组件可按需迁移。
+- 客户端模型类型放 `src/client/<feature>/models/`，镜像端点 VO 但本地声明，不 import 服务端代码。
+- 文案：客户端 `src/client/<feature>/<feature>.messages.ts`；服务端 `resources/i18n/<locale>.json`；页面 DSL 需要 i18n 时使用已登记键 `$i18n{}`。
+- 客户端动作（actions）沿用现有模式：`src/client/shared/actions.ts`（或按 feature 拆分）注册到 Pactor `actions`，仅封装浏览器侧无法用表达式表达的逻辑（流式模拟/丰富交互）；无状态动作优先。
+
+## 7. 包依赖与构建约束
+
+### 7.1 依赖矩阵
+
+| 包 | 可依赖 | 禁止依赖 |
+| --- | --- | --- |
+| `nm-core` | `@comlino/*`（base/service 类型）、MikroORM、decimal.js、Zod | Fastify、React、Pactor、`nm-console`、`nm-runtime` |
+| `nm-console` | `nm-core`、`@comlino/*`、Pactor 客户端、Zod、decimal.js（如需） | `nm-runtime`、Pactor 服务端内部实现、Node API 泄漏到 client |
+| `nm-runtime` | `nm-core`、`@comlino/*`、Fastify、Undici、Cockatiel、rate-limiter-flexible、P-Queue、eventsource-parser、prom-client、hdr-histogram-js、pino、decimal.js、systeminformation、Croner | `nm-console`、Pactor/React、页面 DSL |
+| `apps/shell` / `apps/console` / `apps/gateway` | 上述包、Comlino 运行时、Pactor Host | 业务领域逻辑、直接写业务 SQL |
+| `nm-plugin-*` | `nm-core` 插件契约、Comlino 扩展 API | 其他插件内部实现、直接改核心服务私有状态 |
+
+### 7.2 模块边界执行手段
+
+- pnpm workspace 的包依赖声明（禁止非法包依赖；client tsconfig 不包含 server 目录）。
+- TypeScript path/包 exports 仅暴露公共入口（`nm-core` 的 `src/index.ts`、`nm-console` 的 `./manifest`/`./client`/`./styles.css`），禁止深层 import 其他包内部目录。
+- 约定 + code review + 新增 lint 检查（禁止 `@comlino/*` 服务端内部 import 到 client、禁止 `nm-console` ↔ `nm-runtime` 互引）。
+- 扩展能力必须经 `nm-core` 契约接口；插件通过 `ctx.get('nexmux.plugins')` 注册，而非直接访问实现类。
+
+### 7.3 构建产物
+
+| 包/目标 | 产物 | 说明 |
+| --- | --- | --- |
+| `nm-core` | 编译 JS + `.d.ts`（或 workspace TS 源码引用） | 三方言迁移随包发布目录；不打包页面 |
+| `nm-console` | `dist/server/*`、`dist-module/*`、`dist/nexmux.console-<ver>.tgz` | `pactor module build` 生成 dist-module 与 Manifest；Comlino pack 生成扩展 tgz |
+| `nm-runtime` | `dist/server/*`、扩展 tgz | 目标 `nexmux.runtime` 扩展；`/v1/**` 入口由 runtime 壳加载 |
+| `apps/shell` | `dist/web`、`dist/server` | `vite build` + `tsc`；生产资源由服务端托管 |
+| `apps/console`（目标） | 同上 | Admin realm 壳 |
+| `apps/gateway`（目标） | 服务端产物 + 可选管理静态资源 | 数据面壳，不暴露 Console 页面 |
+
+## 8. 第一阶段到目标结构的迁移映射
+
+| 当前目录/数据 | 目标去向 | 动作 |
+| --- | --- | --- |
+| `apps/shell/src/server/yaml/pages/*.page.yaml`（系统页面） | `nm-console/src/pages/system/*.page.yaml` 或 `settings/*.page.yaml` | 保持同一 `pageId` 迁移至扩展包，或由 `apps/console` 作为应用级页面；避免业务页面长期留在壳 |
+| `packages/nm-console/src/pages/*` | 保持 feature 子目录 | 仅补充新页面/字段；隐藏页（成本/模型/详情）保留 |
+| `packages/nm-console/src/server/mock/**` | 移除或仅保留原型测试使用 | 真实实现后由 `nm-core` 实体/仓储/服务与真实 endpoint 替换；mock 契约测试保留或改造为端到端测试 |
+| `packages/nm-console/src/server/<feature>/{domain,endpoint,mapper}` | 保留在 `nm-console`（端点/VO/Mapper）；领域逻辑下沉 `nm-core` | 端点→Service 调用，删除 mock mapper 逻辑 |
+| `nm-core/README.md` 占位 | 完整领域核心包 | 按第 3 节结构建设，先实体/迁移/仓储/服务，再快照/插件契约 |
+| `nm-runtime/README.md` 占位 | 完整数据面包 | 按第 5 节建设，先 `/v1/**` 管线与协议适配，再策略/遥测/插件 |
+| `apps/shell` 单壳 | 保留开发壳；目标拆 `apps/console` + `apps/gateway` | 拆分仅改装配根、配置/扩展 desired state 与部署入口 |
+
+## 9. 关联文档
+
+- [整体架构](./01-overall-architecture.md) · [数据模型](./02-data-model-and-entity-design.md) · [接口与契约](./04-api-and-interface-design.md) · [扩展与插件体系](./05-extension-and-plugin-system.md) · [开发规范](./12-development-standards.md)

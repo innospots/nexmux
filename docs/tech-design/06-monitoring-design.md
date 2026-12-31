@@ -1,0 +1,251 @@
+# 06 监控体系设计
+
+| 项 | 内容 |
+| --- | --- |
+| 状态 | 技术设计稿（目标生产架构；当前第一阶段 `/api/d/route-monitor-live` 与 `/api/d/stats-*` 使用 Mock 数据，接口形态延续到真实实现） |
+| 日期 | 2026-12-31 |
+| 关联 | [整体架构](./01-overall-architecture.md) · [日志与审计](./07-logging-and-audit.md) · [数据采集与聚合](./08-data-collection-and-aggregation.md) · [模型调用](./09-model-invocation-design.md) · [熔断限流](./11-circuit-breaker-and-rate-limiting.md) |
+
+## 1. 目标与范围
+
+1. 为 **概览（Dashboard）**、**路由监控（实时 + 历史）**、**调用日志**、**用量分析**、**可用性监控** 提供统一指标、Trace、事件与健康数据。
+2. 以【Prometheus 指标（prom-client） + 实时滑动窗口（HdrHistogramJS） + Pino 结构化日志 + OpenTelemetry 兼容 Trace】为核心，满足：
+   - 实时看板：每 3 秒可读的 RPM、成功率、P95 延迟、吞吐趋势、路由执行状态与实时流水；
+   - 历史分析：按天/小时聚合的请求量、Token、成本、成功率、Failover；
+   - 告警与排障：熔断/限流拒单、队列积压、上游错误、配置修订不一致；
+   - 低开销：热路径只记录小对象/计数，不在响应线程做重 IO。
+3. 指标、日志、Trace 三者通过 `requestId` / `traceId` / `routeCode` / `configRevision` 关联。
+
+非目标：不引入独立 APM 厂商 SDK 绑定；不记录 Prompt/Response 正文到监控系统（正文仅在请求日志按策略留存）。
+
+## 2. 遥测总体架构
+
+```text
+                 ┌────────────────────────── nm-runtime ──────────────────────────┐
+  HTTP /v1/** ──▶│ RequestContext (requestId, traceparent, routeRevision)            │
+                 │   │                                                            │
+                 │   ├─ metrics: prom-client counters/histograms (内置 Registry)   │
+                 │   ├─ timers: HdrHistogramJS rolling window (1s/5s/60s)          │
+                 │   ├─ live ring: 60s buckets(5s) + route live stats + event ring │
+                 │   ├─ spans: OTel API (noop / OTLP exporter)                     │
+                 │   └─ events: UsageRow / Attempt / RouteDecision / Billing       │
+                 └───────┬──────────────────────────────┬──────────────────────────┘
+                         │ /metrics (Prometheus scrape) │ 共享查询服务 / IPC / Redis
+                         ▼                              ▼
+              Prometheus / OTLP collector        nm-console /api/d/route-monitor-live
+                                                       │
+                ┌──────────────────────────────────────┼────────────────────────────┐
+                ▼                                      ▼                            ▼
+          概览看板 / 用量页                      路由监控实时看板              调用日志 / 可用性
+       （metric_aggregate 历史）           （LiveSnapshot / SSE 或轮询）        （request_log / decision）
+```
+
+### 2.1 组件职责
+
+| 组件 | 包/目录 | 职责 |
+| --- | --- | --- |
+| Metrics Registry | `nm-runtime/src/server/telemetry/metrics.ts` | 定义并使用 prom-client 指标（Counter/Gauge/Histogram）、默认标签约束、`/metrics` 输出；进程内单例 Registry |
+| Rolling Histogram | `nm-runtime/.../telemetry/histogram.ts` | HdrHistogramJS 记录延迟/TTFT/上游耗时，按时间窗（1s/5s/60s）滚动取 P50/P95/P99；用于实时看板与内部诊断 |
+| Live Buffer | `nm-runtime/.../telemetry/live-buffer.ts` | 内存环形缓冲：全局/路由/模型/供应商实时统计、5s 桶（12 个=60s）、最近 N 条执行事件；仅保留最近窗口，按时间清理 |
+| Tracer | `nm-runtime/.../telemetry/tracing.ts` | W3C Trace Context 解析/注入；OTel API span（`gateway.request`、`route.resolve`、`policy.rate_limit`、`upstream.attempt` 等）；默认 noop，按部署启用 OTLP |
+| System Metrics | `nm-runtime/.../telemetry/system.ts`（可选） | `systeminformation` 采集 CPU/内存/网络/事件循环延迟，低频率（如 15s）更新 Gauge |
+| Event 查询 | `nm-console` + `nm-core` | 聚合 API `/api/d/route-monitor-live`、`/api/d/stats-*`、`/api/d/call-logs` 等；从 LiveSnapshot/聚合表读取 |
+
+## 3. 指标体系（Prometheus / prom-client）
+
+### 3.1 命名与标签规范
+
+- 前缀：`nexmux_`；单位后缀：`_total`（Counter）、`_seconds`（Histogram/Gauge 时间）、`_bytes`；标签小写 snake_case。
+- **标签基数约束**：禁止把 `request_id`、`trace_id`、`prompt`、`api_key`、完整 URL、IP、用户输入放入标签；只允许受控枚举与业务编码（`route`、`model`、`provider`、`client`、`status`、`http_status`、`error_code`、`protocol`、`stream`、`currency`）。
+- 对可空维度使用固定值 `unknown`（不要空字符串），保证时间序列稳定。
+- 指标注册在 `nm-runtime/.../metrics.ts` 唯一位置（或按 feature 文件导出后统一注册到同一 Registry），避免重复注册。
+
+### 3.2 核心指标清单
+
+| 指标 | 类型 | 标签 | 说明 |
+| --- | --- | --- | --- |
+| `nexmux_gateway_requests_total` | Counter | `route, model, provider, client, protocol, stream, status, http_status, error_code` | 请求计数；`status`∈success/error/unfinished/cancelled；失败原因在 `error_code`（基数受控枚举） |
+| `nexmux_gateway_active_requests` | Gauge | `route, model, provider`（可选仅 `route` 降基数） | 当前在途请求数（含流式） |
+| `nexmux_gateway_request_duration_seconds` | Histogram | `route, model, provider, status` | 端到端耗时直方图（buckets：0.05~120s 对数分布） |
+| `nexmux_gateway_ttft_seconds` | Histogram | `route, model, provider` | 流式首 token 时间（无流式不记录） |
+| `nexmux_gateway_upstream_duration_seconds` | Histogram | `provider, model, credential, status` | 单次上游尝试耗时 |
+| `nexmux_gateway_attempts_total` | Counter | `provider, model, status, retryable` | 上游尝试次数（区分重试/首次） |
+| `nexmux_gateway_failover_total` | Counter | `route, from_provider, to_provider, reason` | Failover 次数（reason∈timeout/5xx/429/connect/health 等） |
+| `nexmux_gateway_tokens_total` | Counter | `route, model, provider, client, type`（input/output/cache_read/cache_write） | Token 用量（估算/上游来源可由 `usage_source` 另计） |
+| `nexmux_gateway_cost_total` | Counter | `route, model, provider, client, currency` | 成本（Decimal 计算后转浮点/字符串 exposed；浮点精度用于监控，账务以 billing_record 为准） |
+| `nexmux_gateway_billed_total` | Counter | `route, client, currency` | 对外计费金额 |
+| `nexmux_rate_limit_rejections_total` | Counter | `scope(rate_limit|quota), dimension(client|route|model|provider|ip), rule_type(rpm|tpm|concurrency|quota), client` | 限流/配额拒单 |
+| `nexmux_rate_limit_remaining` | Gauge | `dimension, rule_type, client`（仅当前窗口） | 剩余额度（可选，按规则高基数需裁剪） |
+| `nexmux_circuit_breaker_state` | Gauge | `target_type(provider|provider_model|credential), target, model` | 0=closed 1=open 2=half_open（或 1=open/0=closed 并在日志描述） |
+| `nexmux_circuit_breaker_transitions_total` | Counter | `target_type, target, to_state` | 熔断状态切换 |
+| `nexmux_queue_depth` | Gauge | `queue(global|provider|route), provider` | P-Queue 等待队列长度 |
+| `nexmux_queue_rejected_total` | Counter | `queue, reason(queue_full|timeout)` | 队列拒绝 |
+| `nexmux_retry_total` | Counter | `provider, model, reason` | 重试次数（与 attempts 互补） |
+| `nexmux_sse_connections` | Gauge | `protocol` | 当前 SSE 活跃连接数 |
+| `nexmux_sse_events_total` | Counter | `protocol, type(delta|done|error|heartbeat)` | SSE 事件计数 |
+| `nexmux_config_revision` | Gauge | `component(console|gateway)` | 当前加载/生效的配置修订号（多实例对比/告警） |
+| `nexmux_observer_events_total` | Counter | `observer, result(ok|dropped|error)` | Observer 派发结果 |
+| `nexmux_observer_dropped_total` | Counter | `observer, reason(queue_full|timeout)` | 丢弃计数（严禁阻塞响应） |
+| `nexmux_provider_health` | Gauge | `provider, status(healthy|degraded|down)`（可用 1/0 分指标） | 健康探测状态 |
+| `nexmux_system_cpu_usage_percent`、`nexmux_system_memory_used_bytes`、`nexmux_system_network_rx_bytes_total` / `_tx_bytes_total` | Gauge/Counter | `instance`（由 Prometheus 采集标签提供，不写入业务标签） | 可选，`systeminformation` 周期采样 |
+| `nexmux_http_requests_total`、`nexmux_http_request_duration_seconds`（Console API） | Counter/Histogram | `method, route, status`（路由模板，不含动态 id） | 管理面 API 基础监控（可由 Fastify/Comlino 中间件记录） |
+
+> 业务日志/错误事件中携带 `requestId` 关联；Prometheus 指标不包含请求级 id。成本监控指标仅用于趋势告警，对账/账单以 `billing_record` 为准。
+
+### 3.3 HdrHistogramJS 滚动窗口
+
+- 用途：Prometheus Histogram 是累积桶，难以在进程内快速得到「最近 60s 精确 P95」与实时看板。
+- 实现：
+  - 维护环形时间桶（例如 60 个 1s 桶或 12 个 5s 桶）；每个桶为一个 HdrHistogram（按需创建并定期归零/回收），记录延迟/TTFT/上游耗时样本（毫秒/微秒精度按 HdrHistogram 配置）。
+  - 快照查询：合并最近窗口桶（或按桶加权）计算 P50/P95/P99；结合 `prom-client` 的 Histogram 供 Prometheus 长期存储与 PromQL 聚合。
+  - 记录仅发生在请求完成/事件回调，O(1) 写入；高频下限制单桶精度（如 3 位有效数字）控制内存。
+- 阈值与校验：测试固定样本序列验证 P95 与直方图值；窗口滚动在测试中用可控时钟验证。
+
+### 3.4 Trace（OpenTelemetry 兼容）
+
+- 使用 W3C `traceparent`/`tracestate` 传播；网关读取入站 `traceparent`（校验格式）、生成缺失的 span；日志/事件带 `traceId`。
+- Span 命名与属性（示例）：
+  - `gateway.request`：`http.method`、`http.route`、`nexmux.client`、`nexmux.route`、`nexmux.model`、`nexmux.protocol`、`nexmux.stream`；
+  - `gateway.auth`：结果、client；
+  - `gateway.rate_limit`：规则维度、结果（仅元数据，不含 key）；
+  - `gateway.route_resolve`：策略、候选数、命中规则名；
+  - `gateway.upstream.attempt`：provider/model/credential 名称、attempt、http status、是否重试；
+  - `gateway.stream`：首 token、事件数、取消/错误；
+  - `gateway.billing`：pricing version、priced、currency（不记录金额？可记录 but 非敏感；可选）。
+- 采样：默认 `parentbased_traceidratio`（生产建议 5%~20%，错误/慢请求 tail 采样可扩展）；不采集请求/响应正文，不记录密钥、Authorization、Prompt。
+- 导出：通过 OTel SDK/OTLP exporter 可选启用；未启用时以 noop 保持零依赖/低开销；Prometheus 指标为必选。
+
+## 4. 实时路由监控设计
+
+对应产品页面「观测 → 路由监控」与接口 `/api/d/route-monitor-live`。
+
+### 4.1 数据模型（运行时空快照）
+
+```ts
+interface LiveSnapshot {
+  generatedAt: string              // ISO 或 HH:mm:ss（展示用）
+  windowSeconds: 60
+  streamRange: 'live' | string     // YYYY-MM-DD
+  streamRanges: Array<{ value: string; label: string; countText: string; live: boolean }>
+  summary: { rpm: number; successRateText: string; p95LatencyText: string; ... }
+  buckets: Array<{ time: string; label: string; requests: number; errors: number; latencyMs: number }> // 12×5s
+  routes: Array<RouteLiveVo>       // 实时路由执行状态（RPM、成功率、P95、health、strategy/decisionRules、models 权重等）
+  events: Array<RouteLiveEventVo>  // 实时流水事件（含 ruleName/ruleSummary/ruleDetail/steps/ttft 等）
+}
+```
+
+> 当前第一阶段 `RouteLiveMonitor` 页面消费该结构；目标实现字段保持兼容、由真实遥测数据填充。
+
+### 4.2 采集来源
+
+- 请求完成/失败/取消/流中断 → `RequestCompletedEvent`（见 08 文档）：
+  - 更新全局与路由内存窗口：`requests`、`errors`、延迟样本、TTFT、tokens；
+  - 更新 5s 桶（时间对齐到 epoch 5s 边界）：`requests/errors/latency`；
+  - 推入事件环（最近 N=200，按时间倒序；包含请求 ID、路由、模型、供应商、结果、延迟、TTFT、规则字段、步骤等）。
+- 决策事件（`RouteDecisionEvent`）：包含策略/规则信息（ruleCode/ruleName/ruleSummary/ruleDetail/steps、fallbackLabel、summary），供实时流水展示与决策回溯。
+- 定期清理：Croner/定时器每秒淘汰过期桶与事件（或查询时按时间过滤 + 环容量覆盖）。
+- 历史日期范围：`streamRanges` 的今天/昨天/日期桶计数与事件从 `request_log`（按 `requested_at` 日期聚合计数）与 `route_decision` 查询（按日期过滤、倒序限制 N 条）；目标由 `metric_aggregate(DAY)` 提供计数。第一阶段 Mock 生成确定性数据。
+
+### 4.3 查询服务（Console 侧）
+
+- **当前轮询模式**：`GET /api/d/route-monitor-live?streamRange=live|YYYY-MM-DD`
+  - 返回 `LiveSnapshot`；页面每 3 秒轮询、支持暂停/继续与立即刷新；`streamRange` 切换时立即请求；
+  - 单实例 Runtime 部署：Console 通过内部只读快照接口/共享内存（同进程时直接调用 Runtime 的 LiveTelemetry 服务）读取；独立部署时通过内部 HTTP/共享存储（Redis 快照键）读取。
+- **目标 SSE 模式（可选）**：`GET /api/d/route-monitor/stream`
+  - 服务端以 `text/event-stream` 推送 `snapshot` 事件（周期）与 `execution` 事件（增量）；心跳 `: ping`；页面断线重连；
+  - 传输仅改变推送方式，schema 与轮询一致；历史日期范围仍需 REST 查询。
+- **多实例聚合**：
+  - 方案 A（推荐第二/三阶段）：Redis（或中心 Collector）聚合各 Gateway 实例的 5s 桶/路由 stats/事件环（`XADD` 到 stream，保留最近 N；桶用 Hash 合并/滑动）；Console 从 Redis/中心服务读取汇总；
+  - 方案 B：Console 通过负载均衡逐个实例拉取 `/internal/live` 并聚合并缓存（实例多时复杂度高）；
+  - 方案 C：单 Gateway 实例阶段直接读进程内快照（当前第一阶段 mock 模拟此形态）。
+  - 多实例下事件 ID 含实例 ID 或 ULID 保序；时间以服务端 UTC 为准；聚合可能 1~3s 延迟，页面标注更新时间。
+
+### 4.4 页面数据映射
+
+| 页面区块 | 数据来源 | 指标/字段 |
+| --- | --- | --- |
+| 实时看板 | `summary`、`buckets` | RPM、成功率、P95 延迟；60s 趋势（5s 桶 requests/errors/latency）、峰值/错误点 |
+| 路由执行状态（实时） | `routes` | 路由名/code、health + healthSummary、routeGroupName + strategySummary、primaryModel/Provider + models 统计、rpm + sharePercent、successRateText、p95LatencyText、failoverCount；「查看规则」使用 strategy/summary/decisionRules/models |
+| 实时流水（胶囊筛选） | `streamRanges` + `events` | 时间范围计数；按结果（全部/成功/Failover/失败）过滤；事件字段 time/outcome/route/gateway/model/provider/http/latency/ttft/rule*/fallbackLabel/summary/steps |
+| 流水详情（侧滑层） | 事件对象 | 基本信息、执行链路 steps、决策规则（ruleName/ruleCode/ruleSummary/ruleDetail），可跳转路由规则 |
+| 规则侧滑层 | route 对象 | 策略适用范围、decisionRules、models（model/provider/role/weight/priority/status） |
+
+### 4.5 与历史指标的关系
+
+- 实时看板仅反映最近 60s（或实时窗口），不随页面历史筛选变化；历史日期流水通过 `streamRange` 查询日志/聚合表，计数来自 `metric_aggregate` 或 `request_log`。
+- 路由监控不再提供页面级全局历史日期区间（已移除），历史分析由用量页/调用日志承担；`route-monitor-live` 的 `streamRanges` 只用于实时流水时间胶囊。
+
+## 5. 概览与用量页面指标口径
+
+### 5.1 Dashboard（监控概览）
+
+| 指标 | 口径 |
+| --- | --- |
+| 请求量 | 所选周期内 `request_log`（成功+失败+取消/未完成，或按产品定义全部请求）计数；当前 mock 与模型用量汇总一致（如 7 天 1,284） |
+| 成功率 | `1 - failures / requests`（或聚合加权）；页面展示 1 位小数 |
+| 错误率 | `failures / requests * 100%`（2 位小数） |
+| 平均延迟 | 请求 `latency_ms` 的加权均值（按请求数加权）；P95 从直方图/聚合 |
+| 计费金额 | `sum(billing_record.billed)`（仅 `priced=true`）；默认展示 `currency` 对应的金额，跨币种需换算策略（第一版单一币种） |
+| Token | 输入 + 输出（+ cache？口径与用量页一致：产品展示 total=input+output，cache 单列） |
+| 活跃网关 | 所选周期内有请求的不同 `client_id` 数（或启用且可用的 gateway 数，按产品口径固定并文档化） |
+| 较上期 | 与紧邻的等长上一周期比较（如近 7 天对比前 7 天）：请求量/费用为百分比，成功率为百分点（pp），延迟为百分比（下降为正向） |
+| 趋势与摘要 | 按日聚合（`metric_aggregate(DAY)`）；区间合计/日均/峰值日期/最低值；日期严格对齐所选起止日 |
+
+- 当前第一阶段 `readDashboard` 由模型用量/可用性夹具计算以保持口径一致；目标阶段改为 `metric_aggregate` + `request_log`/`billing_record` 查询，并缓存（短 TTL）供频繁刷新。
+- 榜单：模型/供应商/网关按请求量降序；展示占比（相对周期总请求），Token/费用/成功率/延迟来自对应维度聚合；未定价记录单列或在成本指标中排除并标注。
+
+### 5.2 用量与可用性
+
+- 用量页（模型/供应商/网关/会话）：请求数、Token（输入/输出、紧凑/完整切换）、缓存命中率（cache_read 相关口径）、成本/计费/标准/均价、成功率、平均/TTFT/上游延迟、Failover/重试/平均尝试、TPS 均由 `request_log`/`billing_record` 聚合；`trendSeries` 按实体分组；`distribution` 按请求量或 Token（会话页为 Token/会话）占比。
+- 会话用量：`session_id`、`agent`、`project` 来自请求上下文/客户端头，落 `request_log` 维度后聚合（会话数、Token、费用、缓存、平均时长、项目数、模型/Agent/项目/工具分布）；工具调用次数可由解析事件/响应 usage 元数据统计（第一阶段 mock）。
+- 可用性：`request_log`/`request_attempt` 按 provider、model 维度聚合请求数、错误数、成功率、平均/上游延迟、Failover 率、平均尝试次数；近期错误来自 `request_log(status=ERROR)` 最近记录；错误码来自网关错误映射。
+- 慢查询优化：聚合优先读取 `metric_aggregate`；大范围/自定义区间查询受最大范围限制（如 ≤90 天），超出提示缩小范围或走离线导出。
+
+## 6. 告警与健康检查
+
+### 6.1 告警
+
+- 规则来源：`alert_rule`（或配置中心）；评估由 Croner 周期任务（如每 30s/1m）在 `nm-runtime`/后台服务执行（多实例用数据库锁/leader 选主避免重复）。
+- 典型规则：
+  - 路由错误率 5 分钟 > 5%（severity critical）；
+  - 网关 P95 5 分钟 > 5000ms（warning）；
+  - 熔断器 open 持续 N 秒 / 切换次数异常；
+  - 限流/配额拒绝率突增；
+  - 配置修订落后：`nexmux_config_revision{component="gateway"}` 小于 Console/期望 revision（或各实例 revision 不一致）；
+  - Observer 丢弃率 > 阈值；
+  - Provider 健康探测失败/未知密钥。
+- 事件去重：`fingerprint = hash(rule_id + dimension_json)`；触发写 `alert_event`（FIRING），恢复写 `RESOLVED`；通知通过 `Notifier` 插件（Webhook/IM/邮件）异步发送，带超时/重试/脱敏。
+- 当前阶段：告警仅设计，页面「可用性监控」已有近期错误列表；后续增加告警页面/通知配置。
+
+### 6.2 健康检查
+
+| 端点 | 语义 | 检查项 |
+| --- | --- | --- |
+| `GET /healthz`（Runtime/Console） | liveness | 进程存活、事件循环响应；不访问 DB/Redis（避免级联重启） |
+| `GET /readyz`（Gateway） | readiness | 已加载有效 ConfigSnapshot（revision > 0）、必要服务已初始化；可选检查 Redis（如配置为必需） |
+| `GET /readyz`（Console） | readiness | DB 连接、IAM 服务可用、扩展已加载；Redis 可选 |
+| `GET /metrics` | 内部监控 | Prometheus 文本格式；仅内网/鉴权暴露（不要公网） |
+| `GET /api/d/monitor/health`（Console，目标） | 运行态诊断 | 期望/当前 config revision、gateway 实例数/版本、最近聚合任务执行等（只读） |
+
+## 7. 采集、性能与基数治理
+
+- **无阻塞**：指标记录为 O(1) 内存操作；直方图记录用线程/事件循环本地结构；Observer 事件通过有界队列异步处理，队列满丢弃并计数（`nexmux_observer_dropped_total`）。
+- **标签白名单与基数审计**：上线前检查每个指标 label 的取值集合（route/model/provider/client 数量可控；error_code 枚举；不把动态 ID 放标签）；Prometheus 侧配置 relabel/丢弃规则。
+- **采样**：Trace 采样率按环境配置；慢请求/错误可 100% 采样（tail sampling 由 OTel Collector 支持）；日志不采样关键错误但可对高频调试降低级别。
+- **性能预算**：单请求热路径监控开销目标 <2ms（不含上游）；`/metrics` 抓取 <100ms；实时快照查询 <20ms（内存）；3s 轮询接口响应 <200ms。
+- **测试**：指标名/标签单元测试；HdrHistogram P95/分桶测试；实时快照结构与时间窗口测试；Prometheus 抓取测试（注册表输出包含预期指标）；多实例聚合一致性/延迟测试。
+- **部署**：Prometheus 抓取各 Gateway `/metrics` 与 Console `/metrics`；Grafana 看板展示请求量/延迟/错误/限流/熔断/队列/Token/成本/配置修订；告警经 Alertmanager 或内置告警规则转发。具体采集/聚合作业见 [08 文档](./08-data-collection-and-aggregation.md)。
+
+## 8. 阶段落地
+
+| 阶段 | 监控实现 |
+| --- | --- |
+| 第一阶段（当前） | Mock `/api/d/route-monitor-live`、`/api/d/stats-*`、`/api/d/route-monitor` 提供页面数据；无真实 prom-client/HdrHistogram；页面已定型（实时看板/执行状态/流水/规则） |
+| 第二阶段 | `nm-runtime` 接入 prom-client/HdrHistogramJS/Pino/OTel API；`/metrics`、`/healthz`、`/readyz`；请求完成事件与基础计数器 |
+| 第三阶段 | 实时 LiveBuffer + `route-monitor-live` 真实数据；`metric_aggregate` 聚合任务；Dashboard/用量/可用性改用聚合表；告警规则与通知；清理任务 |
+| 第四/五阶段 | 插件 Observer/Pricing 指标；多实例 Redis 聚合/SSE；Prometheus/Grafana 仪表与告警；基数/性能压测 |
+
+## 9. 关联文档
+
+- [数据采集与聚合设计](./08-data-collection-and-aggregation.md) · [日志与审计体系](./07-logging-and-audit.md) · [模型调用技术方案](./09-model-invocation-design.md)
+- [熔断、限流与配额](./11-circuit-breaker-and-rate-limiting.md) · [安全与权限](./10-security-and-permissions.md) · [开发规范](./12-development-standards.md)

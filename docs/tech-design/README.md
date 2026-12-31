@@ -1,0 +1,114 @@
+# Nexmux 技术实现方案文档集
+
+| 项 | 内容 |
+| --- | --- |
+| 状态 | 技术设计稿（目标生产架构 + 阶段落地路径） |
+| 日期 | 2026-12-31 |
+| 输入 | [产品功能文档](../product-features.md)、[重构方案设计](../refactor-design.md)、[功能补充设计](../functional-supplement-design.md) |
+| 适用范围 | 目标生产架构（`nm-core` / `nm-console` / `nm-runtime` / Comlino + Pactor）及从当前第一阶段 Mock 架构的演进 |
+| 基础框架 | Comlino（后端）+ Pactor（前端），遵循仓库 `AGENTS.md`、`comlino/skills`、`pactor/skills` 规范 |
+
+## 1. 文档索引
+
+本次设计按主题拆分，每份文档独立维护，不合并为单文件。
+
+| 序号 | 文档 | 主题 | 主要内容 |
+| --- | --- | --- | --- |
+| 01 | [整体架构设计](./01-overall-architecture.md) | 架构与技术方案 | 运行面划分、`nm-core` / `nm-console` / `nm-runtime` / `apps/*` 关系、配置快照与发布、部署拓扑、核心链路、故障隔离、阶段演进 |
+| 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 领域对象、E-R 关系、表结构字段/索引/约束、状态机、三方言迁移、数据保留与归档 |
+| 03 | [模块划分与包结构](./03-module-and-package-structure.md) | 模块与包结构 | workspace 布局、feature-first 目录、各包职责与依赖方向、模块边界与导入规则、构建产物 |
+| 04 | [接口与契约设计](./04-api-and-interface-design.md) | 接口设计 | 管理面 `/api/d/**` 与数据面 `/v1/**`、统一响应/错误码、DTO 与 Zod Schema、分页/幂等/并发控制、SSE 流式协议、OpenAPI 与页面契约 |
+| 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | Comlino Extension / Cordis Component / Pactor Module、插件种类与契约（ProviderAdapter、RoutingStrategy、GatewayMiddleware、PricingRule、Observer、Notifier）、Hook 阶段与隔离、配置与诊断 |
+| 06 | [监控体系设计](./06-monitoring-design.md) | 监控设计 | 指标体系（prom-client + HdrHistogramJS）、Trace、实时路由监控、Prometheus 拉取、看板查询、告警与健康检查 |
+| 07 | [日志与审计体系设计](./07-logging-and-audit.md) | 日志体系 | Pino 结构化日志、访问日志、调用日志、登录日志、操作审计、脱敏与留存、日志聚合与检索 |
+| 08 | [数据采集与聚合设计](./08-data-collection-and-aggregation.md) | 数据采集 | Observer 采集链路、用量/费用核算、实时窗口与滚动聚合、Croner 定时任务、多实例聚合、对账与清理 |
+| 09 | [模型调用技术方案](./09-model-invocation-design.md) | 专项技术实现 | `/v1/**` 调用管线、协议适配与 IR、流式 SSE（eventsource-parser）、路由执行、Failover/重试/超时、Token 用量与错误模型 |
+| 10 | [安全与权限设计](./10-security-and-permissions.md) | 专项技术实现 | Comlino IAM/Resource/Audit、页面/API 四层鉴权、AppKey 与凭证加密、运行时安全、脱敏与合规、威胁模型 |
+| 11 | [熔断、限流与配额设计](./11-circuit-breaker-and-rate-limiting.md) | 专项技术实现 | Cockatiel 熔断/重试/隔离、Undici 连接池与超时、rate-limiter-flexible 限流与配额、P-Queue 并发队列、策略优先级、多实例一致性、观测与测试 |
+| 12 | [开发规范与质量门禁](./12-development-standards.md) | 开发规范 | Comlino/Pactor 规范落地、目录与命名、后端/前端/插件规范、测试体系、迁移规范、质量门禁与交付检查清单 |
+
+## 2. 推荐阅读顺序
+
+1. 先读 [整体架构设计](./01-overall-architecture.md) 了解运行面、包边界与配置快照机制。
+2. 再读 [模块划分与包结构](./03-module-and-package-structure.md) 与 [数据模型与数据库实体设计](./02-data-model-and-entity-design.md)。
+3. 接口与扩展相关： [接口与契约设计](./04-api-and-interface-design.md)、[扩展体系与插件体系设计](./05-extension-and-plugin-system.md)。
+4. 运行时专项： [模型调用技术方案](./09-model-invocation-design.md)、[熔断、限流与配额设计](./11-circuit-breaker-and-rate-limiting.md)、[安全与权限设计](./10-security-and-permissions.md)。
+5. 可观测与数据： [监控体系设计](./06-monitoring-design.md)、[日志与审计体系设计](./07-logging-and-audit.md)、[数据采集与聚合设计](./08-data-collection-and-aggregation.md)。
+6. 落地执行前阅读 [开发规范与质量门禁](./12-development-standards.md)。
+
+## 3. 技术基线与约束
+
+### 3.1 框架与语言基线
+
+| 层面 | 选型 | 说明 |
+| --- | --- | --- |
+| 语言/运行时 | TypeScript strict ESM、Node 22 LTS、pnpm workspace | 仓库统一基线；相对导入带 `.js` |
+| 后端框架 | Comlino（Cordis + Fastify + ApiRegistry + MikroORM） | `@comlino/*` 以发布版本接入，不拷贝/fork 框架源码 |
+| 前端框架 | Pactor（页面 DSL + Module + Navigation） | 页面 YAML 仅服务端保存；管理端由 `apps/shell`（目标可拆 Console 壳）承载 |
+| 数据库 | SQLite（本地基线）/ MySQL（生产主库）/ PostgreSQL（兼容） | MikroORM 实体 + `migrations/{sqlite,mysql,postgresql}` 三方言 |
+| 扩展交付 | Comlino Extension（`extension.yaml` + lock） | `validate → pack → install → plan → apply → migrate → restart` |
+| 校验 | Zod | 配置、请求 DTO、插件配置、外部输入统一校验 |
+
+### 3.2 用户指定的运行库选型
+
+| 序号 | 组件 | npm 包 | 用途 | 使用位置 |
+| --- | --- | --- | --- | --- |
+| 1 | Cordis | `cordis` | 插件管理、依赖注入、生命周期、事件机制 | 所有组件/扩展 |
+| 2 | Pino | `pino` | 高性能结构化日志、异常日志、请求日志 | `nm-console`、`nm-runtime`、`apps/shell` |
+| 3 | Prometheus Client | `prom-client` | 请求量、并发数、延迟、Token 等指标采集 | `nm-runtime`、`nm-console` |
+| 4 | HdrHistogramJS | `hdr-histogram-js` | 高精度 P50/P95/P99 与直方图聚合（实时路由看板、滚动窗口） | `nm-runtime` 实时指标 |
+| 5 | Cockatiel | `cockatiel` | 熔断、重试、超时、并发隔离、故障恢复 | `nm-runtime` 上游调用策略 |
+| 6 | Croner | `croner` | 定时调度、健康探测、指标聚合、数据清理、告警评估 | `nm-runtime` / 后台任务 |
+| 7 | Undici | `undici` | HTTP 请求、连接池、流式响应、网络诊断 | Provider 上游调用 |
+| 8 | P-Queue | `p-queue` | 异步任务队列、并发控制、优先级管理 | 网关并发/排队控制 |
+| 9 | Rate Limiter Flexible | `rate-limiter-flexible` | 请求限流、渠道限流、用户配额控制 | 网关限流/配额 |
+| 10 | EventSource Parser | `eventsource-parser` | SSE 流式响应解析、模型输出事件提取 | 上游/下游流式协议 |
+| 11 | Systeminformation | `systeminformation` | CPU、内存、网络、系统运行状态 | 可选：节点/运行时指标 |
+| 12 | Decimal.js | `decimal.js` | 高精度成本计算、费用核算 | 计费与用量聚合 |
+| 13 | Zod | `zod` | 配置校验、数据结构校验 | API/DTO/配置/插件配置 |
+
+### 3.3 必须遵守的红线
+
+- **依赖方向**：`apps/* → nm-console / nm-runtime → nm-core → @comlino/*`；`nm-console` 与 `nm-runtime` 互不依赖、禁止互相 import。
+- **热路径不查管理库**：`/v1/**` 请求只读内存快照，不逐条查询配置业务表；配置修改经修订号发布快照。
+- **后端统一走 ApiRegistry**：禁止裸 Fastify 路由；端点显式声明 `access`、`schema`、资源码，一文件一路由。
+- **凭证与密钥安全**：Provider 密钥与 AppKey Secret 不落日志、不明文返回；控制台只显示一次或掩码。
+- **权限四层校验**：API 请求鉴权 → 页面鉴权 → 节点过滤 → 菜单过滤，后者不能替代前者；默认拒绝。
+- **插件受信但受约束**：插件运行在进程内，遵循 Cordis/Comlino Extension 生命周期；不得绕过鉴权、计费与日志。
+- **先设计后开发**：遵循仓库 `AGENTS.md` 与 Comlino/Pactor 技能规范；新能力按 Cordis Component/Extension 开发，不把业务堆进 `apps/shell`。
+
+## 4. 当前阶段到目标架构的演进
+
+| 阶段 | 当前/目标 | 内容 | 关联文档 |
+| --- | --- | --- | --- |
+| 第一阶段（当前） | 页面端原型 + 全量 Mock | `apps/shell` 单壳同时集成 `nm-console`；所有页面通过 `/api/d/**` 读取内存 `MockStore`；`nm-core`/`nm-runtime` 仅占位；无业务表/迁移 | 全部文档的“阶段落地”小节 |
+| 第二阶段 | 领域核心与运行时真实化 | `nm-core` 实体/仓储/服务/迁移；`nm-console` 接真实数据库与 IAM；`nm-runtime` 实现 `/v1/**`、协议适配、路由引擎、配置快照 | 01 / 02 / 03 / 04 / 09 / 10 / 11 |
+| 第三阶段 | 监控、日志与计费完善 | 请求日志/尝试/决策/计费落库；Prometheus/实时看板；成本核算；告警；清理任务 | 06 / 07 / 08 / 11 |
+| 第四阶段 | 插件体系落地 | `nm-core` 插件契约与 registry；示例插件；插件中心诊断；配置注入补齐 | 05 / 03 / 12 |
+| 第五阶段 | 生产化与双壳 | 按运行面拆分独立壳（Console / Gateway）；多实例无状态扩展；共享限流/配额存储；性能压测与故障演练 | 01 / 06 / 11 / 12 |
+
+
+## 5. 核心术语
+
+| 术语 | 含义 |
+| --- | --- |
+| Console（管理面） | 管理控制台与 `/api/d/**` 管理 API，基于 Comlino Admin realm，负责配置、权限、审计、观测查询 |
+| Runtime / Gateway（数据面） | 对外 `/v1/**` 模型网关；读取配置快照，执行鉴权/路由/限流/熔断/协议适配/计费采集 |
+| Snapshot（配置快照） | `nm-core` 生成的不可变配置视图（供应商、模型、路由、网关、策略、密钥引用等），带 `config_revision` |
+| 双壳（目标） | 目标部署的两个运行单元：管理面 Console 壳与数据面 Gateway 壳；第一阶段由 `apps/shell` 统一装配 |
+| 扩展（Extension） | Comlino 不可变制品（tgz + lock），包含后端 Cordis Component、前端 Pactor Module、资源与配置声明 |
+| 插件（Plugin） | 在扩展内或独立扩展中通过 Cordis 服务注册到 `nm-core` 契约扩展点（provider-adapter、gateway-middleware 等） |
+| Config Revision | 配置发布修订号；配置写入成功后递增，Runtime 按修订号刷新快照 |
+| Observer | 请求完成后接收用量/成本/耗时事件的插件扩展点（异步、不可修改响应） |
+| Live Monitor | 路由监控实时看板的数据通道：内存环形缓冲 + 滑动窗口 + SSE/轮询查询 |
+| 管理面页面契约 | Pactor 页面 YAML 中 `dataSources` 与 `/api/d/**` 端点的映射约束，由 `contract.test.ts` 校验 |
+
+## 6. 文档维护约定
+
+- 每份文档均标注状态、日期、关联文档与阶段落地说明；设计变更时同步更新对应文档与本索引。
+- 文档只定义**目标架构与演进路径**；当前已落地的 Mock 阶段代码与 `docs/refactor-design.md` 冲突时，以当前源码与 `AGENTS.md` 为准，并在对应文档记录差异。
+- 涉及数据库、接口、权限、资源码、插件契约的变更必须同步：
+  - 数据库： `02-data-model-and-entity-design.md` + 迁移脚本变更说明；
+  - 接口/资源码： `04-api-and-interface-design.md` + `10-security-and-permissions.md`；
+  - 监控/日志： `06-monitoring-design.md` / `07-logging-and-audit.md` / `08-data-collection-and-aggregation.md`；
+  - 规范： `12-development-standards.md`。

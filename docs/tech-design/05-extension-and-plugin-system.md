@@ -14,6 +14,7 @@
 4. **中间件**：对请求上下文、输入/输出进行干预（加密/解密、脱敏/还原、增加提示词、封装/解包、结构调整等）。
 5. **安装后配置与授权**：插件可声明初始化设置表单（配置项）与授权方式（API Key/校验、OAuth2 点击授权、设备码等）；控制台插件中心/详情页根据声明自动渲染设置与授权入口，授权状态持久化，未完成配置/授权的插件不进入运行时就绪态。
 6. 安装来源支持 **NPM 包**、**Git 仓库**、本地 tgz/目录；沿用 Comlino 扩展 `validate → pack → install → plan → apply → [migrate] → restart` 不可变制品与 lock 机制，不绕过框架、不热装。
+7. **默认供应商由插件提供，不在系统初始数据中预置**：全新安装不写入任何 `nm_provider`/`nm_provider_model`/`nm_provider_credential`，也不建供应商模板表；仓库 `plugin/providers/default-providers/` 作为官方默认供应商插件，内含市面常用模型供应商的模板定义（`ProviderTemplate`）与所需 `ProviderAdapter`。**一个插件可包含多个供应商**，不按供应商逐个拆插件；用户从模板创建后才产生 `nm_provider` 实例。第三方也可用供应商插件贡献模板/适配器；模板 code 全局唯一（标准厂商 code 由默认插件占用，第三方使用命名空间前缀），冲突时插件加载失败，不得覆盖。
 
 ## 2. 仓库 `plugin/` 目录与内置插件
 
@@ -21,8 +22,9 @@
 nexmux/
 ├── plugin/                                  # 默认集成的官方插件（可独立打包为 Comlino 扩展）
 │   ├── README.md                            # 目录规范/类型说明/打包与启用方式
-│   ├── providers/                           # 供应商类插件（含订阅/OAuth 授权型供应商）
-│   │   └── openai/  anthropic/  subscription-oauth/  openai-compatible/ ...
+│   ├── providers/                           # 供应商类插件（协议适配 + 供应商模板；含订阅/OAuth 授权型供应商）
+│   │   ├── default-providers/               # 官方默认供应商插件：一个插件内含多个常用供应商模板/适配器（OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、智谱、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等）
+│   │   └── subscription-oauth/              # 特殊授权型供应商插件示例（订阅账号/OAuth；普通厂商不单独建插件）
 │   ├── tools/                               # 工具 / 技能类插件（按需可附带页面/页签）
 │   │   ├── privacy-search/                  # 隐私搜索（tool + 可选页面/页签）
 │   │   ├── web-search/  prompt-skills/ ...
@@ -37,6 +39,8 @@ nexmux/
 
 - **workspace 接入**：根 `pnpm-workspace.yaml` 增加 `plugin/*/*`（或按类型分组纳入），每个插件是独立 npm 包（`@nexmux/plugin-<name>` 或独立 scope），可独立构建、测试、pack 为扩展 tgz。
 - **内置插件的默认集成**：应用部署时通过 `config/extensions.admin.yaml`（及目标 `extensions.runtime.yaml`）默认期望安装/启用所需内置插件；是否默认启用由扩展预设决定（需要外部凭据/授权的插件安装后状态为 `NEEDS_CONFIG`/`NEEDS_AUTH`，配置授权完成后 `READY`）。
+- **默认供应商插件（`default-providers`）**：包名建议 `@nexmux/plugin-default-providers`、插件 id `default-providers`、targets 同时覆盖 `admin`（向 Console 供应商库注册模板）与 `gateway`（向 Runtime 注册适配器）；在一个插件内聚合多个 `defineProviderTemplate`（每个供应商一个模板文件，如 `src/server/providers/openai.ts`、`anthropic.ts`、`deepseek.ts`、`qwen.ts`…）与所需 `defineProviderAdapter`；`nexmux.plugin.ts` 只做聚合声明。常见厂商复用内置协议适配器，仅在签名/鉴权/模型目录行为特殊时提供厂商级 adapter；新增常用供应商只需在插件内新增模板文件并聚合，不新建插件包、不改核心。
+- **供应商模板不落库、初始表为空**：模板由已安装并启用的供应商插件在加载时注册到 `providerTemplates` 注册表，插件停用/卸载时自动注销；全新数据库的 `nm_provider`、`nm_provider_model`、`nm_provider_credential` 无任何种子数据，迁移与启动都不预置供应商。用户从模板创建供应商时，把模板默认值（Base URL/协议/图标/分类/高级配置/默认模型预设）复制到 `nm_provider`（记录 `source_template`）与可选的 `nm_provider_model`，凭证仍需用户单独配置/授权；模板后续升级只影响新建实例，不自动改写已有供应商。插件停用后模板从库中下架，已创建实例数据保留，依赖缺失 adapter 的调用不可用并在健康/诊断中报告（不静默降级）。
 - 内置插件与第三方插件使用完全相同的 SDK/注册/安装机制，不享受绕过权限/审计/计费的特权。
 
 ## 3. 统一基础机制与四类插件的差异
@@ -61,7 +65,7 @@ nexmux/
 
 | 类型 | 扩展目的 | 运行时接口（机制） | 典型后端扩展点 | 页面/初始化扩展 |
 | --- | --- | --- | --- | --- |
-| **1. 供应商** | 接入模型/服务供应商协议（含订阅账号/OAuth 授权型供应商，订阅授权即供应商能力） | `ProviderAdapter`：`protocols`、`listModels?`、`testConnection?`、`prepareRequest?`（请求构造/签名/头/体补丁）、`refreshCredential?`（订阅 OAuth Token 刷新）、可选用量/额度探测；与 `nm_provider`/`nm_provider_model`/`nm_provider_credential` 实体配合 | `providerAdapters` 注册表；调用测试/模型目录同步/上游请求构造；订阅型供应商的 OAuth/设备码授权、Token 刷新/状态由 `auth` + adapter 方法处理 | 供应商配置表单（Base URL/协议/模型/高级参数）+ API Key 设置（secret 字段，写后掩码/只读+更新）、`verify` 连接测试、OAuth/订阅授权（点击授权/设备码/断开）；可由插件提供供应商详情插槽（如「隐私搜索」页签） |
+| **1. 供应商** | 接入模型/服务供应商协议与供应商库模板（含订阅账号/OAuth 授权型供应商，订阅授权即供应商能力）；**一个插件可包含多个供应商模板与适配器** | `ProviderAdapter`（协议/上游请求）+ `ProviderTemplate`（供应商预设：code/分类/图标/默认 Base URL/协议/adapterId/授权方式/默认模型/默认高级配置）：`listModels?`、`testConnection?`、`prepareRequest?`、`refreshCredential?`、可选用量/额度探测；与 `nm_provider`/`nm_provider_model`/`nm_provider_credential` 配合 | `providerAdapters`、`providerTemplates` 注册表；调用测试/模型目录同步/上游请求构造；供应商模板列表/从模板创建；订阅型供应商的 OAuth/设备码授权、Token 刷新/状态由 `auth` + adapter 方法处理 | 供应商库模板列表（来自已启用插件，全新系统无预置供应商）+ 从模板创建；供应商配置表单（Base URL/协议/模型/高级参数）+ API Key 设置（secret 字段，写后掩码/只读+更新）、`verify` 连接测试、OAuth/订阅授权（点击授权/设备码/断开）；可由插件提供供应商详情插槽（如「隐私搜索」页签） |
 | **2. 工具 / 技能** | 给模型调用/控制台使用的工具与提示词技能 | `Tool`：`id/title/description/inputSchema/outputSchema/handler(ctx,input)`（代码工具封装，供模型/工作流/控制台调用）；`PromptSkill`：模板/变量/适用模型/可选绑定工具 | `tools`、`promptSkills` 注册表；工具调用入口（`POST /api/d/tools/:id/invoke`、运行时工具调用通道）；平台内置通用工具/技能；工具可被中间件/网关/Agent 调用（需权限与配额） | 初始化设置表单 + 授权（API Key/OAuth，如搜索服务授权）；工具配置可持久化到 `nm_plugin_instance`；工具/技能插件可按需附带页面或页面插槽（见第 7 节通用页面能力） |
 | **3. 监控** | 扩展指标采集、导出、告警与看板面板 | `Monitor`/`Observer`：`onUsage(row: UsageRow)`、可选 `collect()`/`metrics`/`alertEvaluators`/`healthCheck`；异步有界队列、丢弃计数、标签白名单/基数约束 | `monitors`/`observers` 注册表；Prometheus 自定义指标/Remote Write/OTLP 导出、告警规则评估、健康探测；消费统一 `UsageEvent`/日志事件 | 告警/导出配置设置表单；OAuth/Token 授权（外部监控平台）；可按需声明看板/监控页面插槽（`dashboard.widgets`/`monitor.route.widgets` 等） |
 | **4. 中间件** | 对上下文、输入/输出进行干预 | `GatewayMiddleware`：按阶段 `onRequest`（请求上下文/输入改写/拒绝）→ `onUpstreamRequest`（上游请求封装/加密/加头/结构改写）→ `onStreamEvent`（流事件解包/解密/脱敏/结构调整）→ `onResponse`（响应解包/解密/脱敏/结构改写）→ `onUsage`（只读观测）；`priority` 排序、阶段超时、失败隔离 | `middleware` 注册表；网关管线固定阶段执行；内置中间件与插件中间件统一顺序（内置在前，插件按 priority）；每请求上下文 `ctx.state` 在阶段间共享 | 中间件配置表单（规则/开关/密钥引用/提示词片段等）；如需外部服务密钥可声明授权；可按需声明配置说明/诊断页面插槽 |
@@ -70,11 +74,40 @@ nexmux/
 
 ## 4. 各类型接口定义（契约，位于 `nm-core/src/plugin`）
 
-### 4.1 供应商 `ProviderAdapter`（含订阅授权）
+### 4.1 供应商 `ProviderAdapter` / `ProviderTemplate`（含订阅授权）
 
-`ProviderAdapter`（`id/displayName/protocols` + `listModels? / testConnection? / prepareRequest? / refreshCredential? / quotaProbe?`）沿用前述契约；供应商配置、API Key/**订阅授权**（OAuth2 授权码/设备码/Token）由统一 `setup`/`auth` 机制提供：
+供应商类插件由两块组成，可同时存在于同一个插件中（**一个插件可声明多个模板与适配器**）：
+
+- **`ProviderTemplate`（供应商模板/定义）**：供应商库中的预设条目，描述某家常用供应商如何接入（协议、默认 Base URL、授权方式、默认模型与参数、成本方案引用等）。模板只存在于插件注册表（`providerTemplates`），不建表、不写库、不含凭证。
+- **`ProviderAdapter`（适配器）**：协议/上游适配实现；模板通过 `adapterId` 引用。常见厂商优先复用内置协议适配器（`openai-chat`/`openai-responses`/`anthropic-messages`/`gemini`/`openai-compatible` 等），仅当签名、鉴权、模型目录或请求行为特殊时在插件内提供厂商级 adapter；第三方也可新增协议适配器。
 
 ```ts
+interface ProviderTemplateDefinition {
+  code: string                     // 全局唯一模板 code（如 openai、anthropic、deepseek、openai-compatible；第三方用前缀命名空间）
+  name: string
+  description?: string
+  category?: 'vendor' | 'cloud' | 'relay' | 'local' | 'custom'
+  icon?: string
+  docsUrl?: string
+  adapterId: string                // 引用已注册的 ProviderAdapter
+  protocol: ProtocolId             // 默认协议
+  baseUrl: string                  // 默认 Base URL，创建实例时可覆盖
+  auth?: { type: 'api_key' | 'oauth2' | 'device_code' | 'custom'; /* 模板默认授权方式 */ }
+  defaultModels?: Array<{
+    upstreamModelId: string
+    modelFamily: string            // 跨供应商聚合键，如 openai:gpt-4o / anthropic:claude-sonnet-4
+    displayName?: string
+    contextWindow?: number
+    capabilities?: string[]
+    defaultParams?: Record<string, unknown>
+    costPriceBookCode?: string
+    costRate?: string
+  }>
+  defaultAdvanced?: Record<string, unknown> // 模板默认高级配置（请求头/默认参数/容错等，不含密钥）
+  order?: number
+  tags?: string[]
+}
+
 interface ProviderAdapter {
   id: string
   displayName: string
@@ -89,8 +122,12 @@ interface ProviderAdapter {
 }
 ```
 
-- 订阅型供应商（如 OAuth 订阅账号）与 API Key 供应商同属 **供应商类插件**：授权 Token 只保存密文/secret 引用；`refreshCredential` 负责刷新订阅/访问令牌，`quotaProbe` 可选返回账号/订阅额度状态供展示；授权界面/回调/刷新由统一 `auth` 机制（见第 5 节）实现，不另建订阅插件类型/注册表。
+- **模板与适配器注册**：插件在 `backend.providerAdapters` / `backend.providerTemplates` 中声明（SDK 的 `defineProviderAdapter` / `defineProviderTemplate`），加载时注册到 `providerAdapters` / `providerTemplates`，卸载/停用时清理；重复的 adapter id 或 template code 直接失败（标准厂商 code 由默认供应商插件占用，第三方使用自有前缀如 `acme.openai-proxy`）。`default-providers` 的 targets 为 `admin`（模板给 Console 供应商库）与 `gateway`（adapter 给 Runtime），同一插件包按 target 注册对应贡献。
+- **模板由插件提供，不预置系统数据**：默认供应商插件 `plugin/providers/default-providers/` 在一个插件内包含多个常用供应商模板（OpenAI、Anthropic、Google Gemini、DeepSeek、通义千问、Kimi/Moonshot、智谱 GLM、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等，具体清单随插件版本维护）；模板按供应商拆文件，插件入口只聚合。全新安装的 `nm_provider*` 表为空；`/api/d/provider-templates` 只读展示已启用插件注册表中的模板；从模板创建供应商时复制默认值并写 `nm_provider.source_template`，模板后续变更不改写已有实例。
+- **默认模型预设与目录同步**：模板的 `defaultModels` 只是创建时的预置候选，可在创建供应商时写入 `nm_provider_model`（也可只创建供应商后通过 `pull-models` 调用 `listModels` 拉取/刷新目录）；`modelFamily` 与成本价格方案 code 仍按 [02 数据模型](./02-data-model-and-entity-design.md) 约定，模板不替代 `nm_provider_model`/`nm_price_book`。
+- 订阅型供应商（如 OAuth 订阅账号）与 API Key 供应商同属 **供应商类插件**：授权 Token 只保存密文/secret 引用；`refreshCredential` 负责刷新订阅/访问令牌，`quotaProbe` 可选返回账号/订阅额度状态供展示；授权界面/回调/刷新由统一 `auth` 机制（见第 5 节）实现，不另建订阅插件类型/注册表。订阅型/特殊授权型供应商可以单独成一个插件，也可作为默认插件中的一个模板。
 - 供应商 Adapter 可通过受控凭证句柄在 `prepareRequest` 中获取访问令牌，不能读取/记录刷新令牌明文。
+- 模板/插件停用：模板不再可被新实例选择；已有 `nm_provider` 记录保留，`source_template` 仅逻辑引用；若其 `adapterId` 缺失（插件未启用/已卸载），该供应商不可用并进入健康/诊断告警，不静默回退到其他适配器。
 
 ### 4.2 工具 / 技能 `Tool`、`PromptSkill`
 
@@ -200,7 +237,7 @@ interface GatewayMiddleware {
 ### 6.1 代码定义
 
 ```ts
-import { defineNexmuxPlugin, defineTool, defineSlot, defineProviderAdapter, defineMonitor, defineMiddleware, z } from '@nexmux/plugin-sdk'
+import { defineNexmuxPlugin, defineTool, defineSlot, defineProviderAdapter, defineProviderTemplate, defineMonitor, defineMiddleware, z } from '@nexmux/plugin-sdk'
 
 export default defineNexmuxPlugin({
   id: 'privacy-search', name: { 'zh-CN': '供应商隐私搜索', 'en-US': 'Provider Privacy Search' }, version: '1.0.0',
@@ -230,7 +267,7 @@ export default defineNexmuxPlugin({
 })
 ```
 
-- 类型定义函数：`defineProviderAdapter`、`defineTool`、`definePromptSkill`、`defineMonitor`、`defineMiddleware`（以及高级 `defineRoutingStrategy`/`definePricingRule`/`defineNotifier`）；页面/插槽是所有插件可选使用的通用贡献定义：`definePage`、`defineToolPage`、`defineSlot`（不构成独立插件类型）。均返回声明对象，由 SDK 校验、注册/清理。
+- 类型定义函数：`defineProviderAdapter`、`defineProviderTemplate`、`defineTool`、`definePromptSkill`、`defineMonitor`、`defineMiddleware`（以及高级 `defineRoutingStrategy`/`definePricingRule`/`defineNotifier`）；页面/插槽是所有插件可选使用的通用贡献定义：`definePage`、`defineToolPage`、`defineSlot`（不构成独立插件类型）。均返回声明对象，由 SDK 校验、注册/清理。
 - SDK 自动：从 `id` 规范化生成扩展 ID/包名建议（`nexmux.plugin.<id>` / `@nexmux/plugin-<id>` 可指定）、资源码（`view/invoke/manage`）、`resource-catalog.yaml`；从 Zod 生成 `extension.yaml.configuration` JSON Schema 与设置表单元数据；生成 `pactor.module.json`（有页面/组件时）与四个入口文件；注入 `inject`/`provides`/清理；生成注册代码（`ctx.get('nexmux.plugins')` 上注册各类能力）。
 - CLI：`nexmux-plugin init/build/validate/pack/add/remove/config`；`nexmux-plugin test` 或 `@nexmux/plugin-sdk/testing` 提供内存 registry、配置校验、授权流程模拟与测试断言。
 - 高级/手写：允许不使用 SDK 直接按 Comlino 四文件与 Cordis 契约开发，但仍需遵守统一 registry、资源码、配置/授权状态与诊断规范。
@@ -278,13 +315,45 @@ plugin/tools/privacy-search/
 - 安装后：插件中心显示需要配置/授权（`endpoint`、API Key 或「授权」按钮）；完成后供应商详情出现「隐私搜索」页签，工具目录出现 `privacy.search`（模型/控制台可调用，权限 `nexmux.plugin.privacy-search:invoke`）。
 - 监控扩展示例：`plugin/monitors/latency-insights` 注册自定义指标/看板 widget，无需修改核心页面；中间件示例：`plugin/middleware/pii-masking` 在 `onUpstreamRequest` 脱敏、`onStreamEvent`/`onResponse` 还原；订阅示例：`plugin/providers/subscription-oauth`（供应商类）通过 provider adapter + `auth` OAuth 授权流程实现订阅账号接入与额度探测。
 
+### 8.1 示例：默认供应商插件（一个插件多供应商）
+
+```text
+plugin/providers/default-providers/
+├── package.json                        # @nexmux/plugin-default-providers（含 nexmux 元信息）
+├── nexmux.plugin.ts                    # 聚合声明 providerAdapters/providerTemplates（只声明，不写实现）
+├── src/server/
+│   ├── adapters/                       # 特殊厂商 adapter（常见协议复用 runtime 内置适配器，可省略）
+│   └── providers/                      # 每个供应商一个模板文件（最小模块原则）
+│       ├── openai.ts                   # defineProviderTemplate({ code:'openai', adapterId:'openai-chat', baseUrl:'https://api.openai.com/v1', defaultModels:[...] })
+│       ├── anthropic.ts                # adapterId:'anthropic-messages'
+│       ├── google-gemini.ts            # adapterId:'gemini'
+│       ├── deepseek.ts                 # adapterId:'openai-chat'（OpenAI 兼容）
+│       ├── qwen.ts  moonshot.ts  zhipu.ts  volcengine-ark.ts  ...
+│       ├── openrouter.ts  azure-openai.ts  ollama.ts  openai-compatible.ts
+│       └── index.ts                    # 仅聚合导出模板列表
+└── test/                               # 模板字段校验/唯一 code/适配器引用/创建供应商默认值复制测试
+```
+
+```ts
+export default defineNexmuxPlugin({
+  id: 'default-providers', name: { 'zh-CN': '默认供应商库', 'en-US': 'Default Providers' }, version: '1.0.0',
+  targets: ['admin', 'gateway'],
+  backend: {
+    providerAdapters: [/* 仅特殊厂商需要；常见厂商复用内置协议适配器 */],
+    providerTemplates: [openaiTemplate, anthropicTemplate, geminiTemplate, deepseekTemplate, /* ... */]
+  }
+})
+```
+
+- 初始状态：系统安装后没有任何供应商记录，供应商库模板由该插件（或其它已启用供应商插件）提供；用户选择模板 → 填写/授权凭证 → 创建供应商实例，才写入 `nm_provider` 等业务表。默认部署通过扩展期望状态安装启用该插件，但它与普通插件一样可停用/卸载/升级。
+
 ## 9. 阶段落地与验收
 
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
 | 第一阶段（当前） | 现有 `nexmux.console` 扩展 + Pactor 页面；`plugin/` 目录与 SDK 后续建设 | 现有扩展 validate/pack/install/plan/apply 与页面/契约测试通过 |
-| 第二阶段 | `nm-core` 插件契约（四类：ProviderAdapter/Tool/PromptSkill/Monitor/Middleware）与 registry 骨架；通用页面贡献 `PageRegistry`/`SlotRegistry`；`nm_plugin_instance` 表/secret 存储；内置供应商适配器走统一 registry | 内置能力经 registry 工作；生命周期清理/权限测试；配置/授权状态持久化 |
-| 第三阶段 | `@nexmux/plugin-sdk` 运行时 + CLI 初版；`plugin/` 首批内置插件（privacy-search、pii-masking、latency-insights 等）；设置表单/授权（API Key/OAuth）+ 插件中心页；NPM/Git/tgz 安装流程 | 示例插件经 `nexmux-plugin add` 安装 → 页面配置/授权 → READY → 供应商详情页签与工具可调用；OAuth 回调/刷新/断开测试；中间件脱敏/加密流程测试 |
+| 第二阶段 | `nm-core` 插件契约（四类：ProviderAdapter/ProviderTemplate/Tool/PromptSkill/Monitor/Middleware）与 registry 骨架；通用页面贡献 `PageRegistry`/`SlotRegistry`；`nm_plugin_instance` 表/secret 存储；默认供应商插件 `default-providers` 骨架（一个插件内多供应商模板/适配器，走统一 registry） | 初始无供应商；默认插件启用后模板列表/从模板创建供应商可用；内置能力经 registry 工作；生命周期清理/权限测试；配置/授权状态持久化 |
+| 第三阶段 | `@nexmux/plugin-sdk` 运行时 + CLI 初版；`plugin/` 首批内置插件（default-providers、privacy-search、pii-masking、latency-insights 等）；设置表单/授权（API Key/OAuth）+ 插件中心页；NPM/Git/tgz 安装流程 | 初始无供应商；default-providers 启用后模板列表出现、从模板创建供应商并可调用；示例插件经 `nexmux-plugin add` 安装 → 页面配置/授权 → READY → 供应商详情页签与工具可调用；OAuth 回调/刷新/断开测试；中间件脱敏/加密流程测试 |
 | 第四阶段 | 全类型插件（供应商含订阅授权/工具技能/监控/中间件）完整生命周期、多实例、更多内置通用工具/技能；任意插件的页面/插槽扩展完善；诊断/告警/指标；配置注入补齐 | 四类插件各通过示例与扩展生命周期安装验收；页面贡献由不同插件声明并生效；hook 超时/熔断/错误边界；插件失败不影响核心链路 |
 | 第五阶段 | 签名/lock/私有 registry、多版本兼容、性能/安全审计、插件运营升级/回滚 | 生产签名与回滚演练通过；插件可观测/审计接入；安全评审通过 |
 

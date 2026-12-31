@@ -30,7 +30,8 @@ nexmux/
 │   └── nm-plugin-*/               # 可选：内置/第三方插件扩展包（ProviderAdapter/Tool/Monitor/Middleware/Page...）
 ├── plugin/                        # 默认集成的官方插件（独立扩展包；按类型分组）
 │   ├── README.md                  # 插件目录规范/类型说明/打包与启用方式
-│   ├── providers/                 # 供应商类插件（协议适配/模型目录/凭证，含订阅/OAuth 授权型供应商）
+│   ├── providers/                 # 供应商类插件（协议适配 + 供应商库模板；含订阅/OAuth 授权型供应商）
+│   │   └── default-providers/     # 官方默认供应商插件：一个插件内含多个常用供应商模板/适配器（不按供应商拆插件）
 │   ├── tools/                     # 工具/提示词技能类插件（可按需附带页面/插槽）
 │   ├── monitors/                  # 监控类插件（指标/Observer/看板面板）
 │   └── middleware/                # 中间件类插件（加解密/脱敏/提示词/封装/结构调整）
@@ -50,6 +51,7 @@ nexmux/
 
 - **定位**：`plugin/` 存放平台默认集成/官方维护的插件，不是新的运行时框架；每个插件子目录是一个独立扩展包（`@nexmux/plugin-<name>` 或独立 scope），使用 `@nexmux/plugin-sdk` 开发，经 Comlino Extension 生命周期安装/启用。
 - **按类型分目录**：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能，可按需附带页面/插槽）、`monitors/`（监控）、`middleware/`（中间件）；页面不是独立类型，任何插件有需要都可声明页面/插槽贡献；一个插件同时具备多类能力时以主要类型归档（如隐私搜索放 `tools/`，同时声明 tool + page/slot + 可选 monitor）。
+- **供应商插件可含多个供应商**：一个供应商插件可声明多个 `ProviderTemplate` 与 `ProviderAdapter`；官方默认供应商库放 `plugin/providers/default-providers/`，内含市面常用模型供应商模板（OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、智谱、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等）与所需适配器，**不按供应商逐个拆插件**；模板按供应商拆文件（`src/server/providers/<provider>.ts`），`nexmux.plugin.ts` 只聚合声明。
 - **工程结构**（每个插件一致）：`package.json`、`nexmux.plugin.ts`（`defineNexmuxPlugin`）、`src/server/*`、`src/client/*`（如有页面/组件）、`test/`；构建时由 `nexmux-plugin build` 生成 `extension.yaml`、`pactor.module.json`（如有前端）、`resource-catalog.yaml`、`dist/` 与 `dist-module/`。
 - **workspace/打包**：根 `pnpm-workspace.yaml` 纳入 `plugin/*/*` 便于统一安装/构建/测试；发布/安装可独立打包为扩展 tgz 或发布 npm 包；默认集成在应用部署的扩展期望状态（`config/extensions.admin.yaml` / 目标 runtime 配置）中声明，安装后需配置/授权的插件初始状态为 `NEEDS_CONFIG`/`NEEDS_AUTH`。
 - **与第三方插件一致**：内置插件不得绕过鉴权/审计/计费/指标规范；可被用户停用/卸载（按扩展生命周期）。
@@ -88,7 +90,7 @@ packages/nm-core/
 │   ├── ops/                              # RequestLog（含 usage/cost/trace JSON）、RequestPayload、MetricAggregate
 │   ├── monitor/                          # LiveSnapshot 类型、MetricAggregate、AlertRule/Event 契约
 │   ├── settings/                         # SnapshotBuilder 契约/确定性快照构建（含 providerModels/routes/priceBooks，snapshotHash 标识；无 config_revision）；服务/外观设置复用框架 Settings 适配
-│   ├── plugin/                           # 插件契约与 Registry 接口（ProviderAdapter/Tool/PromptSkill/Monitor/Middleware/RoutingStrategy/PricingRule/Notifier/Page&Slot 贡献类型）
+│   ├── plugin/                           # 插件契约与 Registry 接口（ProviderAdapter/ProviderTemplate/Tool/PromptSkill/Monitor/Middleware/RoutingStrategy/PricingRule/Notifier/Page&Slot 贡献类型）
 │   └── migrations/
 │       ├── sqlite/                       # 开发/测试嵌入式 SQLite
 │       └── mysql/                        # 正式环境 MySQL
@@ -189,7 +191,7 @@ packages/nm-runtime/
 │   ├── provider/
 │   │   ├── upstream-client.ts            # Undici Agent/连接池/流式请求
 │   │   ├── credential-resolver.ts        # CredentialRef → 解密材料（不落日志）
-│   │   ├── provider-adapter.registry.ts  # 内置 + 插件 ProviderAdapter
+│   │   ├── provider-adapter.registry.ts  # 内置协议适配器 + 插件 ProviderAdapter（含 default-providers 插件）
 │   │   └── model-catalog.ts
 │   ├── policy/
 │   │   ├── circuit-breaker.ts            # Cockatiel policy 工厂/缓存
@@ -217,7 +219,7 @@ packages/nm-runtime/
 规范要点：
 - **不设 `src/server/` 分层**：`nm-runtime` 仅服务端运行时代码（无前端页面/客户端入口），目录直接为 `src/<feature>/`（`contributions.ts`、`component.ts` 在 `src/` 根），避免多余的 `src/server/` 包裹；`nm-console` 因同时包含 `src/client` 与 `src/pages` 才保留 `src/server`。
 - `nm-runtime` 不 import `nm-console`；只依赖 `nm-core` 契约/领域模型（以及 Comlino 服务/HTTP 基础能力）。
-- 协议适配器与插件契约分离：内置适配器实现在 `protocol/adapters`，第三方适配器通过 `ProviderAdapter` 插件注册到 `provider-adapter.registry`。
+- 协议适配器与插件契约分离：通用协议适配器实现在 `protocol/adapters` 内置；默认供应商插件 `default-providers` 通过 `ProviderTemplate` 定义常用供应商并引用经 `ProviderAdapter` 注册的适配器（特殊厂商可自带 adapter），第三方同样通过 `ProviderAdapter`/`ProviderTemplate` 插件注册到 `provider-adapter.registry` / `provider-templates` 注册表。
 - 热路径内禁止读取 `nm-console`/DB 配置：唯一读取配置入口是 `SnapshotRuntime`；定时器/后台任务统一挂到 `component` 生命周期并在 disposer 清理。
 - 观测实现与业务分离：`telemetry/*` 只接收事件/指标，不反向依赖 pipeline；Observer 插件通过 `plugin/observer` 派发。
 
@@ -227,7 +229,7 @@ packages/nm-runtime/
 packages/plugin-sdk/
 ├── package.json                       # name: @nexmux/plugin-sdk; exports 运行时/client/testing/cli 子路径
 ├── src/
-│   ├── define.ts                      # defineNexmuxPlugin、defineTool、definePromptSkill、defineMonitor、defineMiddleware、defineProviderAdapter、defineRoutingStrategy、definePricingRule、defineNotifier
+│   ├── define.ts                      # defineNexmuxPlugin、defineTool、definePromptSkill、defineMonitor、defineMiddleware、defineProviderAdapter、defineProviderTemplate、defineRoutingStrategy、definePricingRule、defineNotifier
 │   ├── page.ts                        # definePage、defineToolPage、defineSlot（页面/插槽贡献类型与校验）
 │   ├── registry.ts                    # 封装 Cordis 注册/清理、registry 适配、Zod 校验、context 注入
 │   ├── config.ts                      # Zod → JSON Schema（extension.yaml configuration）、secret 引用校验

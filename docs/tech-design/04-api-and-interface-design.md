@@ -77,10 +77,10 @@
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET | `/api/d/provider-templates` | 供应商库模板列表 | 分类筛选/搜索/已接入状态；资源 `provider:view` |
-| GET | `/api/d/provider-templates/:code` | 模板详情 | 预置配置、模型、能力、协议 |
-| GET | `/api/d/providers` | 供应商列表 | 搜索 `keyword`、分页；卡片聚合可用模型数/状态（`provider:view`） |
-| POST | `/api/d/providers` | 创建供应商（自定义/快速接入） | body：基础信息+协议+凭证+模型/高级参数；凭证只写不回显；`provider:manage` |
+| GET | `/api/d/provider-templates` | 供应商库模板列表（来自已启用供应商插件，如 `default-providers`） | 分类筛选/搜索/已接入状态（按 `source_template` 统计）/所属插件；初始系统无预置供应商时按已启用插件模板展示；资源 `provider:view` |
+| GET | `/api/d/provider-templates/:code` | 模板详情 | 预置配置、默认模型预设、能力、协议、`adapterId`、授权方式；只读（模板不落库）；资源 `provider:view` |
+| GET | `/api/d/providers` | 供应商列表 | 搜索 `keyword`、分页；卡片聚合可用模型数/状态（`provider:view`）；全新安装为空，不预置数据 |
+| POST | `/api/d/providers` | 创建供应商（从模板快速接入/自定义） | body 可含 `templateCode`（从插件模板注册表复制默认值写入 `nm_provider`，记录 `source_template`，可覆盖 baseUrl/协议/默认模型/高级配置；不回写模板）+ 基础信息+协议+凭证+模型/高级参数；凭证只写不回显；`provider:manage` |
 | POST | `/api/d/providers/:code/toggle` 或 `PATCH /api/d/providers/:code` | 启停/更新 | 启停影响模型可用性；冲突/引用校验；记录框架审计并触发配置快照刷新 |
 | GET | `/api/d/providers/:code` | 供应商详情 | 返回 `detail`（含凭证掩码/key_status、模型数量、`advanced` 各分组配置）；敏感字段仅掩码 |
 | PUT | `/api/d/providers/:code` | 编辑供应商 | 更新基础/连接/高级配置；提交框架审计并触发配置快照刷新 |
@@ -102,6 +102,8 @@
 | GET | `/api/d/provider-options`、`/api/d/route-member-options` | 选项数据源 | `route-member-options` 直接返回供应商模型实例（`providerModelId`、provider、`modelFamily`、`upstreamModelId`、启用状态、可选售价方案），不经过逻辑模型 |
 
 > 旧 `/api/d/models*`（模型资产 CRUD、`:code/suppliers` 绑定、`:code/price-versions`）随产品页面迁移移除：读接口可临时映射到 `/api/d/model-catalog`，写接口返回 405/410；不再保留“逻辑模型资产”语义。
+
+> **供应商初始状态与模板来源**：全新安装/初始化不创建任何 `nm_provider`/`nm_provider_model`/`nm_provider_credential` 记录，也没有模板表；`/api/d/provider-templates*` 的数据来自已安装启用的供应商插件在 `providerTemplates` 注册表中的声明（官方常用供应商定义由 `default-providers` 插件提供，一个插件可含多个供应商）。插件停用/卸载后其模板下架，已创建供应商实例保留但 `source_template` 维持逻辑引用；若实例引用的 `adapterId` 缺失，供应商标记不可用并在健康/诊断中报告，不静默降级。第三方供应商插件可注册自有命名空间前缀的模板与适配器。
 
 ### 2.3 路由（Route）
 

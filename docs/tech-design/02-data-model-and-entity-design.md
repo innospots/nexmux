@@ -170,6 +170,8 @@ erDiagram
 
 ### 4.1 Provider 域
 
+> **初始数据与模板来源**：全新安装/初始化不写入任何 `nm_provider`、`nm_provider_model`、`nm_provider_credential` 记录，迁移/启动不预置供应商，也不新建供应商模板表。常用供应商定义（`ProviderTemplate`）由已安装的供应商插件（官方 `plugin/providers/default-providers/`，一个插件可含多个供应商）在注册表中提供；用户从模板创建供应商时才把模板默认值复制到 `nm_provider`/可选的 `nm_provider_model`，`source_template` 仅记录模板 code 的逻辑引用，模板后续升级不改写已有实例。
+
 #### `nm_provider`
 
 | 字段 | 类型 | 约束/索引 | 说明 |
@@ -187,7 +189,7 @@ erDiagram
 | `available` | tinyint(1) | | 可用状态（派生快照） |
 | `health_status` | varchar(16) | | `healthy`/`degraded`/`down`/`unknown` |
 | `health_checked_at` / `models_synced_at` | datetime(3) | | 健康检查/目录同步时间 |
-| `source_template` | varchar(64) | | 来源供应商库模板 |
+| `source_template` | varchar(64) | | 来源供应商库模板 code（模板由供应商插件提供，仅逻辑引用，不建并列表） |
 | `advanced_json` | json | | 高级配置：协议能力、默认参数、路由容错、限额费用、请求头/透传/UA、代理/隐私脱敏、订阅授权选项等 |
 | `tenant_id` / `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(32)/varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用 |
 

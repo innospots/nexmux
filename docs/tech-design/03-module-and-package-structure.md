@@ -32,12 +32,12 @@ nexmux/
 │   ├── README.md                  # 插件目录规范/类型说明/打包与启用方式
 │   ├── providers/                 # 供应商类插件（协议适配 + 供应商库模板；含订阅/OAuth 授权型供应商）
 │   │   └── default-providers/     # 官方默认供应商插件：一个插件内含多个常用供应商模板/适配器（不按供应商拆插件）
-│   ├── tools/                     # 工具/提示词技能/MCP 功能插件（可按需附带页面/插槽）
-│   │   ├── web-search/            # Web 搜索工具插件
-│   │   ├── privacy-search/        # 隐私搜索（tool + 可选页面/页签）
-│   │   ├── mcp-connector/         # 通用 MCP 接入插件（连接 MCP Server，映射 tools/prompts 到注册表）
-│   │   ├── mcp-github/ ...        # 具体 MCP Server 功能插件（按需独立成包）
-│   │   └── prompt-skills/         # 常用 Prompt 技能插件（每 skill 一文件；可按主题拆多个插件）
+│   ├── tools/                     # 工具/技能类插件（tool-skill 类型；以下为示例，实际清单按价值确定）
+│   │   ├── web-search/            # 示例：Web 搜索工具插件
+│   │   ├── privacy-search/        # 示例：隐私搜索（tool + 可选页面/页签）
+│   │   ├── mcp-connector/         # 通用 MCP 接入插件（连接多个 MCP Server，映射 tools/prompts 到注册表；不是独立插件类型）
+│   │   ├── mcp-github/ ...        # 可选示例：仅特殊鉴权/精选工具/领域提示词的 MCP Server 才独立成包
+│   │   └── prompt-skills/         # 示例：提示词技能主题包（PromptSkill 属于工具/技能类；每 skill 一文件；不按单条提示词建包）
 │   ├── monitors/                  # 监控类插件（指标/Observer/看板面板）
 │   └── middleware/                # 中间件类插件（加解密/脱敏/提示词/封装/结构调整）
 ├── config/
@@ -56,8 +56,8 @@ nexmux/
 
 - **定位**：`plugins/` 存放官方维护的可选插件（独立扩展包），不是新的运行时框架，也不把插件实现编入 `nm-core`/`nm-console`/`nm-runtime` 核心包；每个插件子目录是一个独立扩展包（`@nexmux/plugin-<name>` 或独立 scope），使用 `@nexmux/plugin-sdk` 开发，经 Comlino Extension 生命周期安装/启用。
 - **核心包零内置可选能力**：`nm-core` 只提供 `Tool`/`PromptSkill`/`ProviderTemplate` 等插件契约与 registry；`nm-console`/`nm-runtime` 只提供调用入口、插件中心/页面宿主与执行管线；**不在任何 package 中定义具体工具、技能、提示词、搜索、MCP、默认供应商模板、监控或可选中间件实现**。停用/删除 `plugins/` 下全部插件后，核心仍可启动、管理配置、路由与基础模型调用，仅对应插件能力目录为空/不可用（验收需覆盖）。
-- **工具/技能/提示词/MCP 插件拆分**：搜索、MCP、Prompt 技能等按能力域各自独立成包放 `plugins/tools/<name>/`；一个插件可包含相关多个工具/技能/提示词，但每个定义独立文件（如 `src/server/tools/<name>.tool.ts`、`src/server/skills/<name>.skill.ts`、`src/server/mcp/*.ts`），配置/Zod schema 按能力域拆文件，`nexmux.plugin.ts` 只做聚合声明；禁止单文件堆叠大量定义与配置（遵循 [12 开发规范 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。
-- **MCP 功能插件**：核心不内置 MCP 宿主；`plugins/tools/mcp-connector/`（通用连接器，可配置多个 MCP Server）或 `plugins/tools/mcp-<name>/`（具体 MCP 功能插件）通过 `defineTool`/`definePromptSkill` 或组件内按配置动态注册，把 MCP Server 的 tools/prompts 映射为平台工具/技能；连接配置/认证走插件 `setup`/`auth`，不新增核心表。
+- **工具/技能/提示词/MCP 插件拆分（按实际边界，不机械套示例）**：插件类型仍是四类，MCP/搜索/PromptSkill 不是独立插件类型，均归入 tool-skill 类型插件；搜索、MCP 接入、Prompt 技能主题包按能力域与维护边界拆包放 `plugins/tools/<name>/`；一个插件可包含相关多个工具/技能/提示词，但每个定义独立文件（如 `src/server/tools/<name>.tool.ts`、`src/server/skills/<name>.skill.ts`、`src/server/mcp/*.ts`），配置/Zod schema 按能力域拆文件，`nexmux.plugin.ts` 只做聚合声明；禁止单文件堆叠大量定义与配置（遵循 [12 开发规范 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。不要“一服务一插件”或“一条提示词一插件”。
+- **MCP 功能插件**：核心不内置 MCP 宿主；默认用通用 `plugins/tools/mcp-connector/`（一个插件可配置多个 MCP Server，stdio/HTTP+SSE/Streamable HTTP）把 MCP tools/prompts 动态映射注册为平台 `Tool`/`PromptSkill`；只有需要特殊鉴权、精选工具集或领域提示词时才另拆 `plugins/tools/mcp-<name>/`。连接配置/认证走插件 `setup`/`auth`，不新增核心表。
 - **按类型分目录**：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能，可按需附带页面/插槽）、`monitors/`（监控）、`middleware/`（中间件）；页面不是独立类型，任何插件有需要都可声明页面/插槽贡献；一个插件同时具备多类能力时以主要类型归档（如隐私搜索放 `tools/`，同时声明 tool + page/slot + 可选 monitor）。
 - **供应商插件可含多个供应商**：一个供应商插件可声明多个 `ProviderTemplate` 与 `ProviderAdapter`；官方默认供应商库放 `plugins/providers/default-providers/`，内含市面常用模型供应商模板（OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、智谱、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等）与所需适配器，**不按供应商逐个拆插件**；模板按供应商拆文件（`src/server/providers/<provider>.ts`），`nexmux.plugin.ts` 只聚合声明。
 - **工程结构**（每个插件一致）：`package.json`、`nexmux.plugin.ts`（`defineNexmuxPlugin`）、`src/server/*`、`src/client/*`（如有页面/组件）、`test/`；构建时由 `nexmux-plugin build` 生成 `extension.yaml`、`pactor.module.json`（如有前端）、`resource-catalog.yaml`、`dist/` 与 `dist-module/`。
@@ -135,7 +135,7 @@ packages/nm-console/
 │   │   │   ├── endpoint/                 # 一文件一路由：list/create/update/enable/disable/delete/pull-models…（handler 只做边界）
 │   │   │   ├── register-provider-endpoints.ts        # 仅注册清单聚合（按子资源可拆多个 register-*.ts）
 │   │   │   └── register-provider-model-endpoints.ts # 子资源端点注册聚合（模型目录/同步）
-│   │   ├── model/（只读模型目录聚合） pricing/ route/ access/ ops/ stats/ settings/ monitor/ plugins/ (插件配置/页面宿主；工具/技能目录只读聚合自插件注册表，核心不内置具体工具/技能/提示词/MCP 实现)
+│   │   ├── model/（只读模型目录聚合） pricing/ route/ access/ ops/ stats/ settings/ monitor/ plugins/ (插件配置/页面宿主；工具/技能目录只读聚合自插件注册表，MCP/搜索/PromptSkill 均以 Tool/PromptSkill 能力进入；核心不内置具体实现)
 │   │   └── mock/                         # 仅第一阶段：MockStore、fixtures、mock/service/mapper（目标态移除；含 iam/audit/login 模拟数据）
 │   ├── client/
 │   │   ├── index.tsx                     # 只聚合 extensions = { components, actions, messages }

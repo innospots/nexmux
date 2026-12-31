@@ -197,7 +197,7 @@
 | GET | `/api/sitemap`、`/api/pages/:id` | 页面与导航（含插件页面/插槽） | Console 壳合并内置页面 + 已启用插件页面贡献（按访问权限/资源裁剪菜单）；DSL 页面服务端存储；组件页面引用插件前端模块组件；插件页面/插槽资源校验 |
 | — | 插件插槽组件渲染 | 宿主 `SlotOutlet` + 插件前端模块 | 组件随扩展前端模块装载（Pactor ComponentRegistry）；`SlotRegistry` 元数据由插件贡献提供；错误边界/降级；不提供任意 iframe/HTML 注入 |
 
-> 插件运行配置/授权状态落 `nm_plugin_instance`（非敏感配置、secret 引用/密文、auth 元数据、状态），Token/密钥明文存框架 SecretStore（或加密列）；不新建各插件独立配置/授权表。运行时工具/中间件执行入口还包括数据面工具调用通道（按插件定义与鉴权，不直接暴露管理 API）。MCP 功能插件不新增核心表/接口，其 Server 配置走插件 `setup`，MCP tools/prompts 映射到同一工具/技能目录；插件全部停用或移除后 `/api/d/tools` 返回空集合，插件列表为空，系统其余管理与调用接口不受影响。
+> 插件运行配置/授权状态落 `nm_plugin_instance`（非敏感配置、secret 引用/密文、auth 元数据、状态），Token/密钥明文存框架 SecretStore（或加密列）；不新建各插件独立配置/授权表。运行时工具/中间件执行入口还包括数据面工具调用通道（按插件定义与鉴权，不直接暴露管理 API）。**MCP 不是独立插件类型**：MCP 接入插件在插件列表中以 `tool-skill` 类型出现，不新增核心表/接口，其 Server 配置走插件 `setup`，MCP tools/prompts 映射到同一工具/技能目录（`kind=promptSkill` 区分）；搜索类插件同样是普通 tool-skill 插件。插件全部停用或移除后 `/api/d/tools` 返回空集合，插件列表为空，系统其余管理与调用接口不受影响。
 
 ### 2.8 页面数据源契约
 

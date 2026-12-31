@@ -80,7 +80,7 @@
 ## 4. 插件目录与基础框架复用（要点）
 
 - **插件目录**：仓库根 `plugins/` 放官方可选插件（独立扩展包，不编入核心 package），按类型分目录：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能/提示词/MCP 功能）、`monitors/`、`middleware/`；第三方插件可放外部仓库，以 NPM/Git 安装。**默认供应商库**为 `plugins/providers/default-providers/`：一个插件内封装多个常用模型供应商模板（`ProviderTemplate`）与所需适配器，不按供应商逐个建插件；系统初始化不预置任何供应商，模板由插件注册表提供，用户从模板创建供应商实例。
-- **可选能力零内置**：常用工具、Prompt 技能/提示词、搜索（`web-search`/`privacy-search`）、MCP 功能插件（`mcp-connector`/`mcp-*`）等全部以 `plugins/tools/<name>/` 独立插件提供，核心 `nm-core`/`nm-console`/`nm-runtime` 只保留契约、registry、调用入口与页面容器；工具/技能/提示词定义按文件拆分、配置按能力拆文件、`nexmux.plugin.ts` 只聚合。停用/移除 `plugins/` 全部插件后系统仍可启动、配置、路由与基础调用，仅增强能力目录为空。
+- **可选能力零内置**：常用工具、Prompt 技能/提示词、搜索、MCP 接入等均以 `tool-skill` 类型插件提供（放 `plugins/tools/<name>/`，示例：`web-search`/`privacy-search`/`mcp-connector`/`prompt-skills`，实际清单按价值确定）；核心 `nm-core`/`nm-console`/`nm-runtime` 只保留契约、registry、调用入口与页面容器；工具/技能/提示词定义按文件拆分、配置按能力拆文件、`nexmux.plugin.ts` 只聚合。插件类型仍为四类，**MCP/PromptSkill/搜索都不是独立插件类型**（MCP 是工具/技能类插件的接入协议，通用 connector 一个插件管多个 MCP Server；PromptSkill 是该类型下的提示词能力形态，按主题包交付，不按单条提示词拆包），避免类型膨胀与插件碎片化。停用/移除 `plugins/` 全部插件后系统仍可启动、配置、路由与基础调用，仅增强能力目录为空。
 - **四类插件 + 通用页面能力**：不同插件类型有各自的接口/执行机制（供应商适配与订阅授权、工具/技能、监控采集、中间件拦截），但共用统一的扩展交付、SDK 定义、registry 注册/清理、资源码、诊断与配置/授权状态机制；**页面不是独立插件类型**，任何插件有需要都可以按框架插件体系声明页面/插槽/工具页。
 - **安装后设置/授权**：需要初始化的插件声明 `setup` 字段与 `auth`（API Key/校验、OAuth2 点击授权/设备码/自定义）；状态与加密凭据引用于 `nm_plugin_instance`，Console 插件中心渲染设置表单与授权按钮，未 READY 前不启用运行时能力。
 - **基础框架复用**：用户、角色/权限、登录日志、操作审计复用 Comlino IAM/Identity/Audit/LoginAudit；服务设置/外观设置复用框架 Settings（不建独立表）；不重复建表/接口/页面后端。

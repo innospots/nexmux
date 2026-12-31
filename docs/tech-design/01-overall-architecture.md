@@ -18,7 +18,7 @@
 5. 管理端统一采用 Comlino + Pactor 基础框架，沿用 Cordis 插件/扩展、ApiRegistry、Pactor DSL/Module、资源码与四层鉴权规范；用户/角色/登录日志/操作审计直接复用 Comlino Identity/IAM/Audit/LoginAudit，不在 Nexmux 重复定义。
 6. 提供明确的阶段落地路径：第一阶段页面 + Mock → 领域核心与运行时真实化 → 监控/日志/计费 → 插件体系 → 生产化 Console/Gateway 两应用（无 shell 壳）。
 7. **默认供应商库插件化、系统初始不预置供应商**：全新安装的 `nm_provider*` 表为空（迁移/启动不 seeding）；市面常用模型供应商定义由官方默认供应商插件 `plugins/providers/default-providers/` 以插件形式提供，**一个插件可包含多个供应商模板（`ProviderTemplate`）与所需适配器**，不按供应商逐个拆插件；用户从模板创建后才产生供应商实例。
-8. **常用工具/技能/提示词/MCP 全部插件化、核心包零内置**：搜索、MCP 功能、常用工具、Prompt 技能/提示词等均以独立插件形式放仓库 `plugins/` 目录（如 `plugins/tools/web-search/`、`plugins/tools/mcp-connector/`、`plugins/tools/prompt-skills/`），不在 `nm-core`/`nm-console`/`nm-runtime` 等 package 中定义具体实现或配置；核心只保留插件契约、registry、调用入口与通用页面容器。插件内定义按文件拆分（一工具/一技能/一提示词一文件，配置按能力拆文件，入口只聚合）；停用/移除 `plugins/` 下所有插件后系统仍可正常启动、配置、路由与基础调用，只是对应增强能力为空。
+8. **常用工具/技能/提示词/MCP 全部插件化、核心包零内置**：搜索、MCP 接入、常用工具、Prompt 技能等均以 tool-skill 类型插件放仓库 `plugins/tools/`（示例：`plugins/tools/web-search/`、`plugins/tools/mcp-connector/`、`plugins/tools/prompt-skills/`，实际官方插件按价值确定），不在 `nm-core`/`nm-console`/`nm-runtime` 等 package 中定义具体实现或配置；核心只保留插件契约、registry、调用入口与通用页面容器。**插件类型仍按扩展机制分为四类，MCP 不是独立类型（是工具/技能类插件的接入协议），搜索是工具插件，PromptSkill 是工具/技能类下的提示词能力形态**；不要按外部服务或单条提示词机械拆包。插件内定义按文件拆分（一工具/一技能/一提示词一文件，配置按能力拆文件，入口只聚合）；停用/移除 `plugins/` 下所有插件后系统仍可正常启动、配置、路由与基础调用，只是对应增强能力为空。
 
 ### 1.2 非目标（本设计不展开实现）
 
@@ -274,7 +274,7 @@ interface ConfigSnapshot {
 | 前后端边界 | Pactor 页面 DSL + 管理 API；Runtime 独立 `/v1/**` | 遵循基础框架；管理页面与运行时隔离 | 两套 API 契约需分别维护与测试 |
 | 插件模型 | Comlino Extension + Cordis Service/契约 registry | 复用生态，受信进程内，统一生命周期 | 插件无法强沙箱隔离，需要超时/熔断/审计 |
 | 默认供应商库 | 系统初始不预置任何供应商；`plugins/providers/default-providers/` 插件内聚合多个常用供应商模板（`ProviderTemplate`）与所需 `ProviderAdapter`，用户按需从模板创建 `nm_provider` 实例 | 初始数据干净；模板随插件可版本化/停用/升级；一个插件多供应商避免插件碎片化 | 模板不落库，仅插件注册表；模板 code 需全局唯一与命名空间约束；插件停用时已建实例保留但不可用需诊断 |
-| 工具/技能/提示词/MCP | 核心包不内置具体实现；全部以独立插件放 `plugins/tools/*`（搜索、MCP、Prompt 技能、常用工具等），通过 `Tool`/`PromptSkill` registry 注册；插件内一工具/技能/提示词一文件、配置拆文件、入口只聚合 | 核心保持稳定最小；能力可插拔/替换/按需安装；移除插件不影响系统运行，灵活性强 | 需要插件 SDK、配置/授权、发现与诊断机制；插件内定义需按最小模块原则拆分避免大文件 |
+| 工具/技能/提示词/MCP | 核心包不内置具体实现；全部以 tool-skill 类型插件放 `plugins/tools/*`（搜索、MCP 接入、Prompt 技能、常用工具等），通过 `Tool`/`PromptSkill` registry 注册；**MCP/PromptSkill/搜索均不是独立插件类型**：MCP 是工具/技能类插件的接入协议（通用 connector 管多 Server），PromptSkill 是该类型下的提示词能力形态（按主题包交付，不按单条拆插件）；插件内一工具/技能/提示词一文件、配置拆文件、入口只聚合 | 核心保持稳定最小；能力可插拔/替换/按需安装；移除插件不影响系统运行，灵活性强；避免类型膨胀与插件碎片化 | 需要插件 SDK、配置/授权、发现与诊断机制；插件内定义需按最小模块原则拆分避免大文件；MCP 外部连接需统一超时/清理/安全约束 |
 | 可观测 | Pino + prom-client + HdrHistogramJS + OTel trace 兼容 | 指定选型；日志/指标/实时直方图覆盖 | 指标标签基数治理要求高 |
 | 治理库 | Cockatiel + P-Queue + rate-limiter-flexible | 分治：韧性策略/排队/限流配额 | 多库组合需统一抽象与测试 |
 | 模型目录与选路 | 不建逻辑模型/ModelCatalog 表；`nm_provider_model` 即供应商模型目录，按 `model_family` 聚合为只读目录视图；路由成员直接引用 `providerModelId` | 选路只有路由一层，避免路由与逻辑模型两级选路重复；供应商目录与可调用实例一致 | 跨供应商同型号统一展示/默认参数靠 `model_family` 约定与模板，不保存全局主数据 |

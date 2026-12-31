@@ -14,7 +14,7 @@
 1. 在一个仓库内清晰分层：**领域核心**、**管理面 Console**、**数据面 Runtime Gateway**、**运行壳**，各自可独立演进、独立测试、独立扩展。
 2. 管理面配置与数据面执行解耦：配置写入不进入调用热路径，运行时通过不可变快照完成路由、鉴权、限流、熔断与协议转换。
 3. 运行时具备生产级治理能力：流式调用、Failover、重试、超时、熔断、限流、配额、并发隔离、可观测、可审计。
-4. 插件化可扩展：基于 Comlino/Pactor 扩展体系 + `@nexmux/plugin-sdk`，支持五类插件（订阅、供应商、工具/技能/页面、监控、中间件）；插件既能扩展后端功能能力（模型调用工具/提示词技能、监控采集、加解密/脱敏/提示词等中间件、订阅授权、供应商适配），也能扩展页面展示能力（独立页面、插槽组件/页签/工具页），并支持安装后设置表单与 OAuth/API Key 授权；不修改核心。
+4. 插件化可扩展：基于 Comlino/Pactor 扩展体系 + `@nexmux/plugin-sdk`，支持四类插件（供应商含订阅授权、工具/技能、监控、中间件）；插件既能扩展后端功能能力（模型调用工具/提示词技能、监控采集、加解密/脱敏/提示词等中间件、供应商适配与订阅授权），也能按需扩展页面展示能力（独立页面、插槽组件/页签/工具页；页面是任意插件可选的通用能力，不是单独插件类型），并支持安装后设置表单与 OAuth/API Key 授权；不修改核心。
 5. 管理端统一采用 Comlino + Pactor 基础框架，沿用 Cordis 插件/扩展、ApiRegistry、Pactor DSL/Module、资源码与四层鉴权规范；用户/角色/登录日志/操作审计直接复用 Comlino Identity/IAM/Audit/LoginAudit，不在 Nexmux 重复定义。
 6. 提供明确的阶段落地路径：第一阶段页面 + Mock → 领域核心与运行时真实化 → 监控/日志/计费 → 插件体系 → 生产化双壳。
 
@@ -99,7 +99,7 @@ flowchart TB
 | 管理面 Console | `apps/console`（Comlino Admin realm） | 当前由 `apps/shell` 承载 | 页面 DSL/静态资源 hosting、`/api/d/**` 管理 API、登录/IAM/审计（复用框架）、插件页面/插槽注册、调用 Runtime 快照构建 | `nm-console`、`nm-core`、`plugin-sdk`（插件） |
 | 数据面 Gateway | `apps/gateway`（standalone / runtime realm） | 当前由 `apps/shell` 同时装配（占位） | `/v1/**` 模型调用、流式转发、路由执行、限流熔断、实时指标/流水、插件工具/中间件/监控执行 | `nm-runtime`、`nm-core` |
 | 领域核心 | `packages/nm-core`（库包，无 HTTP/UI） | 当前仅 README 占位 | 实体/仓储接口/服务/领域模型/插件契约/快照/计费/迁移 | `@comlino/*`（类型与基础库） |
-| 插件 SDK/内置插件/第三方插件 | `packages/plugin-sdk`、`plugin/*/*`、`packages/nm-plugin-*` | 未创建 | `@nexmux/plugin-sdk`（代码定义、配置/授权、页面/插槽、构建/CLI、npm/git 安装）；`plugin/` 按 subscriptions/providers/tools/monitors/middleware 放默认集成官方插件；第三方插件同机制交付 | `nm-core` 契约、`plugin-sdk` |
+| 插件 SDK/内置插件/第三方插件 | `packages/plugin-sdk`、`plugin/*/*`、`packages/nm-plugin-*` | 未创建 | `@nexmux/plugin-sdk`（代码定义、配置/授权、页面/插槽、构建/CLI、npm/git 安装）；`plugin/` 按 providers/tools/monitors/middleware 放默认集成官方插件（页面由任意插件按需声明）；第三方插件同机制交付 | `nm-core` 契约、`plugin-sdk` |
 
 > 双壳拆分是目标态：拆分时业务包代码不搬动，仅将 `apps/shell` 中装配的 `nm-console` 与 `nm-runtime` 组件分别装入两个组合根，并替换各自配置/入口。当前阶段禁止在 `apps/shell` 中写业务逻辑。
 
@@ -281,7 +281,7 @@ interface ConfigSnapshot {
 | 第一阶段（当前） | 页面 + mock `/api/d/**`，`apps/shell` 单壳，mock 契约测试 | `pnpm typecheck`、`pnpm test`、页面契约测试通过；Mock 数据与产品功能文档一致 |
 | 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + 复用 Comlino IAM/Audit/LoginAudit；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎；`nm-core` 插件契约/Tool/Page 贡献基础类型 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；DB 三方言迁移测试；框架 IAM/Audit 页面接通 |
 | 第三阶段 | RequestLog（含 trace/cost JSON）/RequestPayload 落库；`plugin_instance` 配置/授权状态；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合；`@nexmux/plugin-sdk` 与首批内置插件 | 每次调用可追溯；实时看板与历史区间一致；成本对账测试；示例插件（隐私搜索/脱敏中间件/监控）安装→配置/授权→READY 验收 |
-| 第四阶段 | 全类型插件（订阅/供应商/工具技能页面/监控/中间件）完整生命周期；`plugin/` 官方插件集；设置表单/授权（API Key/OAuth）/插件中心/诊断；NPM/Git 安装流程 | 五类插件各经示例验收；配置/授权/回滚/卸载可用；hook/工具超时/错误/隔离测试；插件失败不影响核心链路 |
+| 第四阶段 | 全类型插件（供应商含订阅授权/工具技能/监控/中间件）完整生命周期；`plugin/` 官方插件集；任意插件的页面/插槽扩展；设置表单/授权（API Key/OAuth）/插件中心/诊断；NPM/Git 安装流程 | 四类插件与页面贡献各经示例验收；配置/授权/回滚/卸载可用；hook/工具超时/错误/隔离测试；插件失败不影响核心链路 |
 | 第五阶段 | 双壳拆分；多实例共享限流/实时聚合；性能压测/故障演练；签名/lock 校验 | 双壳独立部署；多实例一致性测试；压测基线满足目标（见 [模型调用方案](./09-model-invocation-design.md)），故障演练通过 |
 
 ## 9. 关联文档

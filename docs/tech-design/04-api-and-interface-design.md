@@ -169,20 +169,20 @@ Nexmux 仅保留平台业务设置（无重复的用户/审计表）：
 
 ### 2.7 插件、工具与页面扩展接口（目标）
 
-插件中心/配置/授权接口统一服务于订阅、供应商、工具技能页面、监控、中间件五类插件；插件本身由扩展生命周期安装，管理接口只负责配置、授权、查询与工具调用。
+插件中心/配置/授权接口统一服务于供应商（含订阅授权）、工具/技能、监控、中间件四类插件及其可选的页面扩展；页面不是单独插件类型（任何插件可按需声明页面/插槽）。插件本身由扩展生命周期安装，管理接口只负责配置、授权、查询与工具调用。
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET | `/api/d/plugins` | 插件列表 | 按类型（subscription/provider/tool-skill-page/monitor/middleware）/状态（READY/NEEDS_CONFIG/NEEDS_AUTH/ERROR/DISABLED）/内置或第三方筛选；返回名称、版本、状态、摘要、能力摘要；资源 `nexmux.console.plugins:view` |
+| GET | `/api/d/plugins` | 插件列表 | 按类型（provider/tool-skill/monitor/middleware；页面能力作为标签）/状态（READY/NEEDS_CONFIG/NEEDS_AUTH/ERROR/DISABLED）/内置或第三方筛选；返回名称、版本、状态、摘要、能力摘要；资源 `nexmux.console.plugins:view` |
 | GET | `/api/d/plugins/:id` | 插件详情/设置元数据 | 返回 `setup` 表单 schema（字段/类型/校验，secret 字段不返回值）、`auth` 定义与授权状态、实例列表、能力注册摘要、页面/插槽贡献、资源码；secret 只返回是否已配置与掩码 |
 | GET/POST/PUT | `/api/d/plugins/:id/instances[/:instanceKey]` | 插件实例配置读写/创建 | 非敏感配置写入 `plugin_instance.config_json`；secret 字段加密/存引用（响应不回显明文）；Zod 校验 setup/config；状态更新（NEEDS_CONFIG/READY）；写框架审计；写后按插件机制刷新配置/提示重启（不热装扩展） |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/test` | 配置/连接校验 | 调用插件 `verify`/`testConnection`；超时限制；返回成功/失败摘要（不泄露密钥/内部敏感信息） |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/authorize` | 发起授权 | 按 `auth.type` 返回 `{ kind:'redirect', url }` / `{ kind:'device_code', userCode, verificationUri, interval }` / 本地校验结果；生成一次性 `state`（服务端存储防 CSRF）；状态置 `AUTHORIZING`；资源 `plugins:manage` |
 | GET | `/api/d/plugins/:id/auth/callback` | OAuth2 授权回调（浏览器跳转） | 校验 state/错误参数；调用插件 `exchange` 换取 Token（加密保存）；失败记录脱敏错误；重定向回插件详情页（带状态）；写框架审计 |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/auth/poll` | 设备码/异步授权轮询 | 返回 pending/success/error；成功后保存 Token、状态 `READY`、记录账号/过期时间；超时/取消 |
-| POST | `/api/d/plugins/:id/instances/:instanceKey/refresh` | 手动刷新授权 | 调用插件 `refresh`/`status` 更新 Token/订阅状态；过期/失败置 ERROR/提示重新授权 |
+| POST | `/api/d/plugins/:id/instances/:instanceKey/refresh` | 手动刷新授权 | 调用插件 `refresh`/`status`（供应商 `refreshCredential`/`quotaProbe`）更新 Token/订阅状态；过期/失败置 ERROR/提示重新授权 |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/revoke` | 断开授权/吊销 | 调用插件 `revoke`（尽力）、清除/失效 Token、状态回 `NEEDS_AUTH`；写框架审计 |
-| GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、hook/工具/订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token |
+| GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token |
 | GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、关联页面、所属插件/内置；只读 |
 | POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/插件页面/模型调试） | 输入/输出 Zod 校验、资源 `invoke`（默认 `nexmux.plugin.<id>:invoke`）、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `request_log`（source=DEBUG/PLUGIN 或按工具定义）与框架审计（敏感操作） |
 | GET | `/api/sitemap`、`/api/pages/:id` | 页面与导航（含插件页面/插槽） | Console 壳合并内置页面 + 已启用插件页面贡献（按访问权限/资源裁剪菜单）；DSL 页面服务端存储；组件页面引用插件前端模块组件；插件页面/插槽资源校验 |

@@ -30,9 +30,8 @@ nexmux/
 │   └── nm-plugin-*/               # 可选：内置/第三方插件扩展包（ProviderAdapter/Tool/Monitor/Middleware/Page...）
 ├── plugin/                        # 默认集成的官方插件（独立扩展包；按类型分组）
 │   ├── README.md                  # 插件目录规范/类型说明/打包与启用方式
-│   ├── subscriptions/             # 订阅类插件（OAuth/订阅账号/服务授权）
-│   ├── providers/                 # 供应商类插件（协议适配/模型目录/凭证）
-│   ├── tools/                     # 工具/提示词技能/页面类插件（含 toolPage/slot）
+│   ├── providers/                 # 供应商类插件（协议适配/模型目录/凭证，含订阅/OAuth 授权型供应商）
+│   ├── tools/                     # 工具/提示词技能类插件（可按需附带页面/插槽）
 │   ├── monitors/                  # 监控类插件（指标/Observer/看板面板）
 │   └── middleware/                # 中间件类插件（加解密/脱敏/提示词/封装/结构调整）
 ├── config/
@@ -50,7 +49,7 @@ nexmux/
 ### 2.1 内置插件目录 `plugin/` 规范
 
 - **定位**：`plugin/` 存放平台默认集成/官方维护的插件，不是新的运行时框架；每个插件子目录是一个独立扩展包（`@nexmux/plugin-<name>` 或独立 scope），使用 `@nexmux/plugin-sdk` 开发，经 Comlino Extension 生命周期安装/启用。
-- **按类型分目录**：`subscriptions/`（订阅）、`providers/`（供应商）、`tools/`（工具/技能/页面）、`monitors/`（监控）、`middleware/`（中间件）；一个插件同时具备多类能力时以主要类型归档（如隐私搜索放 `tools/`，同时声明 tool + page/slot + 可选 monitor）。
+- **按类型分目录**：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能，可按需附带页面/插槽）、`monitors/`（监控）、`middleware/`（中间件）；页面不是独立类型，任何插件有需要都可声明页面/插槽贡献；一个插件同时具备多类能力时以主要类型归档（如隐私搜索放 `tools/`，同时声明 tool + page/slot + 可选 monitor）。
 - **工程结构**（每个插件一致）：`package.json`、`nexmux.plugin.ts`（`defineNexmuxPlugin`）、`src/server/*`、`src/client/*`（如有页面/组件）、`test/`；构建时由 `nexmux-plugin build` 生成 `extension.yaml`、`pactor.module.json`（如有前端）、`resource-catalog.yaml`、`dist/` 与 `dist-module/`。
 - **workspace/打包**：根 `pnpm-workspace.yaml` 纳入 `plugin/*/*` 便于统一安装/构建/测试；发布/安装可独立打包为扩展 tgz 或发布 npm 包；默认集成在应用部署的扩展期望状态（`config/extensions.admin.yaml` / 目标 runtime 配置）中声明，安装后需配置/授权的插件初始状态为 `NEEDS_CONFIG`/`NEEDS_AUTH`。
 - **与第三方插件一致**：内置插件不得绕过鉴权/审计/计费/指标规范；可被用户停用/卸载（按扩展生命周期）。

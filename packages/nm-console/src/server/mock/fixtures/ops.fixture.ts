@@ -223,13 +223,13 @@ export function createCallLogFixtures(): CallLogRecord[] {
       costText: '—',
       billingText: '—',
       httpStatusText: '403',
-      authResult: '拒绝（网关入口已停用）',
+      authResult: '拒绝（网关已停用）',
       strategyText: '固定',
       upstreamLatencyText: '—',
       ttftText: '—',
       retries: 0,
       traceId: 'trace-0f1a',
-      error: { code: 'CLIENT_DISABLED', type: 'auth', message: '网关入口已停用' }
+      error: { code: 'CLIENT_DISABLED', type: 'auth', message: '网关已停用' }
     }
   ]
 
@@ -263,7 +263,6 @@ export function createCallLogFixtures(): CallLogRecord[] {
       totalTokensText: row.status === 'success' ? totalTokens.toLocaleString('en-US') : '0',
       costText: row.costText ?? '—',
       billingText: row.billingText ?? '—',
-      marginText: row.status === 'success' ? '0.0021' : '—',
       httpStatusText: row.httpStatusText ?? '—',
       authResult: row.authResult ?? '通过',
       strategyText: row.strategyText ?? '固定',

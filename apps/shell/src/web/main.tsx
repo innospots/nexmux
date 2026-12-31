@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@pactor-app/ui/styles.css'
+import '@pactor-app/blocks/styles.css'
 import '@pactor-app/chart/styles.css'
 import '@pactor-app/appearance/styles.css'
 import './styles.css'

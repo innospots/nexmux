@@ -9,6 +9,8 @@ import { registerStatsEndpoints } from './stats/endpoint/register-stats-endpoint
 import { registerAuditEndpoints } from './audit/endpoint/register-audit-endpoints.js'
 import { registerSettingsEndpoints } from './settings/endpoint/register-settings-endpoints.js'
 import { registerDebugEndpoints } from './debug/endpoint/register-debug-endpoints.js'
+import { registerIamEndpoints } from './iam/endpoint/register-iam-endpoints.js'
+import { registerProfileEndpoints } from './profile/endpoint/register-profile-endpoints.js'
 
 /**
  * Nexmux Console mock Cordis plugin.
@@ -28,6 +30,8 @@ export default function component(context: Context): () => void {
   registerAuditEndpoints(context, store)
   registerSettingsEndpoints(context, store)
   registerDebugEndpoints(context, store)
+  registerIamEndpoints(context, store)
+  registerProfileEndpoints(context, store)
   return () => {
     store.dispose()
   }

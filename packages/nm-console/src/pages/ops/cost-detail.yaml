@@ -14,20 +14,22 @@ dataSources:
 body:
   type: Page
   children:
-  - type: Button
-    props:
-      text: 返回
-      variant: link
-      icon: arrow-left
-    events:
-      onClick:
-      - action: navigate
-        params:
-          to: /costs
   - type: PageHeader
     props:
       title: 成本明细详情
       description: 运行管理 / 成本明细详情：成本证据链（定价快照、用量与费用拆分）
+    children:
+    - type: Button
+      props:
+        text: 返回
+        variant: outline
+        size: small
+        icon: arrow-left
+      events:
+        onClick:
+        - action: navigate
+          params:
+            to: /costs
   - type: Flex
     when: ${data.detail != null}
     props:

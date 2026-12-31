@@ -1,3 +1,28 @@
+pages:
+- id: system-users
+  path: /console/users
+  title: 用户管理
+- id: system-roles
+  path: /console/roles
+  title: 角色
+- id: system-login-logs
+  path: /console/login-logs
+  title: 登录日志
+- id: system-access-logs
+  path: /console/audit
+  title: 访问日志
+- id: access-log-detail
+  path: /console/audit-detail
+  title: 访问日志详情
+- id: appearance-settings
+  path: /console/appearance-settings
+  title: 外观与导航
+- id: profile
+  path: /console/profile
+  title: 个人资料
+- id: role-detail
+  path: /console/roles/detail
+  title: 角色详情
 menus:
 - id: login
   type: page
@@ -8,12 +33,12 @@ menus:
 - id: home
   type: page
   pageId: nexmux.console:dashboard
-  title: 监控概览
+  title: 概览
   icon: home
   order: 1
 - id: routing
   type: group
-  title: 模型与路由
+  title: 模型
   icon: share
   order: 2
   children:
@@ -25,21 +50,13 @@ menus:
     type: page
     pageId: nexmux.console:route-list
     title: 路由
-  - id: route-groups
-    type: page
-    pageId: nexmux.console:route-group-list
-    title: 路由组
   - id: gateways
     type: page
     pageId: nexmux.console:client-list
-    title: 网关入口
-  - id: gateway-templates
-    type: page
-    pageId: nexmux.console:client-template-list
-    title: 网关入口模板
+    title: 网关
 - id: observability
   type: group
-  title: 观测监控
+  title: 观测
   icon: eye
   order: 3
   children:
@@ -62,44 +79,73 @@ menus:
   - id: client-usage
     type: page
     pageId: nexmux.console:client-usage
-    title: 网关入口用量
+    title: 网关用量
+  - id: session-usage
+    type: page
+    pageId: nexmux.console:session-usage
+    title: 会话用量
   - id: provider-availability
     type: page
     pageId: nexmux.console:provider-availability
     title: 可用性监控
-- id: debug
-  type: group
-  title: 调试
-  icon: terminal
-  order: 4
-  children:
-  - id: client-debug
-    type: page
-    pageId: nexmux.console:client-debug
-    title: 网关调用
-  - id: model-debug
-    type: page
-    pageId: nexmux.console:model-debug
-    title: 模型调试
 - id: system
   type: group
   title: 系统
   icon: settings
-  order: 5
+  order: 4
   children:
+  - id: users
+    type: page
+    pageId: system-users
+    title: 用户
+    icon: users
+  - id: roles
+    type: page
+    pageId: system-roles
+    title: 角色
+    icon: shield
+  - id: login-logs
+    type: page
+    pageId: system-login-logs
+    title: 登录日志
+    icon: history
+  - id: access-logs
+    type: page
+    pageId: system-access-logs
+    title: 访问日志
+    icon: scroll
   - id: appearance-settings
     type: page
-    pageId: nexmux.console:appearance-settings
-    title: 外观与导航
+    pageId: appearance-settings
+    title: 外观
     icon: palette
+- id: settings
+  type: group
+  title: 设置
+  icon: workspace
+  order: 5
+  children:
   - id: service-settings
     type: page
     pageId: nexmux.console:service-settings
     title: 服务设置
-  - id: audit
-    type: page
-    pageId: nexmux.console:audit-list
-    title: 审计
+- id: profile
+  type: page
+  pageId: profile
+  title: 个人资料
+  hidden: true
+- id: role-detail
+  type: page
+  pageId: role-detail
+  title: 角色详情
+  hidden: true
+  activeMenu: roles
+- id: access-log-detail
+  type: page
+  pageId: access-log-detail
+  title: 访问日志详情
+  hidden: true
+  activeMenu: access-logs
 - id: provider-catalog
   type: page
   pageId: nexmux.console:provider-catalog
@@ -130,6 +176,12 @@ menus:
   hidden: true
   activeMenu: providers
   title: 编辑供应商
+- id: provider-chat
+  type: page
+  pageId: nexmux.console:provider-chat
+  hidden: true
+  activeMenu: providers
+  title: 模型测试
 - id: model-list
   type: page
   pageId: nexmux.console:model-list
@@ -172,60 +224,30 @@ menus:
   hidden: true
   activeMenu: routes
   title: 编辑路由
-- id: route-group-create
-  type: page
-  pageId: nexmux.console:route-group-create
-  hidden: true
-  activeMenu: route-groups
-  title: 新建路由组
-- id: route-group-detail
-  type: page
-  pageId: nexmux.console:route-group-detail
-  hidden: true
-  activeMenu: route-groups
-  title: 路由组详情
-- id: route-group-edit
-  type: page
-  pageId: nexmux.console:route-group-edit
-  hidden: true
-  activeMenu: route-groups
-  title: 编辑路由组
 - id: client-create
   type: page
   pageId: nexmux.console:client-create
   hidden: true
   activeMenu: gateways
-  title: 新建网关入口
+  title: 新建网关
 - id: client-detail
   type: page
   pageId: nexmux.console:client-detail
   hidden: true
   activeMenu: gateways
-  title: 网关入口详情
+  title: 网关详情
 - id: client-edit
   type: page
   pageId: nexmux.console:client-edit
   hidden: true
   activeMenu: gateways
-  title: 编辑网关入口
-- id: client-template-create
+  title: 编辑网关
+- id: client-chat
   type: page
-  pageId: nexmux.console:client-template-create
+  pageId: nexmux.console:client-chat
   hidden: true
-  activeMenu: gateway-templates
-  title: 新建网关入口模板
-- id: client-template-detail
-  type: page
-  pageId: nexmux.console:client-template-detail
-  hidden: true
-  activeMenu: gateway-templates
-  title: 网关入口模板详情
-- id: client-template-edit
-  type: page
-  pageId: nexmux.console:client-template-edit
-  hidden: true
-  activeMenu: gateway-templates
-  title: 编辑网关入口模板
+  activeMenu: gateways
+  title: 网关对话
 - id: call-log-detail
   type: page
   pageId: nexmux.console:call-log-detail
@@ -248,5 +270,5 @@ menus:
   type: page
   pageId: nexmux.console:audit-detail
   hidden: true
-  activeMenu: audit
+  activeMenu: access-logs
   title: 审计详情

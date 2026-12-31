@@ -3,13 +3,13 @@ import type { ServiceSettingsVo, ServiceSettingsUpdateRequest } from '../domain/
 import { asRecord, num, str } from '../../shared/query.js'
 import type { MockStore } from '../../mock/store.js'
 
-const NUMBER_FIELDS: Array<keyof ServiceSettingsVo> = [
-  'currencyDecimals',
-  'debugDailyQuota',
-  'logRetentionDays',
-  'requestTimeoutMs',
-  'upstreamConnectTimeoutMs'
-]
+const NUMBER_MINIMUMS: Partial<Record<keyof ServiceSettingsVo, number>> = {
+  currencyDecimals: 2,
+  debugDailyQuota: -1,
+  logRetentionDays: 1,
+  requestTimeoutMs: 1000,
+  upstreamConnectTimeoutMs: 1000
+}
 const STRING_FIELDS: Array<keyof ServiceSettingsVo> = [
   'timezone',
   'language',
@@ -36,14 +36,20 @@ export function applySettingsUpdate(store: MockStore, rawBody: unknown): Service
       ;(next as unknown as Record<string, unknown>)[field] = value
     }
   }
-  for (const field of NUMBER_FIELDS) {
+  for (const [field, minimum] of Object.entries(NUMBER_MINIMUMS) as Array<[keyof ServiceSettingsVo, number]>) {
     if (body[field] !== undefined) {
       const value = num(body[field])
-      if (value === undefined || value < 0) {
-        throw new ValidationError([{ field, code: 'INVALID', message: `${field} must be a non-negative number` }])
+      if (value === undefined || !Number.isInteger(value) || value < minimum) {
+        throw new ValidationError([{ field, code: 'INVALID', message: `${field} must be an integer >= ${minimum}` }])
+      }
+      if (field === 'currencyDecimals' && value !== 2 && value !== 4 && value !== 6) {
+        throw new ValidationError([{ field, code: 'INVALID', message: 'currencyDecimals must be 2, 4 or 6' }])
       }
       ;(next as unknown as Record<string, unknown>)[field] = value
     }
+  }
+  if (body.displayName !== undefined && next.displayName.length > 64) {
+    throw new ValidationError([{ field: 'displayName', code: 'INVALID', message: 'displayName must be at most 64 characters' }])
   }
   if (raw.debugInvokeEnabled !== undefined) next.debugInvokeEnabled = raw.debugInvokeEnabled === true || raw.debugInvokeEnabled === 'true'
   if (next.tokenDisplay !== 'compact' && next.tokenDisplay !== 'full') next.tokenDisplay = 'compact'

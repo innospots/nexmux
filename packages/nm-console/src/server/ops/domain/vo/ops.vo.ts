@@ -47,7 +47,6 @@ export interface CallLogRecord {
   totalTokensText: string
   costText: string
   billingText: string
-  marginText: string
   httpStatusText: string
   authResult: string
   strategyText: string
@@ -74,12 +73,21 @@ export interface CallLogRecord {
   cacheReadTokensText?: string
   cacheWriteText?: string
   retriesText?: string
+  retentionDays?: number
+  retentionUntil?: string
+  promptMessages?: Array<{ role: string; content: string }>
+  responseContent?: string
+  hasPromptMessages?: boolean
+  hasResponseContent?: boolean
+  costDetail?: CostRecord | null
+  gatewayUsage?: Record<string, unknown> | null
 }
 
 export interface CallLogListResult {
   items: CallLogRecord[]
   total: number
   filteredText: string
+  retentionDays: number
 }
 
 export interface CostRecord {
@@ -132,4 +140,8 @@ export interface CostListResult {
 export interface RequestLogModelOptionsVo {
   items: SelectOption[]
   providers: SelectOption[]
+  protocols: SelectOption[]
+  routeGroups: SelectOption[]
+  gateways: SelectOption[]
+  routes: SelectOption[]
 }

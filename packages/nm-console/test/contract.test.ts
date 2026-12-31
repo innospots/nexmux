@@ -120,7 +120,7 @@ describe('page and mock API contract', () => {
   const pages = pageFiles.map((file) => ({ file, data: readYaml<Record<string, unknown>>(file) }))
 
   it('declares every module page in sitemap and migrates all legacy pages', () => {
-    expect(sitemap.pages.length).toBe(43)
+    expect(sitemap.pages.length).toBe(34)
     const pageIds = new Set(pages.map(({ data }) => (data.page as { id: string }).id))
     for (const entry of sitemap.pages) {
       expect(pageIds.has(entry.id)).toBe(true)
@@ -131,12 +131,15 @@ describe('page and mock API contract', () => {
     expect(pageIds.has('provider-catalog')).toBe(true)
     expect(pageIds.has('provider-connect')).toBe(true)
     expect(pageIds.has('route-edit')).toBe(true)
-    expect(pageIds.has('client-template-edit')).toBe(true)
+    expect(sitemap.pages.map((entry) => entry.id)).not.toContain('client-template-list')
     expect(pageIds.has('service-settings')).toBe(true)
-    expect(pageIds.has('appearance-settings')).toBe(true)
-    expect(pageIds.has('route-group-list')).toBe(true)
-    expect(pageIds.has('route-group-detail')).toBe(true)
+    expect(pageIds.has('appearance-settings')).toBe(false)
     expect(pageIds.has('route-monitor')).toBe(true)
+    expect(pageIds.has('client-chat')).toBe(true)
+    expect(pageIds.has('session-usage')).toBe(true)
+    expect(pageIds.has('provider-chat')).toBe(true)
+    expect(pageIds.has('client-debug')).toBe(false)
+    expect(pageIds.has('model-debug')).toBe(false)
   })
 
   it('uses public access, PageHeader-first layout and no page-level Breadcrumb', () => {

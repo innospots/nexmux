@@ -166,22 +166,56 @@ export interface RouteMonitorGroupRowVo {
   lastDecisionAt: string
 }
 
+export interface RouteMonitorModelExecutionVo {
+  modelCode: string
+  modelName: string
+  providerCode: string
+  providerName: string
+  roleLabel: string
+  weight: number
+  priority: string
+  status: string
+  statusLabel: string
+  requestsText: string
+  sharePercent: number
+  successRateText: string
+  avgLatencyText: string
+  p95LatencyText: string
+  failedText: string
+}
+
 export interface RouteMonitorRouteRowVo {
   code: string
   name: string
+  alias: string
+  typeLabel: string
+  path: string
+  routeGroupCode: string
   routeGroupName: string
   strategyLabel: string
   status: string
   statusLabel: string
   health: RouteGroupHealth
   healthLabel: string
+  healthSummary: string
   requestsText: string
   successRateText: string
   avgLatencyText: string
   p95LatencyText: string
   failoverRateText: string
+  failoverCount: number
+  failedRequests: number
+  failedRequestsText: string
   tokensText: string
   costText: string
+  modelsText: string
+  modelsCount: number
+  enabledModels: number
+  lastDecisionAt: string
+  lastOutcome: string
+  lastModel: string
+  lastProvider: string
+  models: RouteMonitorModelExecutionVo[]
 }
 
 export interface RouteMonitorResult {
@@ -198,9 +232,111 @@ export interface RouteMonitorResult {
     failoverCount: number
     failoverText: string
   }
+  range?: { start: string; end: string; days: number }
   groups: RouteMonitorGroupRowVo[]
   routes: RouteMonitorRouteRowVo[]
+  focusRoute: RouteMonitorRouteRowVo | null
+  focusDecisions: RouteDecisionVo[]
+  routeOptions: Array<{ value: string; label: string }>
   decisions: RouteDecisionVo[]
+}
+
+export interface RouteLiveBucketVo {
+  time: string
+  label: string
+  requests: number
+  errors: number
+  latencyMs: number
+}
+
+export interface RouteLiveModelRuleVo {
+  modelCode: string
+  modelName: string
+  providerName: string
+  roleLabel: string
+  weight: number
+  priority: string
+  statusLabel: string
+}
+
+export interface RouteLiveRouteVo {
+  code: string
+  name: string
+  routeGroupCode: string
+  routeGroupName: string
+  strategy: string
+  strategyLabel: string
+  strategySummary: string
+  decisionRules: string[]
+  health: RouteGroupHealth
+  healthLabel: string
+  healthSummary: string
+  rpm: number
+  requests60s: number
+  sharePercent: number
+  successRateText: string
+  avgLatencyText: string
+  p95LatencyText: string
+  primaryModel: string
+  primaryProvider: string
+  failoverCount: number
+  spark: number[]
+  models: RouteLiveModelRuleVo[]
+}
+
+export interface RouteLiveEventVo {
+  id: string
+  time: string
+  routeCode: string
+  routeName: string
+  routeGroupCode: string
+  routeGroupName: string
+  gatewayEntrance: string
+  modelName: string
+  providerName: string
+  outcome: 'success' | 'fallback' | 'failed'
+  outcomeLabel: string
+  httpStatus: number
+  latencyMs: number
+  latencyText: string
+  ttftText: string
+  fallbackLabel: string
+  summary: string
+  ruleCode: string
+  ruleName: string
+  ruleSummary: string
+  ruleDetail: string
+  steps: string[]
+}
+
+export interface RouteLiveStreamRangeVo {
+  value: string
+  label: string
+  countText: string
+  live: boolean
+}
+
+export interface RouteMonitorLiveResult {
+  generatedAt: string
+  windowSeconds: number
+  streamRange: string
+  streamRanges: RouteLiveStreamRangeVo[]
+  summary: {
+    rpm: number
+    requests60s: number
+    successRateText: string
+    errorRateText: string
+    avgLatencyText: string
+    p95LatencyText: string
+    failoverCount: number
+    activeRoutes: number
+    totalRoutes: number
+    health: RouteGroupHealth
+    healthLabel: string
+  }
+  buckets: RouteLiveBucketVo[]
+  routes: RouteLiveRouteVo[]
+  events: RouteLiveEventVo[]
 }
 
 export interface RouteMetricSeed {

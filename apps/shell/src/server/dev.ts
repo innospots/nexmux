@@ -18,19 +18,20 @@ async function main(): Promise<void> {
   const app = await createNexmuxShellApp({ listen: true, middleware: [delegate] })
   await app.start()
 
+  const config = (app.ctx.get('config') as { config: { server?: { host: string; port: number } } }).config
+  const listenHost = config.server?.host ?? '0.0.0.0'
   const http = app.ctx.get('http') as { httpServer: import('node:http').Server }
   const vite = await createServer({
     appType: 'spa',
     server: {
       middlewareMode: true,
       ws: { server: http.httpServer },
-      host: '127.0.0.1'
+      host: listenHost
     }
   })
   viteMiddleware = vite.middlewares as unknown as Middleware
 
-  const config = (app.ctx.get('config') as { config: { server?: { host: string; port: number } } }).config
-  console.log(`Nexmux dev: http://${config.server?.host ?? '127.0.0.1'}:${config.server?.port ?? 8082}`)
+  console.log(`Nexmux dev: http://${listenHost}:${config.server?.port ?? 8082}`)
 
   const shutdown = async (): Promise<void> => {
     await vite.close().catch(() => undefined)

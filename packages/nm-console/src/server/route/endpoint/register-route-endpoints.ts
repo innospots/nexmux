@@ -17,6 +17,10 @@ import { registerCreateRouteGroupEndpoint } from './create-route-group.endpoint.
 import { registerSaveRouteGroupEndpoint } from './save-route-group.endpoint.js'
 import { registerPublishRouteGroupEndpoint } from './publish-route-group.endpoint.js'
 import { registerReadRouteMonitorEndpoint } from './read-route-monitor.endpoint.js'
+import { registerReadRouteMonitorLiveEndpoint } from './read-route-monitor-live.endpoint.js'
+import { registerListRouteMemberOptionsEndpoint } from './list-route-member-options.endpoint.js'
+import { registerListRouteTemplatesEndpoint } from './list-route-templates.endpoint.js'
+import { registerSmartCreateRouteEndpoint } from './smart-create-route.endpoint.js'
 
 /** Register all route mock endpoints (one route per endpoint file). */
 export function registerRouteEndpoints(context: Context, store: MockStore): void {
@@ -37,4 +41,8 @@ export function registerRouteEndpoints(context: Context, store: MockStore): void
   registerSaveRouteGroupEndpoint(context, store)
   registerPublishRouteGroupEndpoint(context, store)
   registerReadRouteMonitorEndpoint(context, store)
+  registerReadRouteMonitorLiveEndpoint(context, store)
+  registerListRouteMemberOptionsEndpoint(context, store)
+  registerListRouteTemplatesEndpoint(context, store)
+  registerSmartCreateRouteEndpoint(context, store)
 }

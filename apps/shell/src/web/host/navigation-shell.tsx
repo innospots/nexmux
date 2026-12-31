@@ -1,4 +1,4 @@
-import { Icon } from '@pactor-app/ui'
+import { Icon, UserMenu } from '@pactor-app/ui'
 import {
   NavigationProvider,
   NavigationShell,
@@ -28,7 +28,6 @@ export interface NexmuxAppShellProps {
   children?: ReactNode
 }
 
-const APPEARANCE_PATH = '/console/appearance-settings'
 
 function menuRoute(item: SessionMenuItem): string | undefined {
   if (typeof item.path === 'string') return item.path
@@ -112,24 +111,29 @@ export function NexmuxAppShell({ menus, user, onNavigate, children }: NexmuxAppS
 
   const footer = (
     <div className="nexmux-shell-footer">
-      <button
-        type="button"
-        className="nexmux-shell-footer-link"
-        data-active={pathname === APPEARANCE_PATH}
-        onClick={() => navigateTo(APPEARANCE_PATH)}
-      >
-        <Icon name="palette" className="size-4" />
-        <span>外观与导航</span>
-      </button>
-      <div className="nexmux-shell-user">
-        <span className="nexmux-shell-user-avatar" aria-hidden="true">
-          <Icon name="user-round" className="size-4" />
-        </span>
-        <div className="nexmux-shell-user-meta">
-          <span className="nexmux-shell-user-name">{user?.name ?? '管理员'}</span>
-          <span className="nexmux-shell-user-email">{user?.email ?? 'admin@nexmux.local'}</span>
-        </div>
-      </div>
+      <UserMenu
+        variant="sidebar"
+        align="start"
+        side="top"
+        showName
+        showTheme
+        showLanguage
+        user={{
+          name: user?.name ?? '管理员',
+          email: user?.email ?? 'admin@nexmux.local'
+        }}
+        items={[{ label: '个人资料', value: 'profile', icon: 'user' }]}
+        onSelect={(value) => {
+          if (value === 'profile') navigateTo('/console/profile')
+        }}
+        onLanguageChange={(language) => {
+          window.dispatchEvent(new CustomEvent('comlino:locale-change', { detail: language }))
+        }}
+        onSignOut={() => {
+          navigateTo('/console/login')
+        }}
+        className="nexmux-shell-usermenu"
+      />
     </div>
   )
 

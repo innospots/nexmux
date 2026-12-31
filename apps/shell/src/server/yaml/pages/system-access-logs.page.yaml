@@ -1,0 +1,193 @@
+dsl: '1.0'
+page:
+  id: system-access-logs
+  title: 访问日志
+  name: systemAccessLogs
+  description: 系统管理 / 访问日志：平台访问与操作留痕（敏感数据脱敏显示）
+access:
+  type: public
+state:
+  actorId: ''
+  auditAction: ''
+  success: ''
+  pageNo: 1
+  pageSize: 20
+dataSources:
+  audit:
+    type: http
+    autoLoad: true
+    request:
+      method: GET
+      url: /api/d/audit-operations
+      params:
+        actorId: ${state.actorId}
+        action: ${state.auditAction}
+        success: "${state.success == '' ? null : state.success}"
+        pageNo: ${state.pageNo}
+        pageSize: ${state.pageSize}
+body:
+  type: Page
+  children:
+    - type: PageHeader
+      props:
+        title: 访问日志
+        description: 平台访问与操作留痕（敏感数据脱敏显示）。
+    - type: Card
+      children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: middle
+          children:
+            - type: Form
+              props:
+                name: auditSearch
+                layout: inline
+                initialValues:
+                  actorId: ${state.actorId}
+                  auditAction: ${state.auditAction}
+                  success: "${state.success == '' ? '__ALL__' : state.success}"
+                className: justify-end
+              events:
+                onSubmit:
+                  - action: setState
+                    params:
+                      actorId: ${event.actorId}
+                      auditAction: ${event.auditAction}
+                      success: "${event.success == '__ALL__' ? '' : event.success}"
+                      pageNo: 1
+                  - action: reload
+                    params:
+                      dataSource: audit
+              children:
+                - type: Field
+                  props:
+                    label: 操作者
+                  children:
+                    - type: Input
+                      props:
+                        name: actorId
+                - type: Field
+                  props:
+                    label: 动作
+                  children:
+                    - type: Input
+                      props:
+                        name: auditAction
+                - type: Field
+                  props:
+                    label: 结果
+                  children:
+                    - type: Select
+                      props:
+                        name: success
+                        placeholder: 全部
+                        options:
+                          - label: 全部
+                            value: __ALL__
+                          - label: 成功
+                            value: 'true'
+                          - label: 失败
+                            value: 'false'
+                - type: Field
+                  props:
+                    label: ' '
+                  children:
+                    - type: Flex
+                      props:
+                        gap: small
+                      children:
+                        - type: Button
+                          props:
+                            text: 查询
+                            submit: true
+                            htmlType: submit
+                        - type: Button
+                          props:
+                            text: 重置
+                          events:
+                            onClick:
+                              - action: form.setValues
+                                params:
+                                  form: auditSearch
+                                  values:
+                                    actorId: ''
+                                    auditAction: ''
+                                    success: __ALL__
+                              - action: setState
+                                params:
+                                  actorId: ''
+                                  auditAction: ''
+                                  success: ''
+                                  pageNo: 1
+                              - action: reload
+                                params:
+                                  dataSource: audit
+            - type: Table
+              props:
+                rowKey: id
+                dataSource: ${data.audit.items}
+                loading: ${dataStatus.audit.loading}
+                emptyText: 暂无访问日志
+                columns:
+                  - title: 时间
+                    dataIndex: occurredAt
+                  - title: 操作者
+                    dataIndex: actorId
+                  - title: 动作
+                    dataIndex: action
+                  - title: 资源
+                    dataIndex: resource
+                  - title: 结果
+                    dataIndex: resultCode
+                  - title: 成功
+                    dataIndex: success
+                  - title: 操作
+                    align: center
+                    fitContent: true
+                    cell:
+                      type: Button
+                      props:
+                        text: 查看详情
+                        variant: link
+                        size: small
+                        className: p-0 h-auto
+                      events:
+                        onClick:
+                          - action: overlay.open
+                            params:
+                              overlay:
+                                type: drawer
+                                title: 访问日志详情
+                                width: 860
+                                page:
+                                  pageId: access-log-detail
+                                params:
+                                  id: ${row.id}
+                                  drawer: true
+            - type: Pagination
+              props:
+                total: ${data.audit.total}
+                page: ${state.pageNo}
+                pageSize: ${state.pageSize}
+                pageSizeOptions:
+                  - 10
+                  - 20
+                  - 50
+                align: right
+              events:
+                onChange:
+                  - action: setState
+                    params:
+                      pageNo: ${event}
+                  - action: reload
+                    params:
+                      dataSource: audit
+                onPageSizeChange:
+                  - action: setState
+                    params:
+                      pageNo: 1
+                      pageSize: ${event}
+                  - action: reload
+                    params:
+                      dataSource: audit

@@ -11,11 +11,26 @@ const TYPE_LABELS: Record<string, string> = {
 }
 const STRATEGY_LABELS: Record<string, string> = {
   FIXED: '固定',
-  WEIGHTED: '加权',
-  ROUND_ROBIN: '轮询',
-  PRIORITY: '优先级',
+  WEIGHTED: '按权重',
+  ROUND_ROBIN: '轮流',
+  PRIORITY: '按顺序',
   HASH: '哈希',
-  RANDOM: '随机'
+  RANDOM: '随机',
+  quota_first: '额度优先',
+  sequential: '按顺序',
+  use_then_switch: '用完再换',
+  use_until_expire: '到期前逐个用完',
+  round_robin: '轮流',
+  least_used: '用量少的优先',
+  expire_first: '到期前用完',
+  free_first: '免费优先',
+  speed_first: '速度优先',
+  cheapest_first: '最便宜优先',
+  free_expire_first: '免费额度先到期先用',
+  free_then_cheapest: '先免费，再最便宜',
+  small_context_first: '小上下文优先',
+  weighted: '按权重',
+  manual: '手动'
 }
 const STATUS_LABELS: Record<RouteRecord['status'], string> = {
   enabled: '启用',
@@ -31,14 +46,15 @@ export function routeTypeOf(models: RouteModelRowVo[]): { type: string; typeLabe
 export function toRouteRecord(record: RouteRecord): RouteRecord {
   const enabledModels = record.models.filter((model) => model.status === 'enabled')
   const weightTotal = record.models.reduce((sum, model) => sum + (model.weight || 0), 0)
-  const strategyLabel = STRATEGY_LABELS[record.strategy] ?? record.strategy
+  const strategyLabel = record.groupConfig?.strategyLabel || STRATEGY_LABELS[record.strategy] || record.strategy
   return {
     ...record,
+    remark: record.groupConfig?.remark ?? record.remark ?? record.description,
     statusLabel: STATUS_LABELS[record.status],
     strategyLabel,
     strategySummary: `${strategyLabel} (${record.strategy})`,
     entrySummary: `${record.path} · ${record.protocol}`,
-    policySummary: `${record.models.length} 模型 · ${strategyLabel}`,
+    policySummary: `${record.models.length} 成员 · ${strategyLabel}`,
     enabledModelCount: enabledModels.length,
     weightTotal
   }
@@ -50,12 +66,29 @@ export function toRouteListResult(store: MockStore, query: Record<string, unknow
   const type = typeof query.type === 'string' && query.type !== '' ? query.type : 'all'
   const tags = splitList(query.tags)
   const model = typeof query.model === 'string' ? query.model.trim() : ''
+  const keyword = typeof query.keyword === 'string' ? query.keyword.trim() : ''
 
   const filtered = all.filter((item) => {
     if (status !== 'all' && item.status !== status) return false
     if (type !== 'all' && item.type !== type) return false
     if (tags.length > 0 && !tags.every((tag) => item.tags.includes(tag))) return false
     if (model !== '' && !item.models.some((candidate) => candidate.modelCode === model)) return false
+    if (
+      keyword !== '' &&
+      !includesText(
+        [
+          item.name,
+          item.code,
+          item.alias,
+          item.typeLabel,
+          item.strategyLabel,
+          ...item.models.flatMap((candidate) => [candidate.modelCode, candidate.modelName])
+        ],
+        keyword
+      )
+    ) {
+      return false
+    }
     return true
   })
 

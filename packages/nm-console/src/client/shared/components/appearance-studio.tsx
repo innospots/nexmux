@@ -7,6 +7,7 @@ export interface AppearanceStudioPanelProps {
   /** Data source document (`${data.appearance}`). */
   initialValues?: AppearanceSettingsInput
   onValuesChange?: (next: AppearanceSettings) => void
+  onChange?: (next: AppearanceSettings) => void
   onSubmit?: (next: AppearanceSettings) => void
 }
 
@@ -17,6 +18,7 @@ export interface AppearanceStudioPanelProps {
 export function AppearanceStudioPanel({
   initialValues,
   onValuesChange,
+  onChange,
   onSubmit
 }: AppearanceStudioPanelProps) {
   return (
@@ -24,6 +26,7 @@ export function AppearanceStudioPanel({
       className="nexmux-appearance-studio"
       value={initialValues}
       onValuesChange={onValuesChange}
+      onChange={onChange}
       onSubmit={onSubmit}
     />
   )

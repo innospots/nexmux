@@ -31,6 +31,17 @@ body:
     children:
     - type: Button
       props:
+        text: 模型测试
+        variant: primary
+        size: small
+        icon: chat
+      events:
+        onClick:
+        - action: navigate
+          params:
+            to: /providers/${route.params.code}/chat
+    - type: Button
+      props:
         text: 返回供应商
         variant: outline
         size: small

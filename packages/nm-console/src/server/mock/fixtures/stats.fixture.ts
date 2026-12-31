@@ -1,56 +1,12 @@
 import type {
   AvailabilityResult,
+  SessionUsageSeed,
   ClientUsageRow,
-  DashboardData,
   ModelUsageRow,
   ProviderUsageRow
 } from '../../stats/domain/vo/stats.vo.js'
 
-/** Deterministic dashboard and usage seed data. */
-export function createDashboardFixture(): DashboardData {
-  return {
-    realtime: { rpm: 18, tpm: '12.4K' },
-    metricKeys: {
-      requests: ['requests'],
-      tokens: ['tokens'],
-      cost: ['cost'],
-      latency: ['latency']
-    },
-    stats: {
-      requests: '1,284',
-      activeGateways: 3,
-      tokens: '2.4M',
-      successRate: '98.6',
-      failures: '18',
-      errorRate: '1.40',
-      avgLatency: 412,
-      cost: '$4.8216',
-      avgCost: '$0.0038'
-    },
-    trend: [
-      { t: '12-22', requests: 142, tokens: 0.22, cost: 0.42, latency: 398 },
-      { t: '12-23', requests: 168, tokens: 0.27, cost: 0.51, latency: 412 },
-      { t: '12-24', requests: 156, tokens: 0.25, cost: 0.48, latency: 405 },
-      { t: '12-25', requests: 188, tokens: 0.31, cost: 0.61, latency: 432 },
-      { t: '12-26', requests: 204, tokens: 0.36, cost: 0.72, latency: 424 },
-      { t: '12-27', requests: 221, tokens: 0.41, cost: 0.83, latency: 436 },
-      { t: '12-28', requests: 205, tokens: 0.38, cost: 0.79, latency: 410 }
-    ],
-    models: [
-      { name: 'o4-mini', percent: 42 },
-      { name: 'gpt-4o', percent: 26 },
-      { name: 'Claude Sonnet 4', percent: 19 },
-      { name: '其他', percent: 13 }
-    ],
-    gateways: [
-      { name: '移动 App 网关入口', percent: 48 },
-      { name: 'Web 门户网关入口', percent: 31 },
-      { name: 'Agent 机器人网关入口', percent: 14 },
-      { name: '其他', percent: 7 }
-    ]
-  }
-}
-
+/** Deterministic usage seed data. */
 function usageBase(input: {
   key: string
   requests: string
@@ -106,9 +62,9 @@ export function createProviderUsageFixture(): { items: ProviderUsageRow[]; summa
 
 export function createClientUsageFixture(): { items: ClientUsageRow[]; summary: { standard: string; billed: string; cost: string }; total: number } {
   const items: ClientUsageRow[] = [
-    { ...usageBase({ key: 'mobile-app', requests: '616', inputCompact: '1.3M', inputRaw: '1,304,120', outputCompact: '940.0K', outputRaw: '940,002', standard: '$2.81', billed: '$3.37', cost: '$3.37', avgBilled: '$0.0055' }), code: 'mobile-app', name: '移动 App 网关入口', appKeyId: 'gw-ak-VHJTyOxe', quotaUsage: '2.2M/1.0M' },
-    { ...usageBase({ key: 'web-portal', requests: '398', inputCompact: '820.4K', inputRaw: '820,402', outputCompact: '520.6K', outputRaw: '520,610', standard: '$1.72', billed: '$2.06', cost: '$2.06', avgBilled: '$0.0052' }), code: 'web-portal', name: 'Web 门户网关入口', appKeyId: 'gw-ak-WebPortal1', quotaUsage: '1.3M/1.0M' },
-    { ...usageBase({ key: 'agent-bot', requests: '182', inputCompact: '312.0K', inputRaw: '312,040', outputCompact: '188.6K', outputRaw: '188,620', standard: '$0.56', billed: '$0.72', cost: '$0.72', avgBilled: '$0.0040' }), code: 'agent-bot', name: 'Agent 机器人网关入口', appKeyId: 'gw-ak-AgentBot01', quotaUsage: '500K/100K' }
+    { ...usageBase({ key: 'mobile-app', requests: '616', inputCompact: '1.3M', inputRaw: '1,304,120', outputCompact: '940.0K', outputRaw: '940,002', standard: '$2.81', billed: '$3.37', cost: '$3.37', avgBilled: '$0.0055' }), code: 'mobile-app', name: '移动 App 网关', appKeyId: 'gw-ak-VHJTyOxe', quotaUsage: '2.2M/1.0M' },
+    { ...usageBase({ key: 'web-portal', requests: '398', inputCompact: '820.4K', inputRaw: '820,402', outputCompact: '520.6K', outputRaw: '520,610', standard: '$1.72', billed: '$2.06', cost: '$2.06', avgBilled: '$0.0052' }), code: 'web-portal', name: 'Web 门户网关', appKeyId: 'gw-ak-WebPortal1', quotaUsage: '1.3M/1.0M' },
+    { ...usageBase({ key: 'agent-bot', requests: '182', inputCompact: '312.0K', inputRaw: '312,040', outputCompact: '188.6K', outputRaw: '188,620', standard: '$0.56', billed: '$0.72', cost: '$0.72', avgBilled: '$0.0040' }), code: 'agent-bot', name: 'Agent 机器人网关', appKeyId: 'gw-ak-AgentBot01', quotaUsage: '500K/100K' }
   ]
   return { items, total: items.length, summary: { standard: '$5.09', billed: '$6.15', cost: '$6.15' } }
 }
@@ -131,4 +87,147 @@ export function createAvailabilityFixture(): AvailabilityResult {
       { id: 'req-8d9e0f1a', time: '12-27 10:05:31 UTC', target: 'DeepSeek V3 / DeepSeek', error: 'CLIENT_DISABLED' }
     ]
   }
+}
+
+export function createSessionUsageFixture(): SessionUsageSeed[] {
+  return [
+    {
+      id: 'sess-7f3a91',
+      title: '重构调用日志筛选与详情页',
+      agent: 'OpenCode',
+      model: 'o4-mini',
+      modelKey: 'openai~o4-mini',
+      project: 'nexmux-console',
+      gatewayCode: 'mobile-app',
+      gatewayName: '移动 App 网关',
+      providerCode: 'openai',
+      providerName: 'OpenAI',
+      routeCode: 'general-chat',
+      routeName: '通用对话路由',
+      requests: 48,
+      messages: 96,
+      inputTokens: 2100000,
+      outputTokens: 420000,
+      costUsd: 1.24,
+      cacheHitRate: '42.6%',
+      durationMinutes: 134,
+      status: 'success',
+      updatedAt: '12-30 15:42'
+    },
+    {
+      id: 'sess-4b2c8d',
+      title: '供应商接入向导优化',
+      agent: 'Codex',
+      model: 'gpt-4o',
+      modelKey: 'openai~gpt-4o',
+      project: 'nexmux-console',
+      gatewayCode: 'web-portal',
+      gatewayName: 'Web 门户网关',
+      providerCode: 'openai',
+      providerName: 'OpenAI',
+      routeCode: 'finance-pool',
+      routeName: '金融多模型池',
+      requests: 36,
+      messages: 74,
+      inputTokens: 1400000,
+      outputTokens: 280000,
+      costUsd: 0.92,
+      cacheHitRate: '35.2%',
+      durationMinutes: 108,
+      status: 'success',
+      updatedAt: '12-30 13:18'
+    },
+    {
+      id: 'sess-9d1e5f',
+      title: 'Claude Sonnet 4 路由策略验证',
+      agent: 'Claude Code',
+      model: 'Claude Sonnet 4',
+      modelKey: 'anthropic~claude-sonnet-4',
+      project: 'gateway-lab',
+      gatewayCode: 'agent-bot',
+      gatewayName: 'Agent 机器人网关',
+      providerCode: 'anthropic',
+      providerName: 'Anthropic',
+      routeCode: 'finance-pool',
+      routeName: '金融多模型池',
+      requests: 31,
+      messages: 62,
+      inputTokens: 920000,
+      outputTokens: 210000,
+      costUsd: 1.1,
+      cacheHitRate: '28.0%',
+      durationMinutes: 92,
+      status: 'success',
+      updatedAt: '12-29 18:05'
+    },
+    {
+      id: 'sess-2a6e7c',
+      title: 'DeepSeek R1 推理回归测试',
+      agent: 'Cursor',
+      model: 'DeepSeek R1',
+      modelKey: 'deepseek~deepseek-r1',
+      project: 'course-agent',
+      gatewayCode: 'mobile-app',
+      gatewayName: '移动 App 网关',
+      providerCode: 'deepseek',
+      providerName: 'DeepSeek',
+      routeCode: 'general-chat',
+      routeName: '通用对话路由',
+      requests: 24,
+      messages: 41,
+      inputTokens: 680000,
+      outputTokens: 190000,
+      costUsd: 0.36,
+      cacheHitRate: '18.4%',
+      durationMinutes: 52,
+      status: 'success',
+      updatedAt: '12-29 11:32'
+    },
+    {
+      id: 'sess-6c3f0b',
+      title: '会话用量看板原型',
+      agent: 'OpenCode',
+      model: 'o4-mini',
+      modelKey: 'openai~o4-mini',
+      project: 'nexmux-console',
+      gatewayCode: 'mobile-app',
+      gatewayName: '移动 App 网关',
+      providerCode: 'openai',
+      providerName: 'OpenAI',
+      routeCode: 'general-chat',
+      routeName: '通用对话路由',
+      requests: 19,
+      messages: 32,
+      inputTokens: 450000,
+      outputTokens: 95000,
+      costUsd: 0.22,
+      cacheHitRate: '30.5%',
+      durationMinutes: 38,
+      status: 'success',
+      updatedAt: '12-28 17:20'
+    },
+    {
+      id: 'sess-0f8d4a',
+      title: '模型成本分析脚本',
+      agent: 'Codex',
+      model: 'gpt-4o',
+      modelKey: 'openai~gpt-4o',
+      project: 'ops-tools',
+      gatewayCode: 'data-job',
+      gatewayName: '数据批处理网关',
+      providerCode: 'openai',
+      providerName: 'OpenAI',
+      routeCode: 'general-chat',
+      routeName: '通用对话路由',
+      requests: 14,
+      messages: 26,
+      inputTokens: 310000,
+      outputTokens: 72000,
+      costUsd: 0.19,
+      cacheHitRate: '22.1%',
+      durationMinutes: 26,
+      status: 'success',
+      updatedAt: '12-27 09:45'
+    }
+  ]
 }

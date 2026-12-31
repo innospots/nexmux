@@ -3,7 +3,7 @@ page:
   id: call-log-detail
   title: 调用日志详情
   name: callLogDetail
-  description: 运行管理 / 调用日志详情：基本信息、调用主体、Ingress、路由结果、Upstream、性能、用量、成本、错误、路由追踪、Prompt/Response
+  description: 观测监控 / 调用日志详情：请求概览、消息内容、用量与成本、路由追踪与错误
 dataSources:
   detail:
     type: http
@@ -13,114 +13,579 @@ dataSources:
       url: /api/d/call-logs/${route.params.id}
 body:
   type: Page
+  props:
+    className: cl-detail-page
   children:
-  - type: Button
-    props:
-      text: 返回
-      variant: link
-      icon: arrow-left
-    events:
-      onClick:
-      - action: navigate
-        params:
-          to: /call-logs
   - type: PageHeader
+    when: ${route.params.drawer != true}
     props:
       title: 调用日志详情
-      description: 运行管理 / 调用日志详情：基本信息、调用主体、Ingress、路由结果、Upstream、性能、用量、成本、错误、路由追踪、Prompt/Response
+      description: 查看请求调用链路、消息内容与费用明细。
+    children:
+    - type: Button
+      props:
+        text: 返回列表
+        variant: outline
+        size: small
+        icon: arrow-left
+      events:
+        onClick:
+        - action: navigate
+          params:
+            to: /call-logs
   - type: Flex
     when: ${data.detail != null}
     props:
       direction: vertical
       gap: middle
       align: stretch
+      className: cl-detail
     children:
     - type: Card
+      props:
+        className: gw-form-card cl-summary-card
       children:
       - type: Flex
         props:
           justify: space-between
-          align: middle
+          align: flex-start
+          gap: middle
+          style:
+            flexWrap: wrap
         children:
         - type: Flex
           props:
             direction: vertical
-            gap: small
-            align: start
+            gap: 2
           children:
           - type: Flex
             props:
               align: center
-              gap: middle
+              gap: small
+              style:
+                flexWrap: wrap
             children:
-            - type: Typography
+            - type: Text
               props:
-                variant: h3
-                text: 'Request: ${data.detail.id}'
+                text: Request ${data.detail.id}
+                className: cl-request-title
             - type: LogStatus
               props:
                 status: ${data.detail.status}
-            - type: Text
+            - type: Badge
               props:
-                text: ${data.detail.latencyText}
-                strong: true
-                className: tabular-nums
-            - type: Text
-              props:
-                text: ${data.detail.timeUtc}
-                type: secondary
-                className: tabular-nums
+                text: HTTP ${data.detail.httpStatusText}
+                variant: outline
           - type: Text
             props:
-              text: ${data.detail.routeName} · ${data.detail.modelName} · ${data.detail.providerName}
+              text: ${data.detail.timeUtc} · 耗时 ${data.detail.latencyText} · ${data.detail.routeName} · ${data.detail.modelName} · ${data.detail.providerName}
               type: secondary
-              className: text-sm
+              className: cl-detail-meta
         - type: Flex
           props:
             align: center
             gap: small
+            style:
+              flexWrap: wrap
           children:
-          - type: Button
+          - type: CopyButton
             props:
-              text: 在网关入口调试复现
-              icon: zap
-              variant: primary
-              size: small
-            events:
-              onClick:
-              - action: navigate
-                params:
-                  to: /gateway-debug?clientCode=${data.detail.clientCode}&routeCode=${data.detail.routeCode}
-          - type: Button
+              value: ${data.detail.id}
+              label: 复制请求 ID
+              ariaLabel: 复制请求 ID
+              variant: default
+              size: sm
+      - type: Grid
+        props:
+          columns: 4
+          gap: 12
+          className: cl-metric-grid
+        children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 2
+            className: cl-metric-box
+          children:
+          - type: Text
             props:
-              text: 跳转网关入口用量
-              icon: chart
-              size: small
-            events:
-              onClick:
-              - action: navigate
-                params:
-                  to: /client-usage
-          - type: Button
-            when: ${data.detail.costUsd > 0}
+              text: 端到端延迟
+              type: secondary
+              className: cl-metric-label
+          - type: Text
             props:
-              text: 跳转成本明细
-              icon: credit-card
-              size: small
-            events:
-              onClick:
-              - action: navigate
-                params:
-                  to: /costs/${route.params.id}
+              text: ${data.detail.latencyText}
+              className: cl-metric-value tabular-nums
+          - type: Text
+            props:
+              text: TTFT ${data.detail.ttftText} · 上游 ${data.detail.upstreamLatencyText}
+              type: secondary
+              className: cl-metric-sub
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 2
+            className: cl-metric-box
+          children:
+          - type: Text
+            props:
+              text: Token 用量
+              type: secondary
+              className: cl-metric-label
+          - type: Text
+            props:
+              text: ${data.detail.totalTokensText}
+              className: cl-metric-value tabular-nums
+          - type: Text
+            props:
+              text: 输入 ${data.detail.inputTokensText} · 输出 ${data.detail.outputTokensText}
+              type: secondary
+              className: cl-metric-sub
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 2
+            className: cl-metric-box
+          children:
+          - type: Text
+            props:
+              text: 计费 (USD)
+              type: secondary
+              className: cl-metric-label
+          - type: Text
+            props:
+              text: ${data.detail.billingText}
+              className: cl-metric-value tabular-nums
+          - type: Text
+            props:
+              text: 成本 ${data.detail.costText}
+              type: secondary
+              className: cl-metric-sub
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 2
+            className: cl-metric-box
+          children:
+          - type: Text
+            props:
+              text: 日志留存
+              type: secondary
+              className: cl-metric-label
+          - type: Text
+            props:
+              text: ${data.detail.retentionDays} 天
+              className: cl-metric-value tabular-nums
+          - type: Text
+            props:
+              text: 至 ${data.detail.retentionUntil}
+              type: secondary
+              className: cl-metric-sub
     - type: Card
+      props:
+        className: gw-form-card cl-tabs-card
       children:
       - type: Tabs
         props:
           variant: line
           items:
-          - key: basic
-            label: 基本信息
-            className: p-2
+          - key: overview
+            label: 概览
+            className: p-0 pt-3
+            children:
+            - type: Grid
+              props:
+                columns: 2
+                gap: 12
+              children:
+              - type: Flex
+                props:
+                  direction: vertical
+                  gap: small
+                  className: cl-info-card
+                children:
+                - type: Text
+                  props:
+                    text: 基本信息
+                    className: cl-info-title
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 请求 ID
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.id}
+                      className: cl-kv-value cl-mono
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: Trace ID
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.traceId}
+                      className: cl-kv-value cl-mono
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 时间 (UTC)
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.timeUtc}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: HTTP 状态码
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.httpStatusText}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 协议
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.protocol}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 日志留存
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.retentionDays} 天（至 ${data.detail.retentionUntil}）
+                      className: cl-kv-value
+              - type: Flex
+                props:
+                  direction: vertical
+                  gap: small
+                  className: cl-info-card
+                children:
+                - type: Text
+                  props:
+                    text: 调用主体
+                    className: cl-info-title
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 网关
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.clientName}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 应用标识
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.clientCode}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: AppKey ID
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.appKeyId}
+                      className: cl-kv-value cl-mono
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 用户 Email
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.userEmail}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 网关 IP
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.clientIp}
+                      className: cl-kv-value cl-mono
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 鉴权结果
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.authResult}
+                      className: cl-kv-value
+              - type: Flex
+                props:
+                  direction: vertical
+                  gap: small
+                  className: cl-info-card
+                children:
+                - type: Text
+                  props:
+                    text: 路由与入口
+                    className: cl-info-title
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 路由
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.routeName}（${data.detail.routeCode}）
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 路由组
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.routeGroup}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 调度策略
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.strategyText}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 入口请求
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.ingressMethod} ${data.detail.ingressPath}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 重试次数
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.retriesText}
+                      className: cl-kv-value
+              - type: Flex
+                props:
+                  direction: vertical
+                  gap: small
+                  className: cl-info-card
+                children:
+                - type: Text
+                  props:
+                    text: 上游信息
+                    className: cl-info-title
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 上游 Provider
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.providerName}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 上游模型
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.upstreamModel}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 上游 Endpoint
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.upstreamEndpoint}
+                      className: cl-kv-value cl-mono
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 上游状态码
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.upstreamStatusText}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 上游耗时
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.upstreamLatencyText}
+                      className: cl-kv-value
+                - type: Flex
+                  props:
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 上下文摘要
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.contextSummary}
+                      className: cl-kv-value
+          - key: message
+            label: 消息内容
+            className: p-0 pt-3
             children:
             - type: Flex
               props:
@@ -130,157 +595,702 @@ body:
               children:
               - type: Flex
                 props:
-                  align: baseline
+                  justify: space-between
+                  align: flex-start
                   gap: middle
+                  style:
+                    flexWrap: wrap
                 children:
-                - type: Text
+                - type: Flex
                   props:
-                    text: request_id
-                    type: secondary
+                    direction: vertical
+                    gap: 2
+                  children:
+                  - type: Text
+                    props:
+                      text: 留存策略
+                      className: cl-info-title
+                  - type: Text
+                    props:
+                      text: '${data.detail.pr != null ? data.detail.pr.policyNote : ''未留存 Prompt / Response 内容''}'
+                      type: secondary
+                      className: cl-subline
+                - type: Flex
+                  props:
+                    align: center
+                    gap: small
                     style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.id}
+                      flexWrap: wrap
+                  children:
+                  - type: CopyButton
+                    props:
+                      value: ${data.detail.pr.prompt}
+                      label: 复制 Prompt JSON
+                      variant: default
+                      size: sm
+                  - type: CopyButton
+                    when: ${data.detail.pr.response != null}
+                    props:
+                      value: ${data.detail.pr.response}
+                      label: 复制 Response JSON
+                      variant: default
+                      size: sm
+                  when: ${data.detail.pr != null && data.detail.pr.prompt != null}
+              - type: Text
+                props:
+                  text: 该请求未留存 Prompt 消息内容。
+                  type: secondary
+                  className: cl-empty-hint
+                when: ${!data.detail.hasPromptMessages}
               - type: Flex
                 props:
-                  align: baseline
-                  gap: middle
+                  direction: vertical
+                  gap: small
                 children:
                 - type: Text
                   props:
-                    text: trace_id
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
+                    text: Prompt 消息
+                    className: cl-section-label
+                - type: For
                   props:
-                    text: ${data.detail.traceId}
+                    items: ${data.detail.promptMessages}
+                  children:
+                  - type: Flex
+                    props:
+                      direction: vertical
+                      gap: 4
+                      className: cl-msg-card
+                    children:
+                    - type: Badge
+                      props:
+                        text: ${row.role}
+                        variant: outline
+                    - type: Text
+                      props:
+                        text: ${row.content}
+                        className: cl-msg-content
+                when: ${data.detail.hasPromptMessages}
               - type: Flex
                 props:
-                  align: baseline
-                  gap: middle
+                  direction: vertical
+                  gap: small
                 children:
                 - type: Text
                   props:
-                    text: 时间 (UTC)
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
+                    text: Response 消息
+                    className: cl-section-label
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: 4
+                    className: cl-msg-card
+                  children:
+                  - type: Badge
+                    props:
+                      text: assistant
+                      variant: secondary
+                  - type: Text
+                    props:
+                      text: ${data.detail.responseContent}
+                      className: cl-msg-content
+                  when: ${data.detail.hasResponseContent}
                 - type: Text
                   props:
-                    text: ${data.detail.timeUtc}
+                    text: 该请求未留存 Response 消息内容。
+                    type: secondary
+                    className: cl-empty-hint
+                  when: ${!data.detail.hasResponseContent}
+          - key: usage
+            label: 用量与计费
+            className: p-0 pt-3
+            children:
+            - type: Flex
+              props:
+                direction: vertical
+                gap: middle
+                align: stretch
+              children:
+              - type: Grid
+                props:
+                  columns: 4
+                  gap: 12
+                children:
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: Input Tokens
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.inputTokensText}
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: 输入 Token 数
+                      type: secondary
+                      className: cl-metric-sub
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: Output Tokens
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.outputTokensText}
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: 输出 Token 数
+                      type: secondary
+                      className: cl-metric-sub
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: Cache Read
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.cacheReadTokensText}
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: 缓存命中 Token
+                      type: secondary
+                      className: cl-metric-sub
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: Cache Write
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.cacheWriteText}
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: 缓存写入 Token
+                      type: secondary
+                      className: cl-metric-sub
+              - type: Grid
+                props:
+                  columns: 2
+                  gap: 12
+                children:
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: small
+                    className: cl-info-card
+                  children:
+                  - type: Text
+                    props:
+                      text: 费用明细
+                      className: cl-info-title
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 成本 (USD)
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.costText}
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 计费 (USD)
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.billingText}
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: Pricing Snapshot
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.pricingSnapshot}
+                        className: cl-kv-value
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: small
+                    className: cl-info-card
+                  children:
+                  - type: Text
+                    props:
+                      text: 调用摘要
+                      className: cl-info-title
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 状态
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.statusLabel}
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: HTTP 状态码
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.httpStatusText}
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 重试次数
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.retriesText}
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: Token 总计
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.totalTokensText}
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 日志留存
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.retentionDays} 天（至 ${data.detail.retentionUntil}）
+                        className: cl-kv-value
+          - key: cost
+            label: 成本明细
+            className: p-0 pt-3
+            children:
+            - type: Flex
+              when: ${data.detail.costDetail != null}
+              props:
+                direction: vertical
+                gap: middle
+                align: stretch
+              children:
+              - type: Grid
+                props:
+                  columns: 3
+                  gap: 12
+                children:
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: 输入费用
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.costDetail.inputCost} USD
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: ${data.detail.costDetail.inputCalcText}
+                      type: secondary
+                      className: cl-metric-sub
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: 输出费用
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.costDetail.outputCost} USD
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: ${data.detail.costDetail.outputCalcText}
+                      type: secondary
+                      className: cl-metric-sub
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: 总费用
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.costDetail.totalCost} ${data.detail.costDetail.currency}
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: ${data.detail.costDetail.modelName} · ${data.detail.costDetail.providerName}
+                      type: secondary
+                      className: cl-metric-sub
+              - type: Grid
+                props:
+                  columns: 2
+                  gap: 12
+                children:
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: small
+                    className: cl-info-card
+                  children:
+                  - type: Text
+                    props:
+                      text: 定价快照
+                      className: cl-info-title
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 版本
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.costDetail.priceVersion}
+                        className: cl-kv-value cl-mono
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 命中档位
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.costDetail.tierDetail}
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 档位单价
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.costDetail.tierPriceText}
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 时段倍率
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.costDetail.multiplierText}（${data.detail.costDetail.multiplierRule}）
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 生效时间
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.costDetail.priceEffective}
+                        className: cl-kv-value
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: small
+                    className: cl-info-card
+                  children:
+                  - type: Text
+                    props:
+                      text: 缓存费用
+                      className: cl-info-title
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 缓存费用
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.costDetail.cacheCost} ${data.detail.costDetail.currency}
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 计算过程
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: ${data.detail.costDetail.cacheCalcText}
+                        className: cl-kv-value
+                  - type: Flex
+                    props:
+                      align: baseline
+                      gap: small
+                      className: cl-kv-row
+                    children:
+                    - type: Text
+                      props:
+                        text: 计费说明
+                        type: secondary
+                        className: cl-kv-label
+                    - type: Text
+                      props:
+                        text: 按实际用量 × 命中档位单价 × 时段倍率计算，仅记录计费金额。
+                        className: cl-kv-value
+            - type: Empty
+              when: ${data.detail.costDetail == null}
+              props:
+                title: 暂无成本明细
+                description: 失败、未完成或已取消的请求不会生成计费记录
+          - key: gateway-usage
+            label: 网关用量
+            className: p-0 pt-3
+            children:
+            - type: Flex
+              when: ${data.detail.gatewayUsage != null}
+              props:
+                direction: vertical
+                gap: middle
+                align: stretch
+              children:
               - type: Flex
                 props:
                   align: center
-                  gap: middle
+                  gap: small
+                  style:
+                    flexWrap: wrap
                 children:
                 - type: Text
                   props:
-                    text: 状态
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: LogStatus
+                    text: ${data.detail.clientName}
+                    strong: true
+                - type: Text
                   props:
-                    status: ${data.detail.status}
-              - type: Flex
+                    text: ${data.detail.clientCode}
+                    type: secondary
+                    className: cl-mono
+              - type: Grid
                 props:
-                  align: baseline
-                  gap: middle
+                  columns: 4
+                  gap: 12
                 children:
-                - type: Text
+                - type: Flex
                   props:
-                    text: HTTP 状态码
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: 请求数
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.gatewayUsage.requests}
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: 成功率 ${data.detail.gatewayUsage.successRate}
+                      type: secondary
+                      className: cl-metric-sub
+                - type: Flex
                   props:
-                    text: ${data.detail.httpStatusText}
-              - type: Flex
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: Token 用量
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: 输入 ${data.detail.gatewayUsage.inputCompact}
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: 输出 ${data.detail.gatewayUsage.outputCompact} · 缓存命中 ${data.detail.gatewayUsage.cacheHit}
+                      type: secondary
+                      className: cl-metric-sub
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: 计费
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.gatewayUsage.billed}
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: 标准 ${data.detail.gatewayUsage.standard} · 均价 ${data.detail.gatewayUsage.avgBilled}
+                      type: secondary
+                      className: cl-metric-sub
+                - type: Flex
+                  props:
+                    direction: vertical
+                    gap: 2
+                    className: cl-metric-box
+                  children:
+                  - type: Text
+                    props:
+                      text: 平均延迟
+                      type: secondary
+                      className: cl-metric-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.gatewayUsage.avgLatency}
+                      className: cl-metric-value tabular-nums
+                  - type: Text
+                    props:
+                      text: TTFT ${data.detail.gatewayUsage.ttft} · 上游 ${data.detail.gatewayUsage.avgUpstream}
+                      type: secondary
+                      className: cl-metric-sub
+              - type: Text
                 props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 协议
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.protocol}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Route
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.routeCode}（${data.detail.routeName}）
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Model
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.modelCode}（${data.detail.modelName}）
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Provider
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.providerName}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 端到端延迟
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.latencyText}
-          - key: caller
-            label: 调用主体
-            className: p-2
+                  text: 当前网关在所选统计周期内的用量概况，更多维度可前往「网关用量」页面查看。
+                  type: secondary
+                  className: cl-subline
+            - type: Empty
+              when: ${data.detail.gatewayUsage == null}
+              props:
+                title: 暂无网关用量
+                description: 当前网关尚未产生统计周期内的用量记录
+          - key: trace
+            label: 路由追踪
+            className: p-0 pt-3
             children:
             - type: Flex
               props:
@@ -288,1371 +1298,136 @@ body:
                 gap: middle
                 align: stretch
               children:
-              - type: Flex
+              - type: Text
                 props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Client
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.clientName}（${data.detail.clientCode}）
-              - type: Flex
+                  text: 按执行顺序记录鉴权、路由匹配、配额/限流检查、模型选择与上游调用步骤。
+                  type: secondary
+                  className: gw-section-desc
+              - type: Table
                 props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: AppKey ID
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.appKeyId}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: User Email
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.userEmail}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Channel
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.channel}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: RouteTag
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.routeTag}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Application
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.application}
-          - key: ingress
-            label: Ingress
-            className: p-2
-            children:
-            - type: Flex
-              props:
-                direction: vertical
-                gap: middle
-                align: stretch
-              children:
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 入口协议
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.protocol}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 请求路径
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.ingressMethod} ${data.detail.ingressPath}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 网关入口 IP
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.clientIp}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 鉴权结果
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.authResult}
-          - key: route
-            label: 路由结果
-            className: p-2
-            children:
-            - type: Flex
-              props:
-                direction: vertical
-                gap: middle
-                align: stretch
-              children:
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 命中 Alias
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.alias}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Route
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.routeCode}（${data.detail.routeName}）
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 路由组
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.routeGroup}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 策略
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.strategyText}
-          - key: upstream
-            label: Upstream
-            className: p-2
-            children:
-            - type: Flex
-              props:
-                direction: vertical
-                gap: middle
-                align: stretch
-              children:
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 上游 Provider
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.providerName}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Endpoint
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.upstreamEndpoint}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 上游模型
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.upstreamModel}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 上游状态码
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.upstreamStatusText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 上游耗时
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.upstreamLatencyText}
-          - key: perf
-            label: 性能
-            className: p-2
-            children:
-            - type: Flex
-              props:
-                direction: vertical
-                gap: middle
-                align: stretch
-              children:
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 端到端延迟
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.latencyText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: TTFT
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.ttftText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 上游延迟
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.upstreamLatencyText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 重试次数
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.retriesText}
-          - key: usage
-            label: 用量
-            className: p-2
-            children:
-            - type: Flex
-              props:
-                direction: vertical
-                gap: middle
-                align: stretch
-              children:
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Input Tokens
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.inputTokensText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Output Tokens
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.outputTokensText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Cache Read Tokens
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.cacheReadText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Cache Write Tokens
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.cacheWriteText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Total Tokens
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.totalTokensText}
-          - key: cost
-            label: 成本
-            className: p-2
-            children:
-            - type: Flex
-              props:
-                direction: vertical
-                gap: middle
-                align: stretch
-              children:
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 标准价 ($)
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.standardPriceText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 计费价 ($)
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.billingText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 成本 ($)
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.costText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 毛利 ($)
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.marginText}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: Pricing Snapshot
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.pricingSnapshot}
-            - type: Flex
-              props:
-                justify: end
-                className: mt-4
-              children:
-              - type: Button
-                props:
-                  text: 查看成本明细
-                  icon: external-link
-                events:
-                  onClick:
-                  - action: navigate
-                    params:
-                      to: /costs/${route.params.id}
+                  dataSource: ${data.detail.trace}
+                  rowKey: name
+                  pagination: false
+                  emptyText: 未记录路由追踪步骤
+                  columns:
+                  - title: 步骤
+                    width: 180
+                    cell:
+                      type: Text
+                      props:
+                        text: ${row.name}
+                        className: cl-mono
+                  - title: 判断
+                    width: 96
+                    cell:
+                      type: Badge
+                      props:
+                        text: ${row.decision}
+                        variant: outline
+                  - title: 输入
+                    cell:
+                      type: Text
+                      props:
+                        text: ${row.input}
+                        className: cl-wrap-mono
+                  - title: 输出
+                    cell:
+                      type: Text
+                      props:
+                        text: ${row.output}
+                        className: cl-wrap-mono
+                  - title: 耗时
+                    align: right
+                    width: 72
+                    cell:
+                      type: Text
+                      props:
+                        text: ${row.duration}
+                        className: tabular-nums rm-nowrap
+                  - title: 原因
+                    cell:
+                      type: Text
+                      props:
+                        text: ${row.reason}
+                        type: secondary
+                        className: cl-wrap-cell
           - key: error
             label: 错误
-            className: p-2
+            className: p-0 pt-3
             children:
             - type: Flex
-              when: ${data.detail.error != null}
               props:
                 direction: vertical
                 gap: middle
                 align: stretch
               children:
+              - type: Alert
+                props:
+                  showIcon: true
+                  variant: error
+                  message: ${data.detail.error.code} · ${data.detail.error.type}
+                  description: ${data.detail.error.message}
               - type: Flex
                 props:
-                  align: baseline
-                  gap: middle
+                  direction: vertical
+                  gap: small
+                  className: cl-info-card
                 children:
                 - type: Text
                   props:
-                    text: 错误码
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
+                    text: 错误详情
+                    className: cl-info-title
+                - type: Flex
                   props:
-                    text: ${data.detail.error.code}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 错误码
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.error.code}
+                      className: cl-kv-value
+                - type: Flex
                   props:
-                    text: 错误类型
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 错误类型
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.error.type}
+                      className: cl-kv-value
+                - type: Flex
                   props:
-                    text: ${data.detail.error.type}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 上游 message
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.error.message}
+                    align: baseline
+                    gap: small
+                    className: cl-kv-row
+                  children:
+                  - type: Text
+                    props:
+                      text: 上游 message
+                      type: secondary
+                      className: cl-kv-label
+                  - type: Text
+                    props:
+                      text: ${data.detail.error.message}
+                      className: cl-kv-value
+              when: ${data.detail.error != null}
             - type: Empty
               when: ${data.detail.error == null}
               props:
                 title: 该请求未发生错误
                 description: 错误码、错误类型与上游 message 仅在请求失败时记录
-          - key: trace
-            label: 路由追踪
-            className: p-2
-            children:
-            - type: Card
-              when: ${data.detail.trace[0] != null}
-              props:
-                className: gap-3 py-4 [&_[data-slot=card-header]]:px-4 [&_[data-slot=card-content]]:px-4
-                title: ${data.detail.trace[0].name}
-              children:
-              - type: Flex
-                props:
-                  direction: vertical
-                  gap: middle
-                  align: stretch
-                children:
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输入
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[0].input}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 判断
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[0].decision}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输出
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[0].output}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 耗时
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[0].duration}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 原因
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[0].reason}
-            - type: Flex
-              props:
-                justify: center
-                className: py-1
-              children:
-              - type: Icon
-                props:
-                  name: arrow-down
-                  className: text-muted-foreground
-            - type: Card
-              when: ${data.detail.trace[1] != null}
-              props:
-                className: gap-3 py-4 [&_[data-slot=card-header]]:px-4 [&_[data-slot=card-content]]:px-4
-                title: ${data.detail.trace[1].name}
-              children:
-              - type: Flex
-                props:
-                  direction: vertical
-                  gap: middle
-                  align: stretch
-                children:
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输入
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[1].input}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 判断
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[1].decision}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输出
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[1].output}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 耗时
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[1].duration}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 原因
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[1].reason}
-            - type: Flex
-              props:
-                justify: center
-                className: py-1
-              children:
-              - type: Icon
-                props:
-                  name: arrow-down
-                  className: text-muted-foreground
-            - type: Card
-              when: ${data.detail.trace[2] != null}
-              props:
-                className: gap-3 py-4 [&_[data-slot=card-header]]:px-4 [&_[data-slot=card-content]]:px-4
-                title: ${data.detail.trace[2].name}
-              children:
-              - type: Flex
-                props:
-                  direction: vertical
-                  gap: middle
-                  align: stretch
-                children:
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输入
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[2].input}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 判断
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[2].decision}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输出
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[2].output}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 耗时
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[2].duration}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 原因
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[2].reason}
-            - type: Flex
-              props:
-                justify: center
-                className: py-1
-              children:
-              - type: Icon
-                props:
-                  name: arrow-down
-                  className: text-muted-foreground
-            - type: Card
-              when: ${data.detail.trace[3] != null}
-              props:
-                className: gap-3 py-4 [&_[data-slot=card-header]]:px-4 [&_[data-slot=card-content]]:px-4
-                title: ${data.detail.trace[3].name}
-              children:
-              - type: Flex
-                props:
-                  direction: vertical
-                  gap: middle
-                  align: stretch
-                children:
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输入
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[3].input}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 判断
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[3].decision}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输出
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[3].output}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 耗时
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[3].duration}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 原因
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[3].reason}
-            - type: Flex
-              props:
-                justify: center
-                className: py-1
-              children:
-              - type: Icon
-                props:
-                  name: arrow-down
-                  className: text-muted-foreground
-            - type: Card
-              when: ${data.detail.trace[4] != null}
-              props:
-                className: gap-3 py-4 [&_[data-slot=card-header]]:px-4 [&_[data-slot=card-content]]:px-4
-                title: ${data.detail.trace[4].name}
-              children:
-              - type: Flex
-                props:
-                  direction: vertical
-                  gap: middle
-                  align: stretch
-                children:
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输入
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[4].input}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 判断
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[4].decision}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输出
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[4].output}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 耗时
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[4].duration}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 原因
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[4].reason}
-            - type: Flex
-              props:
-                justify: center
-                className: py-1
-              children:
-              - type: Icon
-                props:
-                  name: arrow-down
-                  className: text-muted-foreground
-            - type: Card
-              when: ${data.detail.trace[5] != null}
-              props:
-                className: gap-3 py-4 [&_[data-slot=card-header]]:px-4 [&_[data-slot=card-content]]:px-4
-                title: ${data.detail.trace[5].name}
-              children:
-              - type: Flex
-                props:
-                  direction: vertical
-                  gap: middle
-                  align: stretch
-                children:
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输入
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[5].input}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 判断
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[5].decision}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输出
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[5].output}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 耗时
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[5].duration}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 原因
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[5].reason}
-            - type: Flex
-              props:
-                justify: center
-                className: py-1
-              children:
-              - type: Icon
-                props:
-                  name: arrow-down
-                  className: text-muted-foreground
-            - type: Card
-              when: ${data.detail.trace[6] != null}
-              props:
-                className: gap-3 py-4 [&_[data-slot=card-header]]:px-4 [&_[data-slot=card-content]]:px-4
-                title: ${data.detail.trace[6].name}
-              children:
-              - type: Flex
-                props:
-                  direction: vertical
-                  gap: middle
-                  align: stretch
-                children:
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输入
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[6].input}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 判断
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[6].decision}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 输出
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[6].output}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 耗时
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[6].duration}
-                - type: Flex
-                  props:
-                    align: baseline
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      text: 原因
-                      type: secondary
-                      style:
-                        width: 140
-                        flexShrink: 0
-                  - type: Text
-                    props:
-                      text: ${data.detail.trace[6].reason}
-          - key: prompt
-            label: Prompt/Response
-            className: p-2
-            children:
-            - type: Flex
-              props:
-                direction: vertical
-                gap: middle
-                align: stretch
-              children:
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 平台策略
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.pr.policy}
-              - type: Flex
-                props:
-                  align: baseline
-                  gap: middle
-                children:
-                - type: Text
-                  props:
-                    text: 策略说明
-                    type: secondary
-                    style:
-                      width: 140
-                      flexShrink: 0
-                - type: Text
-                  props:
-                    text: ${data.detail.pr.policyNote}
-            - type: Text
-              when: ${data.detail.pr.prompt == null}
-              props:
-                text: 按平台策略，该请求未留存 Prompt/Response 内容。
-                type: secondary
-                className: text-sm mt-4
-            - type: Text
-              when: ${data.detail.pr.prompt != null}
-              props:
-                text: Prompt
-                strong: true
-                className: mt-4
-            - type: Text
-              when: ${data.detail.pr.prompt != null}
-              props:
-                text: ${data.detail.pr.prompt}
-                className: font-mono text-xs bg-muted rounded-md p-3 whitespace-pre-wrap block
-            - type: Text
-              when: ${data.detail.pr.response != null}
-              props:
-                text: Response
-                strong: true
-                className: mt-4
-            - type: Text
-              when: ${data.detail.pr.response != null}
-              props:
-                text: ${data.detail.pr.response}
-                className: font-mono text-xs bg-muted rounded-md p-3 whitespace-pre-wrap block
   - type: Empty
     when: ${data.detail == null && !dataStatus.detail.loading}
     props:

@@ -1,0 +1,292 @@
+dsl: '1.0'
+page:
+  id: profile
+  title: 个人资料
+  name: profile
+  description: 个人中心 / 个人资料：管理个人昵称、邮箱与登录密码
+access:
+  type: public
+dataSources:
+  profile:
+    type: http
+    autoLoad: true
+    request:
+      method: GET
+      url: /api/d/profile
+body:
+  type: Page
+  props:
+    className: cl-page profile-page
+  children:
+    - type: PageHeader
+      props:
+        title: 个人资料
+        description: 管理个人昵称、邮箱与登录密码。
+    - type: Card
+      props:
+        className: gw-form-card
+      children:
+        - type: Flex
+          props:
+            justify: space-between
+            align: flex-start
+            gap: middle
+          children:
+            - type: Flex
+              props:
+                direction: vertical
+                gap: 2
+              children:
+                - type: Text
+                  props:
+                    text: 基本信息
+                    className: gw-section-title
+                - type: Text
+                  props:
+                    text: 个人昵称与联系邮箱，用于账号展示与通知。
+                    type: secondary
+                    className: gw-section-desc
+            - type: Button
+              props:
+                text: 修改
+                icon: pencil
+                size: small
+              events:
+                onClick:
+                  - action: overlay.open
+                    params:
+                      overlay:
+                        type: modal
+                        title: 修改基本信息
+                        width: 480
+                        content:
+                          type: Form
+                          props:
+                            name: profileForm
+                            layout: vertical
+                            initialValues: ${data.profile}
+                          events:
+                            onSubmit:
+                              - id: saveProfileResult
+                                action: request
+                                params:
+                                  method: PUT
+                                  url: /api/d/profile
+                                  body:
+                                    nickname: ${event.nickname}
+                                    email: ${event.email}
+                              - action: if
+                                params:
+                                  condition: ${actions.saveProfileResult != null && actions.saveProfileResult.error != null}
+                                  then:
+                                    - action: message
+                                      params:
+                                        messageType: error
+                                        text: 保存失败，请检查昵称与邮箱格式。
+                                  else:
+                                    - action: message
+                                      params:
+                                        messageType: success
+                                        text: 个人资料已更新
+                                    - action: overlay.close
+                                    - action: reload
+                                      params:
+                                        dataSource: profile
+                          children:
+                            - type: Field
+                              props:
+                                label: 昵称
+                                required: true
+                              children:
+                                - type: Input
+                                  props:
+                                    name: nickname
+                                    placeholder: 请输入昵称
+                                    maxLength: 32
+                                    rules:
+                                      - required: true
+                                        message: 请输入昵称
+                            - type: Field
+                              props:
+                                label: 邮箱
+                                required: true
+                              children:
+                                - type: Input
+                                  props:
+                                    name: email
+                                    placeholder: 请输入邮箱
+                                    rules:
+                                      - required: true
+                                        message: 请输入邮箱
+                            - type: Flex
+                              props:
+                                justify: end
+                                gap: small
+                                className: mt-4
+                              children:
+                                - type: Button
+                                  props:
+                                    text: 取消
+                                  events:
+                                    onClick:
+                                      - action: overlay.close
+                                - type: Button
+                                  props:
+                                    text: 保存
+                                    variant: primary
+                                    submit: true
+                                    htmlType: submit
+        - type: Descriptions
+          when: ${data.profile != null}
+          props:
+            column: 2
+            items:
+              - label: 昵称
+                value: "${data.profile.nickname != null && data.profile.nickname != '' ? data.profile.nickname : '—'}"
+              - label: 邮箱
+                value: "${data.profile.email != null && data.profile.email != '' ? data.profile.email : '—'}"
+    - type: Card
+      props:
+        className: gw-form-card
+      children:
+        - type: Flex
+          props:
+            justify: space-between
+            align: flex-start
+            gap: middle
+          children:
+            - type: Flex
+              props:
+                direction: vertical
+                gap: 2
+              children:
+                - type: Text
+                  props:
+                    text: 登录密码
+                    className: gw-section-title
+                - type: Text
+                  props:
+                    text: 定期更新登录密码以保障账号安全，新密码至少 8 位。
+                    type: secondary
+                    className: gw-section-desc
+            - type: Button
+              props:
+                text: 修改密码
+                icon: pencil
+                size: small
+              events:
+                onClick:
+                  - action: overlay.open
+                    params:
+                      overlay:
+                        type: modal
+                        title: 修改密码
+                        width: 480
+                        content:
+                          type: Form
+                          props:
+                            name: passwordForm
+                            layout: vertical
+                            initialValues:
+                              currentPassword: ''
+                              newPassword: ''
+                              confirmPassword: ''
+                          events:
+                            onSubmit:
+                              - action: if
+                                params:
+                                  condition: ${event.newPassword != event.confirmPassword}
+                                  then:
+                                    - action: message
+                                      params:
+                                        messageType: error
+                                        text: 两次输入的新密码不一致
+                                  else:
+                                    - id: savePasswordResult
+                                      action: request
+                                      params:
+                                        method: PUT
+                                        url: /api/d/profile/password
+                                        body:
+                                          currentPassword: ${event.currentPassword}
+                                          newPassword: ${event.newPassword}
+                                    - action: if
+                                      params:
+                                        condition: ${actions.savePasswordResult != null && actions.savePasswordResult.error != null}
+                                        then:
+                                          - action: message
+                                            params:
+                                              messageType: error
+                                              text: 密码更新失败，请检查当前密码与新密码（至少 8 位）。
+                                        else:
+                                          - action: message
+                                            params:
+                                              messageType: success
+                                              text: 密码已更新
+                                          - action: overlay.close
+                          children:
+                            - type: Field
+                              props:
+                                label: 当前密码
+                                required: true
+                              children:
+                                - type: Input
+                                  props:
+                                    name: currentPassword
+                                    type: password
+                                    placeholder: 请输入当前密码
+                                    rules:
+                                      - required: true
+                                        message: 请输入当前密码
+                            - type: Field
+                              props:
+                                label: 新密码
+                                required: true
+                              children:
+                                - type: Input
+                                  props:
+                                    name: newPassword
+                                    type: password
+                                    placeholder: 至少 8 位
+                                    rules:
+                                      - required: true
+                                        message: 请输入新密码
+                            - type: Field
+                              props:
+                                label: 确认新密码
+                                required: true
+                              children:
+                                - type: Input
+                                  props:
+                                    name: confirmPassword
+                                    type: password
+                                    placeholder: 请再次输入新密码
+                                    rules:
+                                      - required: true
+                                        message: 请再次输入新密码
+                            - type: Flex
+                              props:
+                                justify: end
+                                gap: small
+                                className: mt-4
+                              children:
+                                - type: Button
+                                  props:
+                                    text: 取消
+                                  events:
+                                    onClick:
+                                      - action: overlay.close
+                                - type: Button
+                                  props:
+                                    text: 更新密码
+                                    variant: primary
+                                    submit: true
+                                    htmlType: submit
+        - type: Descriptions
+          props:
+            column: 2
+            items:
+              - label: 登录密码
+                value: '••••••••'
+              - label: 密码状态
+                value: 已设置

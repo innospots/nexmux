@@ -258,7 +258,7 @@ body:
                 showIcon: true
                 variant: info
                 className: mb-4
-                message: 调用时的默认执行参数；网关入口显式参数优先于 Model 默认值。max_tokens 默认值不得超过基本信息中的 Max Tokens。
+                message: 调用时的默认执行参数；网关显式参数优先于 Model 默认值。max_tokens 默认值不得超过基本信息中的 Max Tokens。
             - type: Grid
               props:
                 columns: 2

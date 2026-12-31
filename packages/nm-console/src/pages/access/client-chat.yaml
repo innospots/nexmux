@@ -1,0 +1,50 @@
+dsl: '1.0'
+page:
+  id: client-chat
+  title: 网关对话
+  name: clientChat
+  description: 网关对话：使用网关 AppKey 与授权路由测试流式对话
+body:
+  type: Page
+  props:
+    className: gateway-chat-page
+  children:
+  - type: PageHeader
+    props:
+      title: 网关对话
+      description: 使用网关 AppKey 与授权路由测试流式对话。
+    children:
+    - type: Button
+      props:
+        text: 返回网关
+        variant: outline
+        size: small
+        icon: arrow-left
+      events:
+        onClick:
+        - action: navigate
+          params:
+            to: /gateways/${route.params.code}
+    - type: Button
+      props:
+        text: 接入
+        variant: outline
+        size: small
+        icon: code
+      events:
+        onClick:
+        - action: overlay.open
+          params:
+            overlay:
+              type: modal
+              title: 网关接入
+              width: 880
+              content:
+                type: GatewayAccess
+                props:
+                  code: ${route.params.code}
+  - type: GatewayChat
+    props:
+      code: ${route.params.code}
+access:
+  type: public

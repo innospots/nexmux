@@ -11,6 +11,15 @@ import { ProviderModelCatalog } from './shared/components/provider-model-catalog
 import { TimeMultiplierEditor } from './shared/components/time-multiplier-editor.js'
 import { ProviderIconPicker } from './shared/components/provider-icon-picker.js'
 import { ProviderQuickCreate } from './shared/components/provider-quick-create.js'
+import { RouteGroupEditor } from './shared/components/route-group-editor.js'
+import { RouteGroupDetailView } from './shared/components/route-group-detail-view.js'
+import { RouteListActions } from './shared/components/route-list-actions.js'
+import { RouteLiveMonitor } from './shared/components/route-live-monitor.js'
+import { GatewayAppKeys } from './shared/components/gateway-app-keys.js'
+import { GatewayAccess } from './shared/components/gateway-access.js'
+import { GatewayChat } from './shared/components/gateway-chat.js'
+import { GatewayTemplateMenu } from './shared/components/gateway-template-menu.js'
+import { ProviderChat } from './shared/components/provider-chat.js'
 import { AppearanceStudioPanel } from './shared/components/appearance-studio.js'
 import { pactorActions } from './shared/actions.js'
 import { sharedMessages } from './shared/shared.messages.js'
@@ -28,11 +37,21 @@ export const extensions = {
     TimeMultiplierEditor,
     ProviderIconPicker,
     ProviderQuickCreate,
+    RouteGroupEditor,
+    RouteGroupDetailView,
+    RouteListActions,
+    RouteLiveMonitor,
+    GatewayAppKeys,
+    GatewayAccess,
+    GatewayChat,
+    GatewayTemplateMenu,
+    ProviderChat,
     LogStatus,
     DebugChat,
     ProviderCardLink: CardLink,
     ModelCardLink: CardLink,
     RouteCardLink: CardLink,
+    GatewayCardLink: CardLink,
     TemplateCardLink: CardLink,
     TextLink,
     StatusToggleIcon,

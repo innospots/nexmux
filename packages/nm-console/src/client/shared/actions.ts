@@ -794,8 +794,8 @@ const QUOTA_METRIC_LABELS: Record<string, string> = {
   CONCURRENT: "Concurrent",
 };
 const QUOTA_MODE_LABELS: Record<string, string> = {
-  soft: "Soft Limit",
-  hard: "Hard Limit",
+  soft: "软限制",
+  hard: "硬限制",
 };
 const RATE_LIMIT_TYPE_LABELS: Record<string, string> = {
   RPM: "RPM（每分钟请求数）",
@@ -962,6 +962,34 @@ function createPolicyActions(): Record<string, DebugAction> {
       writeRecord(ctx, { quotas: list });
       return { ok: true, data: true };
     },
+    /** 启用 / 停用配额规则（按 name 修改 status） */
+    "policy.setQuotaStatus": (action, ctx) => {
+      const name = str(action.params?.name);
+      const enabled = action.params?.enabled === true;
+      if (!name) return { ok: false };
+      writeRecord(ctx, {
+        quotas: readQuotas(ctx).map((x) =>
+          x.name === name
+            ? { ...x, status: enabled ? "enabled" : "disabled" }
+            : x,
+        ),
+      });
+      return { ok: true, data: true };
+    },
+    /** 启用 / 停用限流规则（按 name 修改 status） */
+    "policy.setRateLimitStatus": (action, ctx) => {
+      const name = str(action.params?.name);
+      const enabled = action.params?.enabled === true;
+      if (!name) return { ok: false };
+      writeRecord(ctx, {
+        rateLimits: readRateLimits(ctx).map((x) =>
+          x.name === name
+            ? { ...x, status: enabled ? "enabled" : "disabled" }
+            : x,
+        ),
+      });
+      return { ok: true, data: true };
+    },
     /** 删除配额规则（params.name） */
     "policy.removeQuota": (action, ctx) => {
       const name = str(action.params?.name);
@@ -1055,8 +1083,11 @@ function createPolicyActions(): Record<string, DebugAction> {
           const data = await post(str(p.url), "POST", {
             clientCode: values.code,
             displayName: values.name,
+            description: values.description ?? "",
             expiresAt: values.expiresAt,
-            tags,
+            externalProtocols: values.externalProtocols,
+            allowModelList: values.allowModelList ?? true,
+            externalPath: values.externalPath,
             routeIds,
             quotaSpec,
             rateLimitSpec,
@@ -1070,9 +1101,13 @@ function createPolicyActions(): Record<string, DebugAction> {
         if (mode === "clientUpdate") {
           const data = await post(str(p.url), "PUT", {
             displayName: values.name,
+            description: values.description ?? "",
+            expiresAt: values.expiresAt,
+            externalProtocols: values.externalProtocols,
+            allowModelList: values.allowModelList ?? true,
+            externalPath: values.externalPath,
             quotaSpec,
             rateLimitSpec,
-            tags,
           });
           if (str(p.grantsUrl)) {
             await post(str(p.grantsUrl), "PUT", { routeIds });
@@ -1148,6 +1183,87 @@ function createPolicyActions(): Record<string, DebugAction> {
   };
 }
 
+/** 网关模板动作：另存为模板 / 新建页应用模板 */
+function createClientTemplateActions(): Record<string, DebugAction> {
+  const requestJson = async (url: string, init?: RequestInit): Promise<unknown> => {
+    const response = await fetch(url, {
+      credentials: "include",
+      headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+      ...init,
+    });
+    const payload = (await response.json().catch(() => null)) as
+      | { message?: string; error?: string }
+      | null;
+    if (!response.ok) {
+      throw new Error(payload?.message ?? payload?.error ?? `HTTP ${response.status}`);
+    }
+    return payload;
+  };
+
+  return {
+    /** 将当前网关配置保存为模板 */
+    "clientTemplate.save": async (action) => {
+      try {
+        const sourceClientCode = str(action.params?.sourceClientCode);
+        const name = str(action.params?.name).trim();
+        if (!name) throw new Error("请输入模板名称");
+        const templateCode = `${sourceClientCode || "gateway"}-tpl-${Date.now().toString(36)}`;
+        const payload = await requestJson("/api/d/client-templates", {
+          method: "POST",
+          body: JSON.stringify({
+            templateCode,
+            displayName: name,
+            sourceClientCode,
+          }),
+        });
+        return { ok: true, data: payload };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e : new Error(String(e)) };
+      }
+    },
+    /** 新建网关页：按模板 code 载入模板配置到表单与状态 */
+    "clientTemplate.prepare": async (action, ctx) => {
+      const code = str(action.params?.code).trim();
+      if (!code) {
+        ctx.context.state.set({ templateLoaded: true });
+        return { ok: true, data: true };
+      }
+      try {
+        const payload = (await requestJson(
+          `/api/d/client-templates/${encodeURIComponent(code)}`,
+        )) as { data?: Record<string, unknown> } & Record<string, unknown>;
+        const tpl = (payload?.data ?? payload) as Record<string, unknown>;
+        const protocols =
+          Array.isArray(tpl.externalProtocols) && tpl.externalProtocols.length > 0
+            ? tpl.externalProtocols.map(String)
+            : ["openai-chat"];
+        const prevRecord = (ctx.context.state.get("record") as Record<string, unknown>) ?? {};
+        ctx.context.state.set({
+          templateLoaded: true,
+          templateName: str(tpl.name),
+          appliedTemplateCode: str(tpl.code),
+          templateFields: {
+            externalProtocols: protocols,
+            externalPath: str(tpl.externalPath),
+            allowModelList: tpl.allowModelList !== false,
+            description: str(tpl.description),
+          },
+          record: {
+            ...prevRecord,
+            authRoutes: Array.isArray(tpl.authRoutes) ? tpl.authRoutes : [],
+            quotas: Array.isArray(tpl.quotas) ? tpl.quotas : [],
+            rateLimits: Array.isArray(tpl.rateLimits) ? tpl.rateLimits : [],
+          },
+        });
+        return { ok: true, data: true };
+      } catch (e) {
+        ctx.context.state.set({ templateLoaded: true });
+        return { ok: false, error: e instanceof Error ? e : new Error(String(e)) };
+      }
+    },
+  };
+}
+
 /** 通用工具动作（剪贴板；DSL 无 navigator / JSON.stringify 能力） */
 function createUtilActions(): Record<string, DebugAction> {
   return {
@@ -1159,12 +1275,18 @@ function createUtilActions(): Record<string, DebugAction> {
      * params.days：天数（缺省 1 = 仅当天；7 = 近 7 天）；params.key：state 键。
      */
     "util.defaultRange": (action, ctx) => {
-      const days = Math.max(1, Math.floor(num(action.params?.days) ?? 1));
+      const rawDays = action.params?.days;
+      const parsedDays = typeof rawDays === "number" ? rawDays : Number(rawDays);
+      const days = Math.max(1, Math.floor(Number.isFinite(parsedDays) && parsedDays > 0 ? parsedDays : 1));
+      const rawOffset = action.params?.offset;
+      const parsedOffset = typeof rawOffset === "number" ? rawOffset : Number(rawOffset);
+      const offset = Math.max(0, Math.floor(Number.isFinite(parsedOffset) && parsedOffset > 0 ? parsedOffset : 0));
       const key = str(action.params?.key) || "range";
       const pad = (n: number) => String(n).padStart(2, "0");
       const iso = (d: Date) =>
         `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-      const end = new Date();
+      const now = new Date();
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
       const start = new Date(
         end.getFullYear(),
         end.getMonth(),
@@ -1429,6 +1551,7 @@ export const pactorActions: Record<string, ActionHandler> = {
   ...createRouteCandidateActions(),
   ...createClientRouteActions(),
   ...createPolicyActions(),
+  ...createClientTemplateActions(),
   ...createUtilActions(),
   ...createProviderModelActions(),
 };

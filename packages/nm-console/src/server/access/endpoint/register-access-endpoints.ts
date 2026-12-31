@@ -7,6 +7,8 @@ import { registerSaveClientEndpoint } from './save-client.endpoint.js'
 import { registerEnableClientEndpoint } from './enable-client.endpoint.js'
 import { registerDisableClientEndpoint } from './disable-client.endpoint.js'
 import { registerRotateClientAppKeyEndpoint } from './rotate-client-app-key.endpoint.js'
+import { registerCreateClientAppKeyEndpoint } from './create-client-app-key.endpoint.js'
+import { registerRotateClientAppKeyByIdEndpoint } from './rotate-client-app-key-by-id.endpoint.js'
 import { registerUpdateClientRouteGrantsEndpoint } from './update-client-route-grants.endpoint.js'
 import { registerListClientTemplatesEndpoint } from './list-client-templates.endpoint.js'
 import { registerReadClientTemplateEndpoint } from './read-client-template.endpoint.js'
@@ -15,6 +17,7 @@ import { registerCreateClientTemplateEndpoint } from './create-client-template.e
 import { registerSaveClientTemplateEndpoint } from './save-client-template.endpoint.js'
 import { registerEnableClientTemplateEndpoint } from './enable-client-template.endpoint.js'
 import { registerDisableClientTemplateEndpoint } from './disable-client-template.endpoint.js'
+import { registerDeleteClientTemplateEndpoint } from './delete-client-template.endpoint.js'
 
 /** Register all access mock endpoints (one route per endpoint file). */
 export function registerAccessEndpoints(context: Context, store: MockStore): void {
@@ -25,6 +28,8 @@ export function registerAccessEndpoints(context: Context, store: MockStore): voi
   registerEnableClientEndpoint(context, store)
   registerDisableClientEndpoint(context, store)
   registerRotateClientAppKeyEndpoint(context, store)
+  registerCreateClientAppKeyEndpoint(context, store)
+  registerRotateClientAppKeyByIdEndpoint(context, store)
   registerUpdateClientRouteGrantsEndpoint(context, store)
   registerListClientTemplatesEndpoint(context, store)
   registerReadClientTemplateEndpoint(context, store)
@@ -33,4 +38,5 @@ export function registerAccessEndpoints(context: Context, store: MockStore): voi
   registerSaveClientTemplateEndpoint(context, store)
   registerEnableClientTemplateEndpoint(context, store)
   registerDisableClientTemplateEndpoint(context, store)
+  registerDeleteClientTemplateEndpoint(context, store)
 }

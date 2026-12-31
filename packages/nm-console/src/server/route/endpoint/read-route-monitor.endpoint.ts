@@ -1,6 +1,7 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
 import type { MockStore } from '../../mock/store.js'
+import { queryOf } from '../../shared/endpoint-utils.js'
 import { getRouteMonitor } from '../../mock/route-groups.mock.js'
 
 /** Route and route-group monitoring overview. */
@@ -14,6 +15,6 @@ export function registerReadRouteMonitorEndpoint(context: Context, store: MockSt
     tags: ['nexmux-console', 'route-group', 'monitor'],
     access: { type: 'public' },
     schema: {},
-    handler: () => getRouteMonitor(store)
+    handler: (request) => getRouteMonitor(store, queryOf(request))
   })
 }

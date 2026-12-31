@@ -12,6 +12,7 @@ catalog:
   '@comlino/web': 0.5.1
   '@pactor-app/app': 1.80.0
   '@pactor-app/appearance': 1.80.0
+  '@pactor-app/blocks': 1.80.0
   '@pactor-app/chart': 1.80.0
   '@pactor-app/cli': 1.80.0
   '@pactor-app/core': 1.80.0

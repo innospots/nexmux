@@ -3,11 +3,12 @@ page:
   id: provider-availability
   title: 可用性监控
   name: providerAvailability
-  description: 运行管理 / 供应商可用性：供应商、路由组与网关调用可靠性
+  description: 观测监控 / 可用性监控：供应商维度与模型维度的成功率、延迟、重试与错误监控
 state:
+  rangePreset: '7'
   range:
-    start: 2026-09-22
-    end: 2026-09-28
+    start: '2026-12-24'
+    end: '2026-12-30'
 dataSources:
   availability:
     type: http
@@ -21,301 +22,542 @@ dataSources:
 lifecycle:
   onInit:
   - action: util.defaultRange
+    params:
+      days: 7
   - action: reload
     params:
       dataSource: availability
 body:
   type: Page
+  props:
+    className: cl-page
   children:
   - type: PageHeader
     props:
       title: 可用性监控
-      description: 供应商、路由组与网关调用可靠性
-  - type: Card
+      description: 监控上游供应商与模型维度的成功率、延迟、重试与错误情况。
     children:
-    - type: Flex
+    - type: Button
       props:
-        justify: space-between
-        align: center
-        gap: middle
-        style:
-          flexWrap: wrap
-      children:
-      - type: Flex
-        props:
-          align: center
-          gap: middle
-        children:
-        - type: Text
-          props:
-            text: 时间范围 (UTC)
-            strong: true
-        - type: DatePicker
-          props:
-            mode: range
-            value: ${state.range}
-            placeholder: 选择时间范围
-            presets:
-            - label: 今天
-              days: 1
-            - key: thisWeek
-            - key: thisMonth
-            - label: 近3天
-              days: 3
-            - label: 近7天
-              days: 7
-            - label: 近14天
-              days: 14
-            - label: 近30天
-              days: 30
-            style:
-              width: 280
-          events:
-            onChange:
-            - action: setState
-              condition: ${event}
+        text: 刷新
+        icon: refresh
+        size: small
+      events:
+        onClick:
+        - action: reload
+          params:
+            dataSource: availability
+        - action: message
+          params:
+            messageType: success
+            text: 可用性监控已刷新
+  - type: Flex
+    props:
+      align: center
+      gap: small
+      style:
+        flexWrap: wrap
+      className: usage-filter-row
+    children:
+    - type: ChipFilter
+      props:
+        mode: single
+        value: ${state.rangePreset}
+        items:
+        - value: today
+          text: 今天
+        - value: yesterday
+          text: 昨日
+        - value: '7'
+          text: 近 7 天
+        - value: '14'
+          text: 近 14 天
+      events:
+        onChange:
+        - action: setState
+          params:
+            rangePreset: ${event}
+        - action: if
+          params:
+            condition: ${event == 'today'}
+            then:
+            - action: util.defaultRange
               params:
-                range: ${event}
+                days: 1
+                key: range
             - action: reload
               params:
                 dataSource: availability
-              condition: ${event}
+        - action: if
+          params:
+            condition: ${event == 'yesterday'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 1
+                offset: 1
+                key: range
+            - action: reload
+              params:
+                dataSource: availability
+        - action: if
+          params:
+            condition: ${event == '7'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 7
+                key: range
+            - action: reload
+              params:
+                dataSource: availability
+        - action: if
+          params:
+            condition: ${event == '14'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 14
+                key: range
+            - action: reload
+              params:
+                dataSource: availability
+    - type: DatePicker
+      props:
+        mode: range
+        value: ${state.range}
+        placeholder: 选择时间范围
+        style:
+          width: 300
+        presets:
+        - label: 今天
+          days: 1
+        - key: thisWeek
+        - key: thisMonth
+        - label: 近3天
+          days: 3
+        - label: 近7天
+          days: 7
+        - label: 近14天
+          days: 14
+        - label: 近30天
+          days: 30
+      events:
+        onChange:
+        - action: setState
+          condition: ${event}
+          params:
+            range: ${event}
+            rangePreset: custom
+        - action: reload
+          condition: ${event}
+          params:
+            dataSource: availability
+  - type: Grid
+    props:
+      columns: 4
+      gap: 16
+      className: rm-summary-grid
+    children:
+    - type: Card
+      props:
+        className: stat-card
+      children:
+      - type: Flex
+        props:
+          justify: space-between
+          align: start
+        children:
+        - type: Statistic
+          props:
+            title: 请求总量
+            value: ${data.availability.summary.requestsText}
+        - type: Icon
+          props:
+            name: chart
+            size: lg
+            className: stat-card-icon
+      - type: Typography
+        props:
+          variant: muted
+          text: 覆盖 ${data.availability.summary.providerCount} 家供应商 · ${data.availability.summary.modelCount} 个模型
+    - type: Card
+      props:
+        className: stat-card
+      children:
+      - type: Flex
+        props:
+          justify: space-between
+          align: start
+        children:
+        - type: Statistic
+          props:
+            title: 平均成功率
+            value: ${data.availability.summary.successRateText}
+        - type: Icon
+          props:
+            name: check-circle
+            size: lg
+            className: stat-card-icon
+      - type: Typography
+        props:
+          variant: muted
+          text: 错误请求 ${data.availability.summary.errorCountText} 次
+    - type: Card
+      props:
+        className: stat-card
+      children:
+      - type: Flex
+        props:
+          justify: space-between
+          align: start
+        children:
+        - type: Statistic
+          props:
+            title: 平均延迟
+            value: ${data.availability.summary.avgLatencyText}
+        - type: Icon
+          props:
+            name: clock
+            size: lg
+            className: stat-card-icon
+      - type: Typography
+        props:
+          variant: muted
+          text: 上游 ${data.availability.summary.avgUpstreamText}
+    - type: Card
+      props:
+        className: stat-card
+      children:
+      - type: Flex
+        props:
+          justify: space-between
+          align: start
+        children:
+        - type: Statistic
+          props:
+            title: Failover 率
+            value: ${data.availability.summary.failoverRateText}
+        - type: Icon
+          props:
+            name: share
+            size: lg
+            className: stat-card-icon
+      - type: Typography
+        props:
+          variant: muted
+          text: 平均尝试 ${data.availability.summary.avgAttemptsText} 次
   - type: Card
+    props:
+      className: gw-form-card
     children:
     - type: Flex
       props:
-        justify: space-between
-        align: center
+        direction: vertical
+        gap: middle
+        align: stretch
       children:
-      - type: Typography
+      - type: Flex
         props:
-          variant: h4
-          text: 供应商质量
-    - type: Table
-      when: ${data.availability.providers != null && data.availability.providers.length > 0}
-      props:
-        dataSource: ${data.availability.providers}
-        rowKey: key
-        loading: ${dataStatus.availability.loading}
-        pagination: false
-        columns:
-        - title: 供应商
-          cell:
-            type: Button
+          justify: space-between
+          align: flex-start
+          gap: middle
+        children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 2
+          children:
+          - type: Text
             props:
-              text: ${row.provider}
-              variant: link
-              size: small
-              className: p-0 h-auto font-semibold
-            events:
-              onClick:
-              - action: navigate
-                params:
-                  to: /provider-usage
-        - title: 请求数
-          align: right
-          cell:
-            type: Text
+              text: 供应商维度
+              className: gw-section-title
+          - type: Text
             props:
-              text: ${row.requests}
-              className: tabular-nums
-        - title: 成功率
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.successRate}
-              className: tabular-nums
-        - title: 错误
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.errors}
-              className: tabular-nums
-        - title: 平均延迟
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.avgLatency}
-              className: tabular-nums
-        - title: 平均上游
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.avgUpstream}
-              className: tabular-nums
-        - title: Failover 率
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.failoverRate}
-              className: tabular-nums
-        - title: 平均尝试
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.avgAttempts}
-              className: tabular-nums
-        - title: 标准
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.standard}
-              className: tabular-nums
-        - title: 计费
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.billed}
-              className: tabular-nums
-        - title: 成本
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.cost}
-              className: tabular-nums
-    - type: Empty
-      when: ${data.availability.providers != null && data.availability.providers.length == 0}
-      props:
-        title: 无数据
+              text: 按供应商查看请求成功率、错误数、延迟与故障切换。
+              type: secondary
+              className: gw-section-desc
+        - type: Text
+          props:
+            text: 共 ${data.availability.providers.length} 家供应商
+            type: secondary
+            className: rm-count
+      - type: Table
+        props:
+          dataSource: ${data.availability.providers}
+          rowKey: key
+          loading: ${dataStatus.availability.loading}
+          pagination: false
+          emptyText: 暂无供应商可用性数据
+          columns:
+          - title: 供应商
+            cell:
+              type: Button
+              props:
+                text: ${row.provider}
+                variant: link
+                size: small
+                className: p-0 h-auto rm-primary-link
+              events:
+                onClick:
+                - action: navigate
+                  params:
+                    to: /providers/${row.key}
+          - title: 请求数
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.requests}
+                className: tabular-nums rm-nowrap
+          - title: 成功率
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.successRate}
+                className: tabular-nums rm-nowrap
+          - title: 错误数
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.errors}
+                className: tabular-nums rm-nowrap
+          - title: 延迟 (平均 / 上游)
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.avgLatency} / ${row.avgUpstream}
+                className: tabular-nums rm-nowrap
+          - title: Failover 率
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.failoverRate}
+                className: tabular-nums rm-nowrap
+          - title: 平均尝试
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.avgAttempts}
+                className: tabular-nums rm-nowrap
+          - title: 操作
+            align: center
+            width: 88
+            cell:
+              type: Button
+              props:
+                text: 查看明细
+                variant: link
+                size: small
+                className: p-0 h-auto
+              events:
+                onClick:
+                - action: navigate
+                  params:
+                    to: /call-logs?provider=${row.key}
   - type: Card
+    props:
+      className: gw-form-card
     children:
     - type: Flex
       props:
-        justify: space-between
-        align: center
+        direction: vertical
+        gap: middle
+        align: stretch
       children:
-      - type: Typography
+      - type: Flex
         props:
-          variant: h4
-          text: 按模型对比供应商
-    - type: Table
-      when: ${data.availability.compare != null && data.availability.compare.length > 0}
-      props:
-        dataSource: ${data.availability.compare}
-        rowKey: key
-        loading: ${dataStatus.availability.loading}
-        pagination: false
-        columns:
-        - title: 模型
-          dataIndex: model
-        - title: 供应商
-          dataIndex: provider
-        - title: 请求数
-          align: right
-          cell:
-            type: Text
+          justify: space-between
+          align: flex-start
+          gap: middle
+        children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 2
+          children:
+          - type: Text
             props:
-              text: ${row.requests}
-              className: tabular-nums
-        - title: 成功率
-          align: right
-          cell:
-            type: Text
+              text: 模型维度
+              className: gw-section-title
+          - type: Text
             props:
-              text: ${row.successRate}
-              className: tabular-nums
-        - title: 平均延迟
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.avgLatency}
-              className: tabular-nums
-        - title: 平均上游
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.avgUpstream}
-              className: tabular-nums
-        - title: Failover 率
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.failoverRate}
-              className: tabular-nums
-        - title: 平均尝试
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.avgAttempts}
-              className: tabular-nums
-        - title: 标准
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.standard}
-              className: tabular-nums
-        - title: 计费
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.billed}
-              className: tabular-nums
-        - title: 成本
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.cost}
-              className: tabular-nums
-    - type: Empty
-      when: ${data.availability.compare != null && data.availability.compare.length == 0}
-      props:
-        title: 无数据
+              text: 按模型与供应商对比成功率、延迟、Failover 与平均尝试次数。
+              type: secondary
+              className: gw-section-desc
+        - type: Text
+          props:
+            text: 共 ${data.availability.compare.length} 个模型
+            type: secondary
+            className: rm-count
+      - type: Table
+        props:
+          dataSource: ${data.availability.compare}
+          rowKey: key
+          loading: ${dataStatus.availability.loading}
+          pagination: false
+          emptyText: 暂无模型可用性数据
+          columns:
+          - title: 模型 / 供应商
+            cell:
+              type: Flex
+              props:
+                direction: vertical
+                gap: 2
+              children:
+              - type: Button
+                props:
+                  text: ${row.model}
+                  variant: link
+                  size: small
+                  className: p-0 h-auto rm-primary-link
+                events:
+                  onClick:
+                  - action: navigate
+                    params:
+                      to: /models/${row.modelKey}
+              - type: Text
+                props:
+                  text: 供应商：${row.provider}
+                  type: secondary
+                  className: cl-subline
+          - title: 请求数
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.requests}
+                className: tabular-nums rm-nowrap
+          - title: 成功率
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.successRate}
+                className: tabular-nums rm-nowrap
+          - title: 延迟 (平均 / 上游)
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.avgLatency} / ${row.avgUpstream}
+                className: tabular-nums rm-nowrap
+          - title: Failover 率
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.failoverRate}
+                className: tabular-nums rm-nowrap
+          - title: 平均尝试
+            align: right
+            cell:
+              type: Text
+              props:
+                text: ${row.avgAttempts}
+                className: tabular-nums rm-nowrap
+          - title: 操作
+            align: center
+            width: 88
+            cell:
+              type: Button
+              props:
+                text: 查看明细
+                variant: link
+                size: small
+                className: p-0 h-auto
+              events:
+                onClick:
+                - action: navigate
+                  params:
+                    to: /call-logs?model=${row.modelKey}
   - type: Card
+    props:
+      className: gw-form-card
     children:
     - type: Flex
       props:
-        justify: space-between
-        align: center
+        direction: vertical
+        gap: middle
+        align: stretch
       children:
-      - type: Typography
+      - type: Flex
         props:
-          variant: h4
-          text: 近期错误
-      - type: Button
+          justify: space-between
+          align: flex-start
+          gap: middle
+        children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 2
+          children:
+          - type: Text
+            props:
+              text: 近期错误
+              className: gw-section-title
+          - type: Text
+            props:
+              text: 展示最近的调用错误，可跳转调用日志详情排查。
+              type: secondary
+              className: gw-section-desc
+        - type: Button
+          props:
+            text: 查看全部错误日志
+            variant: link
+            size: small
+            className: p-0 h-auto
+          events:
+            onClick:
+            - action: navigate
+              params:
+                to: /call-logs?status=error
+      - type: Table
         props:
-          text: 查看全部错误日志
-          variant: link
-          size: small
-          className: p-0 h-auto
-        events:
-          onClick:
-          - action: navigate
-            params:
-              to: /call-logs
-    - type: Table
-      when: ${data.availability.errors != null && data.availability.errors.length > 0}
-      props:
-        dataSource: ${data.availability.errors}
-        rowKey: id
-        loading: ${dataStatus.availability.loading}
-        pagination: false
-        columns:
-        - title: 时间 (UTC)
-          dataIndex: time
-          width: 160
-        - title: 模型 / 供应商
-          dataIndex: target
-        - title: 错误
-          dataIndex: error
-    - type: Empty
-      when: ${data.availability.errors != null && data.availability.errors.length == 0}
-      props:
-        title: 暂无近期错误
+          dataSource: ${data.availability.errors}
+          rowKey: id
+          loading: ${dataStatus.availability.loading}
+          pagination: false
+          emptyText: 暂无近期错误
+          columns:
+          - title: 时间 (UTC)
+            width: 170
+            cell:
+              type: Text
+              props:
+                text: ${row.time}
+                className: tabular-nums rm-nowrap
+          - title: 模型 / 供应商
+            cell:
+              type: Text
+              props:
+                text: ${row.target}
+                className: rm-primary-text
+          - title: 错误
+            cell:
+              type: Badge
+              props:
+                text: ${row.error}
+                variant: destructive
+          - title: 操作
+            align: center
+            width: 88
+            cell:
+              type: Button
+              props:
+                text: 查看详情
+                variant: link
+                size: small
+                className: p-0 h-auto
+              events:
+                onClick:
+                - action: navigate
+                  params:
+                    to: /call-logs/${row.id}
 access:
   type: public

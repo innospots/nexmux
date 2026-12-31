@@ -2,7 +2,7 @@ import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
 import type { MockStore } from '../../mock/store.js'
 import { readModelUsage } from '../../stats/mapper/stats.mapper.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { queryOf } from '../../shared/endpoint-utils.js'
 
 /** Read model usage stats. */
 export function registerReadStatsModelUsageEndpoint(context: Context, store: MockStore): void {
@@ -15,6 +15,6 @@ export function registerReadStatsModelUsageEndpoint(context: Context, store: Moc
     tags: ['nexmux-console', 'stats'],
     access: { type: 'public' },
     schema: {},
-    handler: (request) => readModelUsage(store)
+    handler: (request) => readModelUsage(store, queryOf(request))
   })
 }

@@ -2,7 +2,7 @@ import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
 import type { MockStore } from '../../mock/store.js'
 import { readAvailability } from '../../stats/mapper/stats.mapper.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { queryOf } from '../../shared/endpoint-utils.js'
 
 /** Read provider availability stats. */
 export function registerReadStatsProviderAvailabilityEndpoint(context: Context, store: MockStore): void {
@@ -15,6 +15,6 @@ export function registerReadStatsProviderAvailabilityEndpoint(context: Context, 
     tags: ['nexmux-console', 'stats'],
     access: { type: 'public' },
     schema: {},
-    handler: (request) => readAvailability(store)
+    handler: (request) => readAvailability(store, queryOf(request))
   })
 }

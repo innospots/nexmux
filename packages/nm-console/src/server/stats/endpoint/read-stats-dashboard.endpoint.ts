@@ -2,7 +2,7 @@ import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
 import type { MockStore } from '../../mock/store.js'
 import { readDashboard } from '../../stats/mapper/stats.mapper.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { queryOf } from '../../shared/endpoint-utils.js'
 
 /** Read dashboard stats. */
 export function registerReadStatsDashboardEndpoint(context: Context, store: MockStore): void {
@@ -15,6 +15,6 @@ export function registerReadStatsDashboardEndpoint(context: Context, store: Mock
     tags: ['nexmux-console', 'stats'],
     access: { type: 'public' },
     schema: {},
-    handler: (request) => readDashboard(store)
+    handler: (request) => readDashboard(store, queryOf(request))
   })
 }

@@ -1,0 +1,349 @@
+dsl: '1.0'
+page:
+  id: system-roles
+  title: 角色
+  name: systemRoles
+  description: 系统管理 / 角色：创建角色、查询角色并维护角色状态
+access:
+  type: public
+state:
+  input: ''
+  status: ''
+  pageNo: 1
+  pageSize: 20
+dataSources:
+  roles:
+    type: http
+    autoLoad: true
+    request:
+      method: GET
+      url: /api/d/iam-roles
+      params:
+        input: ${state.input}
+        status: ${state.status}
+        pageNo: ${state.pageNo}
+        pageSize: ${state.pageSize}
+body:
+  type: Page
+  children:
+    - type: PageHeader
+      props:
+        title: 角色
+        description: 创建角色、查看角色列表，并在列表中维护角色的启用状态。
+      children:
+        - type: Button
+          props:
+            text: 新建角色
+            icon: plus
+            variant: primary
+          events:
+            onClick:
+              - action: overlay.open
+                params:
+                  overlay:
+                    type: modal
+                    title: 新建角色
+                    width: 520
+                    content:
+                      type: Form
+                      props:
+                        name: roleCreateForm
+                        layout: vertical
+                      events:
+                        onSubmit:
+                          - id: createRoleResult
+                            action: request
+                            params:
+                              method: POST
+                              url: /api/d/iam-roles
+                              body:
+                                code: ${event.code}
+                                name: ${event.name}
+                                description: ${event.description}
+                          - action: if
+                            params:
+                              condition: ${actions.createRoleResult != null && actions.createRoleResult.error != null}
+                              then:
+                                - action: message
+                                  params:
+                                    messageType: error
+                                    text: 创建角色失败，请检查编码是否重复。
+                              else:
+                                - action: message
+                                  params:
+                                    messageType: success
+                                    text: 角色已创建
+                                - action: overlay.close
+                                - action: reload
+                                  params:
+                                    dataSource: roles
+                      children:
+                        - type: Field
+                          props:
+                            label: 角色编码
+                            required: true
+                          children:
+                            - type: Input
+                              props:
+                                name: code
+                                placeholder: 例如 auditor
+                                rules:
+                                  - required: true
+                                    message: 请输入角色编码
+                        - type: Field
+                          props:
+                            label: 角色名称
+                            required: true
+                          children:
+                            - type: Input
+                              props:
+                                name: name
+                                placeholder: 例如 审计员
+                                rules:
+                                  - required: true
+                                    message: 请输入角色名称
+                        - type: Field
+                          props:
+                            label: 描述
+                          children:
+                            - type: Textarea
+                              props:
+                                name: description
+                        - type: Flex
+                          props:
+                            justify: end
+                            gap: small
+                            className: mt-4
+                          children:
+                            - type: Button
+                              props:
+                                text: 取消
+                              events:
+                                onClick:
+                                  - action: overlay.close
+                            - type: Button
+                              props:
+                                text: 保存
+                                variant: primary
+                                submit: true
+                                htmlType: submit
+    - type: Card
+      children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: middle
+          children:
+            - type: Form
+              props:
+                name: roleSearch
+                layout: inline
+                className: justify-end
+                initialValues:
+                  input: ${state.input}
+                  status: "${state.status == '' ? '__ALL__' : state.status}"
+              events:
+                onSubmit:
+                  - action: setState
+                    params:
+                      input: ${event.input}
+                      status: "${event.status == '__ALL__' ? '' : event.status}"
+                      pageNo: 1
+                  - action: reload
+                    params:
+                      dataSource: roles
+              children:
+                - type: Field
+                  props:
+                    label: 名称/编码
+                  children:
+                    - type: Input
+                      props:
+                        name: input
+                        placeholder: 模糊搜索
+                - type: Field
+                  props:
+                    label: 状态
+                  children:
+                    - type: Select
+                      props:
+                        name: status
+                        options:
+                          - label: 全部
+                            value: __ALL__
+                          - label: 启用
+                            value: ACTIVE
+                          - label: 停用
+                            value: DISABLED
+                - type: Field
+                  props:
+                    label: ' '
+                  children:
+                    - type: Flex
+                      props:
+                        gap: small
+                      children:
+                        - type: Button
+                          props:
+                            text: 查询
+                            submit: true
+                            htmlType: submit
+                        - type: Button
+                          props:
+                            text: 重置
+                          events:
+                            onClick:
+                              - action: form.setValues
+                                params:
+                                  form: roleSearch
+                                  values:
+                                    input: ''
+                                    status: __ALL__
+                              - action: setState
+                                params:
+                                  input: ''
+                                  status: ''
+                                  pageNo: 1
+                              - action: reload
+                                params:
+                                  dataSource: roles
+            - type: Table
+              props:
+                rowKey: id
+                dataSource: ${data.roles.items}
+                loading: ${dataStatus.roles.loading}
+                emptyText: 暂无角色
+                columns:
+                  - title: 角色名称
+                    cell:
+                      type: Button
+                      props:
+                        text: ${row.name}
+                        variant: link
+                        size: small
+                        className: p-0 h-auto rm-primary-link
+                      events:
+                        onClick:
+                          - action: navigate
+                            params:
+                              to: /console/roles/detail?roleId=${row.id}
+                  - title: 编码
+                    dataIndex: code
+                  - title: 归属范围
+                    cell:
+                      type: Text
+                      props:
+                        text: "${row.tenantId == '' ? '系统' : '租户'}"
+                  - title: 状态
+                    cell:
+                      type: Text
+                      props:
+                        text: "${row.status == 'ACTIVE' ? '启用' : '停用'}"
+                  - title: 操作
+                    align: center
+                    fitContent: true
+                    cell:
+                      - type: Button
+                        props:
+                          text: 详情
+                          variant: link
+                          size: small
+                        events:
+                          onClick:
+                            - action: navigate
+                              params:
+                                to: /console/roles/detail?roleId=${row.id}
+                      - type: Button
+                        props:
+                          text: "${row.status == 'ACTIVE' ? '停用' : '启用'}"
+                          variant: link
+                          size: small
+                          disabled: ${row.system}
+                        events:
+                          onClick:
+                            - id: toggleRoleStatus
+                              action: request
+                              params:
+                                method: PATCH
+                                url: /api/d/iam-roles/${row.id}
+                                body:
+                                  status: "${row.status == 'ACTIVE' ? 'DISABLED' : 'ACTIVE'}"
+                            - action: if
+                              params:
+                                condition: ${actions.toggleRoleStatus != null && actions.toggleRoleStatus.error != null}
+                                then:
+                                  - action: message
+                                    params:
+                                      messageType: error
+                                      text: 状态更新失败，系统角色不能被停用。
+                                else:
+                                  - action: message
+                                    params:
+                                      messageType: success
+                                      text: 状态已更新
+                                  - action: reload
+                                    params:
+                                      dataSource: roles
+                      - type: Popconfirm
+                        props:
+                          title: 删除该角色？
+                          description: 已绑定用户的角色不能删除。
+                          confirmText: 删除
+                          danger: true
+                        events:
+                          onConfirm:
+                            - id: deleteRole
+                              action: request
+                              params:
+                                method: DELETE
+                                url: /api/d/iam-roles/${row.id}
+                            - action: if
+                              params:
+                                condition: ${actions.deleteRole != null && actions.deleteRole.error != null}
+                                then:
+                                  - action: message
+                                    params:
+                                      messageType: error
+                                      text: 删除失败，请先撤销角色绑定。
+                                else:
+                                  - action: message
+                                    params:
+                                      messageType: success
+                                      text: 角色已删除。
+                                  - action: reload
+                                    params:
+                                      dataSource: roles
+                        children:
+                          - type: Button
+                            props:
+                              text: 删除
+                              danger: true
+                              variant: link
+                              size: small
+                              disabled: ${row.system}
+            - type: Pagination
+              props:
+                total: ${data.roles.total}
+                page: ${state.pageNo}
+                pageSize: ${state.pageSize}
+                pageSizeOptions:
+                  - 10
+                  - 20
+                  - 50
+                align: right
+              events:
+                onChange:
+                  - action: setState
+                    params:
+                      pageNo: ${event}
+                  - action: reload
+                    params:
+                      dataSource: roles
+                onPageSizeChange:
+                  - action: setState
+                    params:
+                      pageNo: 1
+                      pageSize: ${event}
+                  - action: reload
+                    params:
+                      dataSource: roles

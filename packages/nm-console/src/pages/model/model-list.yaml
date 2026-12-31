@@ -3,7 +3,7 @@ page:
   id: model-list
   title: 模型
   name: modelList
-  description: 模型资产 / 模型：对网关入口暴露的模型管理（卡片式列表）
+  description: 模型资产 / 模型：对网关暴露的模型管理（卡片式列表）
 state:
   keyword: ''
   typeChip: all
@@ -40,7 +40,7 @@ body:
   - type: PageHeader
     props:
       title: 模型
-      description: 维护对网关入口暴露的模型；在供应商详情中获取最新模型列表后同步。
+      description: 维护对网关暴露的模型；在供应商详情中获取最新模型列表后同步。
   - type: Card
     children:
     - type: Flex
@@ -283,7 +283,7 @@ body:
                         - type: Text
                           props:
                             size: small
-                            text: '${parent.row.status == ''enabled'' ? ''停用后，该模型将不再参与路由调度，网关入口通过路由调用该模型将失败。'' : ''启用后，该模型可被路由引用与调度。''}'
+                            text: '${parent.row.status == ''enabled'' ? ''停用后，该模型将不再参与路由调度，网关通过路由调用该模型将失败。'' : ''启用后，该模型可被路由引用与调度。''}'
                         - type: Flex
                           props:
                             direction: vertical

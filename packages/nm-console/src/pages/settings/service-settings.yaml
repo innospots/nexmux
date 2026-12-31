@@ -3,7 +3,11 @@ page:
   id: service-settings
   title: 服务设置
   name: serviceSettings
-  description: 系统管理 / 服务设置：平台级全局参数，影响控制台展示、计量汇总与运行策略默认值
+  description: 系统管理 / 服务设置：平台级全局参数，按功能区域展示并支持按项修改
+state:
+  editingKey: ''
+  editValue: null
+  saving: false
 dataSources:
   settings:
     type: http
@@ -13,135 +17,120 @@ dataSources:
       url: /api/d/service-settings
 body:
   type: Page
+  props:
+    className: cl-page ss-page
   children:
   - type: PageHeader
     props:
       title: 服务设置
-      description: 平台全局参数配置
-  - type: Form
-    when: ${data.settings != null}
+      description: 按区域查看平台级全局参数；默认展示当前生效值，需要时按单项修改，保存后即时生效并写入审计日志。
+  - type: Flex
     props:
-      layout: vertical
-      initialValues:
-        timezone: ${data.settings.timezone}
-        language: ${data.settings.language}
-        displayName: ${data.settings.displayName}
-        currency: ${data.settings.currency}
-        currencyDecimals: ${data.settings.currencyDecimals}
-        tokenDisplay: ${data.settings.tokenDisplay}
-        dateFormat: ${data.settings.dateFormat}
-        timeFormat: ${data.settings.timeFormat}
-        promptPolicy: ${data.settings.promptPolicy}
-        debugInvokeEnabled: ${data.settings.debugInvokeEnabled}
-        debugDailyQuota: ${data.settings.debugDailyQuota}
-        logRetentionDays: ${data.settings.logRetentionDays}
-        requestTimeoutMs: ${data.settings.requestTimeoutMs}
-        upstreamConnectTimeoutMs: ${data.settings.upstreamConnectTimeoutMs}
-    events:
-      onSubmit:
-      - action: if
-        params:
-          condition: ${event.promptPolicy == 'full'}
-          then:
-          - id: saveCfm
-            action: overlay.open
-            params:
-              overlay:
-                type: modal
-                title: 确认启用完整保存
-                width: 480
-                content:
-                  type: Flex
-                  props:
-                    direction: vertical
-                    gap: middle
-                  children:
-                  - type: Text
-                    props:
-                      size: small
-                      text: 完整保存将原样留存 Prompt / Response 内容，可能包含用户敏感数据。
-                  - type: Text
-                    props:
-                      size: small
-                      type: secondary
-                      text: 请确认已评估合规风险；该变更将写入审计日志。
-                  - type: Flex
-                    props:
-                      justify: end
-                      gap: middle
-                    children:
-                    - type: Button
-                      props:
-                        text: 取消
-                      events:
-                        onClick:
-                        - action: overlay.close
-                    - type: Button
-                      props:
-                        text: 确认保存
-                        variant: primary
-                        danger: true
-                      events:
-                        onClick:
-                        - action: overlay.close
-                          params:
-                            payload:
-                              ok: true
-      - action: if
-        params:
-          condition: ${event.promptPolicy != 'full' || actions.saveCfm.ok}
-          then:
-          - id: saveResult
-            action: util.request
-            params:
-              method: PUT
-              url: /api/d/service-settings
-              body: ${event}
-          - action: if
-            params:
-              condition: ${actions.saveResult == null || actions.saveResult.ok == false}
-              then:
-              - action: message
-                params:
-                  messageType: error
-                  text: '${actions.saveResult != null && actions.saveResult.error != null ? actions.saveResult.error.message
-                    : ''保存失败''}'
-          - action: if
-            params:
-              condition: ${actions.saveResult != null && actions.saveResult.ok != false}
-              then:
-              - action: message
-                params:
-                  messageType: success
-                  text: 服务设置已保存，变更已写入审计日志
-              - action: reload
-                params:
-                  dataSource: settings
+      direction: vertical
+      gap: 14
+      className: ss-sections
     children:
-    - type: Flex
+    - type: Card
       props:
-        direction: vertical
-        gap: middle
+        className: gw-form-card ss-section
       children:
-      - type: Card
+      - type: Flex
         props:
-          title: 区域与展示
+          direction: vertical
+          gap: 2
+          className: ss-section-head
         children:
-        - type: Grid
+        - type: Text
           props:
-            columns: 2
-            gap: 16
+            text: 区域与展示
+            className: gw-section-title
+        - type: Text
+          props:
+            text: 控制台时区、默认语言与平台显示名称。
+            type: secondary
+            className: gw-section-desc
+      - type: Grid
+        props:
+          columns: 2
+          gap: 12
+          className: ss-grid
+        children:
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
           children:
-          - type: Field
+          - type: Flex
             props:
-              label: 控制台时区
-              required: true
-              description: 影响 Dashboard、运行管理、调用日志等页面的时间展示；底层存储仍为 UTC
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 控制台时区
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 影响 Dashboard、运行管理、调用日志等页面的时间展示；底层存储仍为 UTC。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value ss-value-mono
+              children:
+              - type: Text
+                props:
+                  text: Asia/Shanghai (UTC+8)
+                when: ${data.settings.timezone == 'Asia/Shanghai'}
+              - type: Text
+                props:
+                  text: Asia/Tokyo (UTC+9)
+                when: ${data.settings.timezone == 'Asia/Tokyo'}
+              - type: Text
+                props:
+                  text: Europe/London (UTC+0)
+                when: ${data.settings.timezone == 'Europe/London'}
+              - type: Text
+                props:
+                  text: America/New_York (UTC-5)
+                when: ${data.settings.timezone == 'America/New_York'}
+              - type: Text
+                props:
+                  text: UTC
+                when: ${data.settings.timezone == 'UTC'}
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: timezone
+                    editValue: ${data.settings.timezone}
+                    saving: false
+            when: ${state.editingKey != 'timezone'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
             children:
             - type: Select
               props:
-                name: timezone
-                className: w-full
+                value: ${state.editValue}
                 options:
                 - label: Asia/Shanghai (UTC+8)
                   value: Asia/Shanghai
@@ -153,50 +142,456 @@ body:
                   value: America/New_York
                 - label: UTC
                   value: UTC
-                rules:
-                - required: true
-                  message: 请选择控制台时区
-          - type: Field
+                allowClear: false
+                showSearch: false
+                controlClassName: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
+              props:
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      saving: true
+                  - id: saveTimezone
+                    action: util.request
+                    params:
+                      method: PUT
+                      url: /api/d/service-settings
+                      body:
+                        timezone: ${state.editValue}
+                  - action: setState
+                    params:
+                      saving: false
+                  - action: if
+                    params:
+                      condition: ${actions.saveTimezone == null || actions.saveTimezone.ok == false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: '${actions.saveTimezone != null && actions.saveTimezone.error != null ? actions.saveTimezone.error.message : ''保存失败''}'
+                  - action: if
+                    params:
+                      condition: ${actions.saveTimezone != null && actions.saveTimezone.ok != false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: success
+                          text: 控制台时区已更新
+                      - action: setState
+                        params:
+                          editingKey: ''
+                          editValue: null
+                          saving: false
+                      - action: reload
+                        params:
+                          dataSource: settings
+            when: ${state.editingKey == 'timezone'}
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
+          children:
+          - type: Flex
             props:
-              label: 默认语言
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 默认语言
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 控制台界面默认语言，用户可在外观与导航中调整。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value ss-value-mono
+              children:
+              - type: Text
+                props:
+                  text: 简体中文 (zh-CN)
+                when: ${data.settings.language == 'zh-CN'}
+              - type: Text
+                props:
+                  text: English (en-US)
+                when: ${data.settings.language == 'en-US'}
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: language
+                    editValue: ${data.settings.language}
+                    saving: false
+            when: ${state.editingKey != 'language'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
             children:
             - type: Select
               props:
-                name: language
-                className: w-full
+                value: ${state.editValue}
                 options:
                 - label: 简体中文 (zh-CN)
                   value: zh-CN
                 - label: English (en-US)
                   value: en-US
-          - type: Field
+                allowClear: false
+                showSearch: false
+                controlClassName: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
+              props:
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      saving: true
+                  - id: saveLanguage
+                    action: util.request
+                    params:
+                      method: PUT
+                      url: /api/d/service-settings
+                      body:
+                        language: ${state.editValue}
+                  - action: setState
+                    params:
+                      saving: false
+                  - action: if
+                    params:
+                      condition: ${actions.saveLanguage == null || actions.saveLanguage.ok == false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: '${actions.saveLanguage != null && actions.saveLanguage.error != null ? actions.saveLanguage.error.message : ''保存失败''}'
+                  - action: if
+                    params:
+                      condition: ${actions.saveLanguage != null && actions.saveLanguage.ok != false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: success
+                          text: 默认语言已更新
+                      - action: setState
+                        params:
+                          editingKey: ''
+                          editValue: null
+                          saving: false
+                      - action: reload
+                        params:
+                          dataSource: settings
+            when: ${state.editingKey == 'language'}
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
+          children:
+          - type: Flex
             props:
-              label: 平台显示名称
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 平台显示名称
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 浏览器标题、登录页与控制台品牌位展示的名称。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value
+              children:
+              - type: Text
+                props:
+                  text: ${data.settings.displayName}
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: displayName
+                    editValue: ${data.settings.displayName}
+                    saving: false
+            when: ${state.editingKey != 'displayName'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
             children:
             - type: Input
               props:
-                name: displayName
-                className: w-full
-                placeholder: 浏览器标题、登录页等展示名
-      - type: Card
+                value: ${state.editValue}
+                allowClear: false
+                className: ss-editor-control
+                placeholder: 浏览器标题、登录页等展示名（1–64 字符）
+                maxLength: 64
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
+              props:
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: if
+                    params:
+                      condition: ${state.editValue == null || state.editValue == ''}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: 平台显示名称不能为空
+                  - action: if
+                    params:
+                      condition: ${state.editValue != null && state.editValue != ''}
+                      then:
+                      - action: setState
+                        params:
+                          saving: true
+                      - id: saveDisplayName
+                        action: util.request
+                        params:
+                          method: PUT
+                          url: /api/d/service-settings
+                          body:
+                            displayName: ${state.editValue}
+                      - action: setState
+                        params:
+                          saving: false
+                      - action: if
+                        params:
+                          condition: ${actions.saveDisplayName == null || actions.saveDisplayName.ok == false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: error
+                              text: '${actions.saveDisplayName != null && actions.saveDisplayName.error != null ? actions.saveDisplayName.error.message : ''保存失败''}'
+                      - action: if
+                        params:
+                          condition: ${actions.saveDisplayName != null && actions.saveDisplayName.ok != false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: success
+                              text: 平台显示名称已更新
+                          - action: setState
+                            params:
+                              editingKey: ''
+                              editValue: null
+                              saving: false
+                          - action: reload
+                            params:
+                              dataSource: settings
+            when: ${state.editingKey == 'displayName'}
+    - type: Card
+      props:
+        className: gw-form-card ss-section
+      children:
+      - type: Flex
         props:
-          title: 计费与数值
+          direction: vertical
+          gap: 2
+          className: ss-section-head
         children:
-        - type: Grid
+        - type: Text
           props:
-            columns: 2
-            gap: 16
+            text: 计费与数值
+            className: gw-section-title
+        - type: Text
+          props:
+            text: 用量成本页与 Dashboard 的币种、金额精度和 Token 展示格式。
+            type: secondary
+            className: gw-section-desc
+      - type: Grid
+        props:
+          columns: 2
+          gap: 12
+          className: ss-grid
+        children:
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
           children:
-          - type: Field
+          - type: Flex
             props:
-              label: 计费币种
-              required: true
-              description: 用量与成本页、Dashboard 金额列据此展示；Model 定价可存多币种
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 计费币种
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 用量与成本页、Dashboard 金额列据此展示；Model 定价可存多币种。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value ss-value-mono
+              children:
+              - type: Text
+                props:
+                  text: USD
+                when: ${data.settings.currency == 'USD'}
+              - type: Text
+                props:
+                  text: CNY
+                when: ${data.settings.currency == 'CNY'}
+              - type: Text
+                props:
+                  text: EUR
+                when: ${data.settings.currency == 'EUR'}
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: currency
+                    editValue: ${data.settings.currency}
+                    saving: false
+            when: ${state.editingKey != 'currency'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
             children:
             - type: Select
               props:
-                name: currency
-                className: w-full
+                value: ${state.editValue}
                 options:
                 - label: USD
                   value: USD
@@ -204,56 +599,450 @@ body:
                   value: CNY
                 - label: EUR
                   value: EUR
-                rules:
-                - required: true
-                  message: 请选择计费币种
-          - type: Field
+                allowClear: false
+                showSearch: false
+                controlClassName: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
+              props:
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      saving: true
+                  - id: saveCurrency
+                    action: util.request
+                    params:
+                      method: PUT
+                      url: /api/d/service-settings
+                      body:
+                        currency: ${state.editValue}
+                  - action: setState
+                    params:
+                      saving: false
+                  - action: if
+                    params:
+                      condition: ${actions.saveCurrency == null || actions.saveCurrency.ok == false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: '${actions.saveCurrency != null && actions.saveCurrency.error != null ? actions.saveCurrency.error.message : ''保存失败''}'
+                  - action: if
+                    params:
+                      condition: ${actions.saveCurrency != null && actions.saveCurrency.ok != false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: success
+                          text: 计费币种已更新
+                      - action: setState
+                        params:
+                          editingKey: ''
+                          editValue: null
+                          saving: false
+                      - action: reload
+                        params:
+                          dataSource: settings
+            when: ${state.editingKey == 'currency'}
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
+          children:
+          - type: Flex
             props:
-              label: 金额小数位
-              description: 标准 / 计费 / 成本列与 Dashboard 金额的小数位
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 金额小数位
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 标准 / 计费 / 成本列与 Dashboard 金额的小数位。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value
+              children:
+              - type: Text
+                props:
+                  text: ${data.settings.currencyDecimals} 位
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: currencyDecimals
+                    editValue: ${data.settings.currencyDecimals}
+                    saving: false
+            when: ${state.editingKey != 'currencyDecimals'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
             children:
             - type: Select
               props:
-                name: currencyDecimals
-                className: w-full
+                value: ${state.editValue}
                 options:
-                - label: '2'
-                  value: '2'
-                - label: '4'
-                  value: '4'
-                - label: '6'
-                  value: '6'
-          - type: Field
-            props:
-              label: Token 默认显示
-              description: 运行管理用量页进入时的默认格式，用户可页内切换
-            children:
-            - type: RadioGroup
+                - label: 2 位
+                  value: 2
+                - label: 4 位
+                  value: 4
+                - label: 6 位
+                  value: 6
+                allowClear: false
+                showSearch: false
+                controlClassName: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
               props:
-                name: tokenDisplay
-                direction: horizontal
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      saving: true
+                  - id: saveCurrencyDecimals
+                    action: util.request
+                    params:
+                      method: PUT
+                      url: /api/d/service-settings
+                      body:
+                        currencyDecimals: ${state.editValue}
+                  - action: setState
+                    params:
+                      saving: false
+                  - action: if
+                    params:
+                      condition: ${actions.saveCurrencyDecimals == null || actions.saveCurrencyDecimals.ok == false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: '${actions.saveCurrencyDecimals != null && actions.saveCurrencyDecimals.error != null ? actions.saveCurrencyDecimals.error.message : ''保存失败''}'
+                  - action: if
+                    params:
+                      condition: ${actions.saveCurrencyDecimals != null && actions.saveCurrencyDecimals.ok != false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: success
+                          text: 金额小数位已更新
+                      - action: setState
+                        params:
+                          editingKey: ''
+                          editValue: null
+                          saving: false
+                      - action: reload
+                        params:
+                          dataSource: settings
+            when: ${state.editingKey == 'currencyDecimals'}
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
+          children:
+          - type: Flex
+            props:
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: Token 默认显示
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 用量与可用性页面进入时的默认格式，用户可在页内切换。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value
+              children:
+              - type: Text
+                props:
+                  text: 紧凑 (K/M/B)
+                when: ${data.settings.tokenDisplay == 'compact'}
+              - type: Text
+                props:
+                  text: 完整数字
+                when: ${data.settings.tokenDisplay == 'full'}
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: tokenDisplay
+                    editValue: ${data.settings.tokenDisplay}
+                    saving: false
+            when: ${state.editingKey != 'tokenDisplay'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
+            children:
+            - type: Select
+              props:
+                value: ${state.editValue}
                 options:
                 - label: 紧凑 (K/M/B)
                   value: compact
                 - label: 完整数字
                   value: full
-      - type: Card
+                allowClear: false
+                showSearch: false
+                controlClassName: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
+              props:
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      saving: true
+                  - id: saveTokenDisplay
+                    action: util.request
+                    params:
+                      method: PUT
+                      url: /api/d/service-settings
+                      body:
+                        tokenDisplay: ${state.editValue}
+                  - action: setState
+                    params:
+                      saving: false
+                  - action: if
+                    params:
+                      condition: ${actions.saveTokenDisplay == null || actions.saveTokenDisplay.ok == false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: '${actions.saveTokenDisplay != null && actions.saveTokenDisplay.error != null ? actions.saveTokenDisplay.error.message : ''保存失败''}'
+                  - action: if
+                    params:
+                      condition: ${actions.saveTokenDisplay != null && actions.saveTokenDisplay.ok != false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: success
+                          text: Token 默认显示已更新
+                      - action: setState
+                        params:
+                          editingKey: ''
+                          editValue: null
+                          saving: false
+                      - action: reload
+                        params:
+                          dataSource: settings
+            when: ${state.editingKey == 'tokenDisplay'}
+    - type: Card
+      props:
+        className: gw-form-card ss-section
+      children:
+      - type: Flex
         props:
-          title: 日期时间格式
+          direction: vertical
+          gap: 2
+          className: ss-section-head
         children:
-        - type: Grid
+        - type: Text
           props:
-            columns: 2
-            gap: 16
+            text: 日期时间格式
+            className: gw-section-title
+        - type: Text
+          props:
+            text: 控制台内日期与时间的默认展示格式。
+            type: secondary
+            className: gw-section-desc
+      - type: Grid
+        props:
+          columns: 2
+          gap: 12
+          className: ss-grid
+        children:
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
           children:
-          - type: Field
+          - type: Flex
             props:
-              label: 日期格式
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 日期格式
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 日期列与详情页时间字段的默认日期展示格式。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value ss-value-mono
+              children:
+              - type: Text
+                props:
+                  text: YYYY-MM-DD
+                when: ${data.settings.dateFormat == 'YYYY-MM-DD'}
+              - type: Text
+                props:
+                  text: DD/MM/YYYY
+                when: ${data.settings.dateFormat == 'DD/MM/YYYY'}
+              - type: Text
+                props:
+                  text: MM/DD/YYYY
+                when: ${data.settings.dateFormat == 'MM/DD/YYYY'}
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: dateFormat
+                    editValue: ${data.settings.dateFormat}
+                    saving: false
+            when: ${state.editingKey != 'dateFormat'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
             children:
             - type: Select
               props:
-                name: dateFormat
-                className: w-full
+                value: ${state.editValue}
                 options:
                 - label: YYYY-MM-DD
                   value: YYYY-MM-DD
@@ -261,176 +1050,1219 @@ body:
                   value: DD/MM/YYYY
                 - label: MM/DD/YYYY
                   value: MM/DD/YYYY
-          - type: Field
+                allowClear: false
+                showSearch: false
+                controlClassName: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
+              props:
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      saving: true
+                  - id: saveDateFormat
+                    action: util.request
+                    params:
+                      method: PUT
+                      url: /api/d/service-settings
+                      body:
+                        dateFormat: ${state.editValue}
+                  - action: setState
+                    params:
+                      saving: false
+                  - action: if
+                    params:
+                      condition: ${actions.saveDateFormat == null || actions.saveDateFormat.ok == false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: '${actions.saveDateFormat != null && actions.saveDateFormat.error != null ? actions.saveDateFormat.error.message : ''保存失败''}'
+                  - action: if
+                    params:
+                      condition: ${actions.saveDateFormat != null && actions.saveDateFormat.ok != false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: success
+                          text: 日期格式已更新
+                      - action: setState
+                        params:
+                          editingKey: ''
+                          editValue: null
+                          saving: false
+                      - action: reload
+                        params:
+                          dataSource: settings
+            when: ${state.editingKey == 'dateFormat'}
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
+          children:
+          - type: Flex
             props:
-              label: 时间格式
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 时间格式
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 调用日志、审计日志等时间字段的默认时间展示格式。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value ss-value-mono
+              children:
+              - type: Text
+                props:
+                  text: HH:mm:ss (24h)
+                when: ${data.settings.timeFormat == 'HH:mm:ss'}
+              - type: Text
+                props:
+                  text: hh:mm:ss A (12h)
+                when: ${data.settings.timeFormat == 'hh:mm:ss A'}
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: timeFormat
+                    editValue: ${data.settings.timeFormat}
+                    saving: false
+            when: ${state.editingKey != 'timeFormat'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
             children:
             - type: Select
               props:
-                name: timeFormat
-                className: w-full
+                value: ${state.editValue}
                 options:
                 - label: HH:mm:ss (24h)
                   value: HH:mm:ss
                 - label: hh:mm:ss A (12h)
                   value: hh:mm:ss A
-      - type: Card
+                allowClear: false
+                showSearch: false
+                controlClassName: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
+              props:
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      saving: true
+                  - id: saveTimeFormat
+                    action: util.request
+                    params:
+                      method: PUT
+                      url: /api/d/service-settings
+                      body:
+                        timeFormat: ${state.editValue}
+                  - action: setState
+                    params:
+                      saving: false
+                  - action: if
+                    params:
+                      condition: ${actions.saveTimeFormat == null || actions.saveTimeFormat.ok == false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: '${actions.saveTimeFormat != null && actions.saveTimeFormat.error != null ? actions.saveTimeFormat.error.message : ''保存失败''}'
+                  - action: if
+                    params:
+                      condition: ${actions.saveTimeFormat != null && actions.saveTimeFormat.ok != false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: success
+                          text: 时间格式已更新
+                      - action: setState
+                        params:
+                          editingKey: ''
+                          editValue: null
+                          saving: false
+                      - action: reload
+                        params:
+                          dataSource: settings
+            when: ${state.editingKey == 'timeFormat'}
+    - type: Card
+      props:
+        className: gw-form-card ss-section
+      children:
+      - type: Flex
         props:
-          title: 日志与合规（平台默认）
+          direction: vertical
+          gap: 2
+          className: ss-section-head
         children:
-        - type: Grid
+        - type: Text
           props:
-            columns: 2
-            gap: 16
+            text: 日志与合规
+            className: gw-section-title
+        - type: Text
+          props:
+            text: 调用日志内容留存策略与保留周期；可在单个网关入口上覆盖。
+            type: secondary
+            className: gw-section-desc
+      - type: Grid
+        props:
+          columns: 2
+          gap: 12
+          className: ss-grid
+        children:
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
           children:
-          - type: Field
+          - type: Flex
             props:
-              label: Prompt/Response 保存策略
-              required: true
-              description: 调用日志详情 Tab 按此策略展示；P1 支持按 Client 覆盖
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: Prompt/Response 保存策略
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 调用日志详情按此策略展示；可在单个网关入口上覆盖。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value
+              children:
+              - type: Text
+                props:
+                  text: 不保存
+                when: ${data.settings.promptPolicy == 'none'}
+              - type: Text
+                props:
+                  text: 仅元数据
+                when: ${data.settings.promptPolicy == 'meta'}
+              - type: Text
+                props:
+                  text: 完整保存
+                when: ${data.settings.promptPolicy == 'full'}
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: promptPolicy
+                    editValue: ${data.settings.promptPolicy}
+                    saving: false
+            when: ${state.editingKey != 'promptPolicy'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
             children:
             - type: Select
               props:
-                name: promptPolicy
-                className: w-full
+                value: ${state.editValue}
                 options:
                 - label: 不保存
                   value: none
-                - label: 脱敏保存
-                  value: masked
-                - label: 抽样保存
-                  value: sampling
+                - label: 仅元数据
+                  value: meta
                 - label: 完整保存
                   value: full
-                rules:
-                - required: true
-                  message: 请选择Prompt/Response 保存策略
-          - type: Field
-            props:
-              label: 调用日志保留天数
-              description: Runtime 每日清理超期行（启动 10 分钟后首跑，周期 1 天）
-            children:
+                allowClear: false
+                showSearch: false
+                controlClassName: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
             - type: Flex
               props:
                 align: center
                 gap: small
+                className: ss-editor-actions
               children:
-              - type: NumberInput
+              - type: Button
                 props:
-                  name: logRetentionDays
-                  className: w-full
-                  min: 1
-                  precision: 0
-                  style:
-                    flex: 1
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: if
+                    params:
+                      condition: ${state.editValue == 'full'}
+                      then:
+                      - id: promptCfm
+                        action: overlay.open
+                        params:
+                          overlay:
+                            type: modal
+                            title: 确认启用完整保存
+                            width: 480
+                            content:
+                              type: Flex
+                              props:
+                                direction: vertical
+                                gap: middle
+                              children:
+                              - type: Text
+                                props:
+                                  text: 完整保存将原样留存 Prompt / Response 内容，可能包含用户敏感数据。
+                                  size: small
+                              - type: Text
+                                props:
+                                  text: 请确认已评估合规风险；该变更将写入审计日志。
+                                  size: small
+                                  type: secondary
+                              - type: Flex
+                                props:
+                                  justify: end
+                                  gap: middle
+                                children:
+                                - type: Button
+                                  props:
+                                    text: 取消
+                                  events:
+                                    onClick:
+                                    - action: overlay.close
+                                - type: Button
+                                  props:
+                                    text: 确认保存
+                                    variant: primary
+                                    danger: true
+                                  events:
+                                    onClick:
+                                    - action: overlay.close
+                                      params:
+                                        payload:
+                                          ok: true
+                  - action: if
+                    params:
+                      condition: ${state.editValue != 'full' || (actions.promptCfm != null && actions.promptCfm.ok == true)}
+                      then:
+                      - action: setState
+                        params:
+                          saving: true
+                      - id: savePromptPolicy
+                        action: util.request
+                        params:
+                          method: PUT
+                          url: /api/d/service-settings
+                          body:
+                            promptPolicy: ${state.editValue}
+                      - action: setState
+                        params:
+                          saving: false
+                      - action: if
+                        params:
+                          condition: ${actions.savePromptPolicy == null || actions.savePromptPolicy.ok == false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: error
+                              text: '${actions.savePromptPolicy != null && actions.savePromptPolicy.error != null ? actions.savePromptPolicy.error.message : ''保存失败''}'
+                      - action: if
+                        params:
+                          condition: ${actions.savePromptPolicy != null && actions.savePromptPolicy.ok != false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: success
+                              text: Prompt/Response 保存策略已更新
+                          - action: setState
+                            params:
+                              editingKey: ''
+                              editValue: null
+                              saving: false
+                          - action: reload
+                            params:
+                              dataSource: settings
+            when: ${state.editingKey == 'promptPolicy'}
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
+          children:
+          - type: Flex
+            props:
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 调用日志保留天数
+                className: ss-item-label
+            - type: Text
+              props:
+                text: Runtime 每日清理超期日志；保留周期到期后详情不可查看。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value
+              children:
               - type: Text
                 props:
-                  text: 天
-                  type: secondary
-      - type: Card
-        props:
-          title: 运行默认值
-        children:
-        - type: Grid
-          props:
-            columns: 2
-            gap: 16
-          children:
-          - type: Field
+                  text: ${data.settings.logRetentionDays} 天
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: logRetentionDays
+                    editValue: ${data.settings.logRetentionDays}
+                    saving: false
+            when: ${state.editingKey != 'logRetentionDays'}
+          - type: Flex
             props:
-              label: 默认请求超时 (ms)
-              description: Provider 未单独设置 Timeout 时的全局默认（Runtime 转发读取超时）
+              align: center
+              gap: small
+              className: ss-editor
             children:
             - type: NumberInput
               props:
-                name: requestTimeoutMs
-                className: w-full
-                min: 1000
+                value: ${state.editValue}
+                min: 1
                 precision: 0
-          - type: Field
+                step: 1
+                allowClear: false
+                className: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
+              props:
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: if
+                    params:
+                      condition: ${state.editValue == null || state.editValue < 1}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: 调用日志保留天数至少为 1 天
+                  - action: if
+                    params:
+                      condition: ${state.editValue != null && state.editValue >= 1}
+                      then:
+                      - action: setState
+                        params:
+                          saving: true
+                      - id: saveLogRetentionDays
+                        action: util.request
+                        params:
+                          method: PUT
+                          url: /api/d/service-settings
+                          body:
+                            logRetentionDays: ${state.editValue}
+                      - action: setState
+                        params:
+                          saving: false
+                      - action: if
+                        params:
+                          condition: ${actions.saveLogRetentionDays == null || actions.saveLogRetentionDays.ok == false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: error
+                              text: '${actions.saveLogRetentionDays != null && actions.saveLogRetentionDays.error != null ? actions.saveLogRetentionDays.error.message : ''保存失败''}'
+                      - action: if
+                        params:
+                          condition: ${actions.saveLogRetentionDays != null && actions.saveLogRetentionDays.ok != false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: success
+                              text: 调用日志保留天数已更新
+                          - action: setState
+                            params:
+                              editingKey: ''
+                              editValue: null
+                              saving: false
+                          - action: reload
+                            params:
+                              dataSource: settings
+            when: ${state.editingKey == 'logRetentionDays'}
+    - type: Card
+      props:
+        className: gw-form-card ss-section
+      children:
+      - type: Flex
+        props:
+          direction: vertical
+          gap: 2
+          className: ss-section-head
+        children:
+        - type: Text
+          props:
+            text: 运行默认值
+            className: gw-section-title
+        - type: Text
+          props:
+            text: 上游未单独配置超时时的全局默认值。
+            type: secondary
+            className: gw-section-desc
+      - type: Grid
+        props:
+          columns: 2
+          gap: 12
+          className: ss-grid
+        children:
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
+          children:
+          - type: Flex
             props:
-              label: 上游连接超时 (ms)
-              description: Runtime 转发与调试台共用的连接超时
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 默认请求超时
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 上游未单独设置 Timeout 时，Runtime 转发读取的全局默认超时。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value
+              children:
+              - type: Text
+                props:
+                  text: ${data.settings.requestTimeoutMs} ms
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: requestTimeoutMs
+                    editValue: ${data.settings.requestTimeoutMs}
+                    saving: false
+            when: ${state.editingKey != 'requestTimeoutMs'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
             children:
             - type: NumberInput
               props:
-                name: upstreamConnectTimeoutMs
-                className: w-full
+                value: ${state.editValue}
                 min: 1000
                 precision: 0
-      - type: Card
-        props:
-          title: 调试台限域（Console 内数据面模拟）
-        children:
-        - type: Grid
-          props:
-            columns: 2
-            gap: 16
-          children:
-          - type: Field
-            props:
-              label: 允许调试调用
-              required: true
-              description: 关闭后调试台四条链路整体拒绝（403）；调试会产生真实上游调用与费用
-            children:
-            - type: RadioGroup
+                step: 1
+                allowClear: false
+                className: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
               props:
-                name: debugInvokeEnabled
-                direction: horizontal
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: if
+                    params:
+                      condition: ${state.editValue == null || state.editValue < 1000}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: 默认请求超时不能小于 1000 ms
+                  - action: if
+                    params:
+                      condition: ${state.editValue != null && state.editValue >= 1000}
+                      then:
+                      - action: setState
+                        params:
+                          saving: true
+                      - id: saveRequestTimeoutMs
+                        action: util.request
+                        params:
+                          method: PUT
+                          url: /api/d/service-settings
+                          body:
+                            requestTimeoutMs: ${state.editValue}
+                      - action: setState
+                        params:
+                          saving: false
+                      - action: if
+                        params:
+                          condition: ${actions.saveRequestTimeoutMs == null || actions.saveRequestTimeoutMs.ok == false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: error
+                              text: '${actions.saveRequestTimeoutMs != null && actions.saveRequestTimeoutMs.error != null ? actions.saveRequestTimeoutMs.error.message : ''保存失败''}'
+                      - action: if
+                        params:
+                          condition: ${actions.saveRequestTimeoutMs != null && actions.saveRequestTimeoutMs.ok != false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: success
+                              text: 默认请求超时已更新
+                          - action: setState
+                            params:
+                              editingKey: ''
+                              editValue: null
+                              saving: false
+                          - action: reload
+                            params:
+                              dataSource: settings
+            when: ${state.editingKey == 'requestTimeoutMs'}
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
+          children:
+          - type: Flex
+            props:
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 上游连接超时
+                className: ss-item-label
+            - type: Text
+              props:
+                text: Runtime 转发建立上游连接时的超时时间。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value
+              children:
+              - type: Text
+                props:
+                  text: ${data.settings.upstreamConnectTimeoutMs} ms
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: upstreamConnectTimeoutMs
+                    editValue: ${data.settings.upstreamConnectTimeoutMs}
+                    saving: false
+            when: ${state.editingKey != 'upstreamConnectTimeoutMs'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
+            children:
+            - type: NumberInput
+              props:
+                value: ${state.editValue}
+                min: 1000
+                precision: 0
+                step: 1
+                allowClear: false
+                className: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
+              props:
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: if
+                    params:
+                      condition: ${state.editValue == null || state.editValue < 1000}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: 上游连接超时不能小于 1000 ms
+                  - action: if
+                    params:
+                      condition: ${state.editValue != null && state.editValue >= 1000}
+                      then:
+                      - action: setState
+                        params:
+                          saving: true
+                      - id: saveUpstreamConnectTimeoutMs
+                        action: util.request
+                        params:
+                          method: PUT
+                          url: /api/d/service-settings
+                          body:
+                            upstreamConnectTimeoutMs: ${state.editValue}
+                      - action: setState
+                        params:
+                          saving: false
+                      - action: if
+                        params:
+                          condition: ${actions.saveUpstreamConnectTimeoutMs == null || actions.saveUpstreamConnectTimeoutMs.ok == false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: error
+                              text: '${actions.saveUpstreamConnectTimeoutMs != null && actions.saveUpstreamConnectTimeoutMs.error != null ? actions.saveUpstreamConnectTimeoutMs.error.message : ''保存失败''}'
+                      - action: if
+                        params:
+                          condition: ${actions.saveUpstreamConnectTimeoutMs != null && actions.saveUpstreamConnectTimeoutMs.ok != false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: success
+                              text: 上游连接超时已更新
+                          - action: setState
+                            params:
+                              editingKey: ''
+                              editValue: null
+                              saving: false
+                          - action: reload
+                            params:
+                              dataSource: settings
+            when: ${state.editingKey == 'upstreamConnectTimeoutMs'}
+    - type: Card
+      props:
+        className: gw-form-card ss-section
+      children:
+      - type: Flex
+        props:
+          direction: vertical
+          gap: 2
+          className: ss-section-head
+        children:
+        - type: Text
+          props:
+            text: 调试台限域
+            className: gw-section-title
+        - type: Text
+          props:
+            text: 控制 Console 内调试调用的开关与每日额度。
+            type: secondary
+            className: gw-section-desc
+      - type: Grid
+        props:
+          columns: 2
+          gap: 12
+          className: ss-grid
+        children:
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
+          children:
+          - type: Flex
+            props:
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 允许调试调用
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 关闭后调试入口整体拒绝调用（403）；开启后会产生真实上游调用与费用。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value
+              children:
+              - type: Text
+                props:
+                  text: 开启
+                when: ${data.settings.debugInvokeEnabled == true}
+              - type: Text
+                props:
+                  text: 关闭
+                when: ${data.settings.debugInvokeEnabled != true}
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: debugInvokeEnabled
+                    editValue: ${data.settings.debugInvokeEnabled}
+                    saving: false
+            when: ${state.editingKey != 'debugInvokeEnabled'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
+            children:
+            - type: Select
+              props:
+                value: ${state.editValue}
                 options:
                 - label: 开启
-                  value: 'true'
+                  value: true
                 - label: 关闭
-                  value: 'false'
-          - type: Field
-            props:
-              label: 调试日配额
-              description: 当日 source=DEBUG 调用达到上限后拒绝（429）；-1 表示不限量
-            children:
+                  value: false
+                allowClear: false
+                showSearch: false
+                controlClassName: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
             - type: Flex
               props:
                 align: center
                 gap: small
+                className: ss-editor-actions
               children:
-              - type: NumberInput
+              - type: Button
                 props:
-                  name: debugDailyQuota
-                  className: w-full
-                  min: -1
-                  precision: 0
-                  style:
-                    flex: 1
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      saving: true
+                  - id: saveDebugInvokeEnabled
+                    action: util.request
+                    params:
+                      method: PUT
+                      url: /api/d/service-settings
+                      body:
+                        debugInvokeEnabled: ${state.editValue}
+                  - action: setState
+                    params:
+                      saving: false
+                  - action: if
+                    params:
+                      condition: ${actions.saveDebugInvokeEnabled == null || actions.saveDebugInvokeEnabled.ok == false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: '${actions.saveDebugInvokeEnabled != null && actions.saveDebugInvokeEnabled.error != null ? actions.saveDebugInvokeEnabled.error.message : ''保存失败''}'
+                  - action: if
+                    params:
+                      condition: ${actions.saveDebugInvokeEnabled != null && actions.saveDebugInvokeEnabled.ok != false}
+                      then:
+                      - action: message
+                        params:
+                          messageType: success
+                          text: 允许调试调用已更新
+                      - action: setState
+                        params:
+                          editingKey: ''
+                          editValue: null
+                          saving: false
+                      - action: reload
+                        params:
+                          dataSource: settings
+            when: ${state.editingKey == 'debugInvokeEnabled'}
+        - type: Flex
+          props:
+            className: ss-item
+            direction: vertical
+            gap: 8
+          children:
+          - type: Flex
+            props:
+              direction: vertical
+              gap: 2
+              className: ss-item-main
+            children:
+            - type: Text
+              props:
+                text: 调试日配额
+                className: ss-item-label
+            - type: Text
+              props:
+                text: 当日 source=DEBUG 调用达到上限后拒绝（429）；-1 表示不限量。
+                type: secondary
+                className: ss-item-desc
+          - type: Flex
+            props:
+              justify: space-between
+              align: center
+              gap: small
+              className: ss-item-foot
+            children:
+            - type: Flex
+              props:
+                align: center
+                className: ss-value
+              children:
               - type: Text
                 props:
-                  text: 次 / 日
-                  type: secondary
-    - type: Flex
-      props:
-        justify: end
-        gap: middle
-        className: mt-4
-      children:
-      - type: Button
-        props:
-          text: 取消
-          icon: x
-        events:
-          onClick:
-          - action: reload
-            params:
-              dataSource: settings
-          - action: form.setValues
-            params:
-              values: ${data.settings}
-          - action: message
-            params:
-              messageType: info
-              text: 已放弃修改，还原为当前生效配置
-      - type: Button
-        props:
-          text: 保存
-          icon: check-circle
-          variant: primary
-          submit: true
+                  text: 不限量
+                when: ${data.settings.debugDailyQuota == -1}
+              - type: Text
+                props:
+                  text: ${data.settings.debugDailyQuota} 次 / 日
+                when: ${data.settings.debugDailyQuota != -1}
+            - type: Button
+              props:
+                text: 修改
+                variant: default
+                size: small
+                icon: pencil
+              events:
+                onClick:
+                - action: setState
+                  params:
+                    editingKey: debugDailyQuota
+                    editValue: ${data.settings.debugDailyQuota}
+                    saving: false
+            when: ${state.editingKey != 'debugDailyQuota'}
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              className: ss-editor
+            children:
+            - type: NumberInput
+              props:
+                value: ${state.editValue}
+                min: -1
+                precision: 0
+                step: 1
+                allowClear: false
+                className: ss-editor-control
+              events:
+                onChange:
+                - action: setState
+                  params:
+                    editValue: ${event}
+            - type: Flex
+              props:
+                align: center
+                gap: small
+                className: ss-editor-actions
+              children:
+              - type: Button
+                props:
+                  text: 取消
+                  variant: default
+                  size: small
+                events:
+                  onClick:
+                  - action: setState
+                    params:
+                      editingKey: ''
+                      editValue: null
+                      saving: false
+              - type: Button
+                props:
+                  text: 保存
+                  variant: primary
+                  size: small
+                  loading: ${state.saving}
+                events:
+                  onClick:
+                  - action: if
+                    params:
+                      condition: ${state.editValue == null || state.editValue < -1}
+                      then:
+                      - action: message
+                        params:
+                          messageType: error
+                          text: 调试日配额不能小于 -1（-1 表示不限量）
+                  - action: if
+                    params:
+                      condition: ${state.editValue != null && state.editValue >= -1}
+                      then:
+                      - action: setState
+                        params:
+                          saving: true
+                      - id: saveDebugDailyQuota
+                        action: util.request
+                        params:
+                          method: PUT
+                          url: /api/d/service-settings
+                          body:
+                            debugDailyQuota: ${state.editValue}
+                      - action: setState
+                        params:
+                          saving: false
+                      - action: if
+                        params:
+                          condition: ${actions.saveDebugDailyQuota == null || actions.saveDebugDailyQuota.ok == false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: error
+                              text: '${actions.saveDebugDailyQuota != null && actions.saveDebugDailyQuota.error != null ? actions.saveDebugDailyQuota.error.message : ''保存失败''}'
+                      - action: if
+                        params:
+                          condition: ${actions.saveDebugDailyQuota != null && actions.saveDebugDailyQuota.ok != false}
+                          then:
+                          - action: message
+                            params:
+                              messageType: success
+                              text: 调试日配额已更新
+                          - action: setState
+                            params:
+                              editingKey: ''
+                              editValue: null
+                              saving: false
+                          - action: reload
+                            params:
+                              dataSource: settings
+            when: ${state.editingKey == 'debugDailyQuota'}
+    when: ${data.settings != null}
 access:
   type: public

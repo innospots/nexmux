@@ -54,7 +54,7 @@ const ROUTE_METRICS: Record<string, RouteMetricSeed> = {
 const ENTRANCES: Record<string, RouteGroupEntranceVo> = {
   'mobile-app': {
     code: 'mobile-app',
-    name: '移动 App 网关入口',
+    name: '移动 App 网关',
     customerName: '星河科技',
     gatewayTypeLabel: 'OpenAI Chat',
     entryUrl: 'https://api.nexmux.local/gw/mobile-app/v1',
@@ -63,7 +63,7 @@ const ENTRANCES: Record<string, RouteGroupEntranceVo> = {
   },
   'web-portal': {
     code: 'web-portal',
-    name: 'Web 门户网关入口',
+    name: 'Web 门户网关',
     customerName: '星河科技',
     gatewayTypeLabel: 'OpenAI Responses',
     entryUrl: 'https://api.nexmux.local/gw/web-portal/v1',
@@ -72,7 +72,7 @@ const ENTRANCES: Record<string, RouteGroupEntranceVo> = {
   },
   'agent-bot': {
     code: 'agent-bot',
-    name: 'Agent 机器人网关入口',
+    name: 'Agent 机器人网关',
     customerName: '轻舟数据',
     gatewayTypeLabel: 'OpenAI Chat',
     entryUrl: 'https://api.nexmux.local/gw/agent-bot/v1',
@@ -81,7 +81,7 @@ const ENTRANCES: Record<string, RouteGroupEntranceVo> = {
   },
   'data-job': {
     code: 'data-job',
-    name: '数据批处理网关入口',
+    name: '数据批处理网关',
     customerName: '轻舟数据',
     gatewayTypeLabel: 'OpenAI Embeddings',
     entryUrl: 'https://api.nexmux.local/gw/data-job/v1',
@@ -166,7 +166,7 @@ export function createRouteGroupsFixture(): {
     {
       id: 'dec-7f3a91c2',
       time: '12-28 15:42:18',
-      gatewayEntrance: '移动 App 网关入口',
+      gatewayEntrance: '移动 App 网关',
       customerName: '星河科技',
       routeGroupCode: 'enterprise-general',
       routeGroupName: '企业通用对话',
@@ -187,7 +187,7 @@ export function createRouteGroupsFixture(): {
     {
       id: 'dec-6d2b70aa',
       time: '12-28 15:41:52',
-      gatewayEntrance: 'Web 门户网关入口',
+      gatewayEntrance: 'Web 门户网关',
       customerName: '星河科技',
       routeGroupCode: 'finance-prod',
       routeGroupName: '金融生产高可用',
@@ -208,7 +208,7 @@ export function createRouteGroupsFixture(): {
     {
       id: 'dec-5a8c04e1',
       time: '12-28 15:41:06',
-      gatewayEntrance: 'Agent 机器人网关入口',
+      gatewayEntrance: 'Agent 机器人网关',
       customerName: '轻舟数据',
       routeGroupCode: 'cost-efficiency',
       routeGroupName: '成本优先测试',
@@ -229,7 +229,7 @@ export function createRouteGroupsFixture(): {
     {
       id: 'dec-4c19d9b0',
       time: '12-28 15:40:37',
-      gatewayEntrance: 'Web 门户网关入口',
+      gatewayEntrance: 'Web 门户网关',
       customerName: '星河科技',
       routeGroupCode: 'finance-prod',
       routeGroupName: '金融生产高可用',
@@ -250,7 +250,7 @@ export function createRouteGroupsFixture(): {
     {
       id: 'dec-3b07c6f4',
       time: '12-28 15:39:58',
-      gatewayEntrance: 'Agent 机器人网关入口',
+      gatewayEntrance: 'Agent 机器人网关',
       customerName: '轻舟数据',
       routeGroupCode: 'cost-efficiency',
       routeGroupName: '成本优先测试',
@@ -387,7 +387,7 @@ export function createRouteGroupsFixture(): {
       code: 'code-assistant',
       name: '研发代码助手',
       customerName: '内部研发团队',
-      description: '代码审查与研发辅助路由组，按最快响应优先，当前尚未绑定网关入口。',
+      description: '代码审查与研发辅助路由组，按最快响应优先，当前尚未绑定网关。',
       strategy: 'FASTEST',
       strategyLabel: '最快响应',
       strategySummary: '最快响应 · 按 P95 延迟与可用性排序',
@@ -403,14 +403,14 @@ export function createRouteGroupsFixture(): {
       gatewayEntrances: [],
       entranceCodes: [],
       entranceCount: 0,
-      entranceSummary: '未绑定网关入口',
+      entranceSummary: '未绑定网关',
       primaryRouteCode: 'code-review',
       fallbackRouteCode: '',
       entranceCode: '',
       metrics: metrics({ requests: 0, successRate: 0, avgLatency: 0, p95Latency: 0, tokens: '—', cost: '$0.00', failovers: 0, failoverRate: '—' }),
       health: 'healthy',
       healthLabel: '待发布',
-      healthSummary: '路由组尚未发布，绑定网关入口后即可对外提供调用',
+      healthSummary: '路由组尚未发布，绑定网关后即可对外提供调用',
       lastDecisionAt: '—',
       decisions: [],
       tags: ['coding', 'draft'],

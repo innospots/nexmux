@@ -3,12 +3,14 @@ page:
   id: provider-usage
   title: 供应商用量
   name: providerUsage
-  description: 运行管理 / 供应商用量：按上游供应商统计用量与成本
+  description: 观测监控 / 供应商用量：按上游供应商统计请求、Token、成本与质量指标
 state:
   tokenMode: compact
+  rangePreset: '7'
   range:
-    start: 2026-09-22
-    end: 2026-09-28
+    start: '2026-12-24'
+    end: '2026-12-30'
+  trendMetric: requests
 dataSources:
   usage:
     type: http
@@ -28,6 +30,8 @@ dataSources:
 lifecycle:
   onInit:
   - action: util.defaultRange
+    params:
+      days: 7
   - action: reload
     params:
       dataSource: usage
@@ -41,142 +45,368 @@ lifecycle:
           tokenMode: '${data.settings.tokenDisplay == ''full'' ? ''raw'' : ''compact''}'
 body:
   type: Page
+  props:
+    className: cl-page
   children:
   - type: PageHeader
     props:
       title: 供应商用量
-      description: 按上游供应商统计用量与成本
+      description: 按上游供应商统计请求、Token、成本与质量指标。
+    children:
+    - type: Button
+      props:
+        text: 刷新
+        icon: refresh
+        size: small
+      events:
+        onClick:
+        - action: reload
+          params:
+            dataSource: usage
+        - action: message
+          params:
+            messageType: success
+            text: 供应商用量已刷新
+  - type: Flex
+    props:
+      align: center
+      gap: small
+      style:
+        flexWrap: wrap
+      className: usage-filter-row
+    children:
+    - type: ChipFilter
+      props:
+        mode: single
+        value: ${state.rangePreset}
+        items:
+        - value: today
+          text: 今天
+        - value: yesterday
+          text: 昨日
+        - value: '7'
+          text: 近 7 天
+        - value: '14'
+          text: 近 14 天
+      events:
+        onChange:
+        - action: setState
+          params:
+            rangePreset: ${event}
+        - action: if
+          params:
+            condition: ${event == 'today'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 1
+                key: range
+            - action: reload
+              params:
+                dataSource: usage
+        - action: if
+          params:
+            condition: ${event == 'yesterday'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 1
+                offset: 1
+                key: range
+            - action: reload
+              params:
+                dataSource: usage
+        - action: if
+          params:
+            condition: ${event == '7'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 7
+                key: range
+            - action: reload
+              params:
+                dataSource: usage
+        - action: if
+          params:
+            condition: ${event == '14'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 14
+                key: range
+            - action: reload
+              params:
+                dataSource: usage
+    - type: DatePicker
+      props:
+        mode: range
+        value: ${state.range}
+        placeholder: 选择时间范围
+        style:
+          width: 300
+        presets:
+        - label: 今天
+          days: 1
+        - key: thisWeek
+        - key: thisMonth
+        - label: 近3天
+          days: 3
+        - label: 近7天
+          days: 7
+        - label: 近14天
+          days: 14
+        - label: 近30天
+          days: 30
+      events:
+        onChange:
+        - action: setState
+          condition: ${event}
+          params:
+            range: ${event}
+            rangePreset: custom
+        - action: reload
+          condition: ${event}
+          params:
+            dataSource: usage
+  - type: Grid
+    props:
+      columns: 4
+      gap: 16
+      className: rm-summary-grid
+    children:
+    - type: Card
+      props:
+        className: stat-card
+      children:
+      - type: Flex
+        props:
+          justify: space-between
+          align: start
+        children:
+        - type: Statistic
+          props:
+            title: 请求总量
+            value: ${data.usage.summary.requestsText}
+        - type: Icon
+          props:
+            name: chart
+            size: lg
+            className: stat-card-icon
+      - type: Typography
+        props:
+          variant: muted
+          text: 覆盖 ${data.usage.summary.entityCount} 家供应商
+    - type: Card
+      props:
+        className: stat-card
+      children:
+      - type: Flex
+        props:
+          justify: space-between
+          align: start
+        children:
+        - type: Statistic
+          props:
+            title: 计费成本
+            value: ${data.usage.summary.cost}
+        - type: Icon
+          props:
+            name: credit-card
+            size: lg
+            className: stat-card-icon
+      - type: Typography
+        props:
+          variant: muted
+          text: 标准 ${data.usage.summary.standard} · 计费 ${data.usage.summary.billed}
+    - type: Card
+      props:
+        className: stat-card
+      children:
+      - type: Flex
+        props:
+          justify: space-between
+          align: start
+        children:
+        - type: Statistic
+          props:
+            title: Token 用量
+            value: ${data.usage.summary.tokensText}
+        - type: Icon
+          props:
+            name: layers
+            size: lg
+            className: stat-card-icon
+      - type: Typography
+        props:
+          variant: muted
+          text: 输入 ${data.usage.summary.inputTokensText} · 输出 ${data.usage.summary.outputTokensText}
+    - type: Card
+      props:
+        className: stat-card
+      children:
+      - type: Flex
+        props:
+          justify: space-between
+          align: start
+        children:
+        - type: Statistic
+          props:
+            title: 平均延迟
+            value: ${data.usage.summary.avgLatencyText}
+        - type: Icon
+          props:
+            name: clock
+            size: lg
+            className: stat-card-icon
+      - type: Typography
+        props:
+          variant: muted
+          text: TTFT ${data.usage.summary.ttftText} · 成功率 ${data.usage.summary.successRateText}
   - type: Card
+    props:
+      className: gw-form-card
     children:
     - type: Flex
       props:
         justify: space-between
-        align: center
+        align: flex-start
         gap: middle
         style:
           flexWrap: wrap
       children:
       - type: Flex
         props:
-          align: center
-          gap: middle
+          direction: vertical
+          gap: 2
         children:
         - type: Text
           props:
-            text: 时间范围 (UTC)
-            strong: true
-        - type: DatePicker
+            text: 用量走势
+            className: gw-section-title
+        - type: Text
           props:
-            mode: range
-            value: ${state.range}
-            placeholder: 选择时间范围
-            presets:
-            - label: 今天
-              days: 1
-            - key: thisWeek
-            - key: thisMonth
-            - label: 近3天
-              days: 3
-            - label: 近7天
-              days: 7
-            - label: 近14天
-              days: 14
-            - label: 近30天
-              days: 30
-            style:
-              width: 280
-          events:
-            onChange:
-            - action: setState
-              condition: ${event}
-              params:
-                range: ${event}
-            - action: reload
-              params:
-                dataSource: usage
-              condition: ${event}
+            text: 按日展示所选时间范围内各供应商的请求量、Token 与成本变化。
+            type: secondary
+            className: gw-section-desc
+      - type: ToggleGroup
+        props:
+          value: ${state.trendMetric}
+          options:
+          - label: 请求量
+            value: requests
+          - label: Token
+            value: tokens
+          - label: 成本
+            value: cost
+        events:
+          onChange:
+          - action: setState
+            condition: ${event}
+            params:
+              trendMetric: ${event}
+    - type: AreaChart
+      props:
+        data: ${data.usage.trendSeries.data[state.trendMetric]}
+        xKey: date
+        yKeys: ${data.usage.trendSeries.keys}
+        smooth: true
+        style:
+          height: 300
+  - type: Grid
+    props:
+      columns: 2
+      gap: 16
+    children:
+    - type: Card
+      props:
+        className: gw-form-card
+      children:
       - type: Flex
         props:
-          align: center
-          gap: small
+          direction: vertical
+          gap: 2
         children:
         - type: Text
           props:
-            text: Token 显示
-            type: secondary
-        - type: RadioGroup
+            text: 请求分布
+            className: gw-section-title
+        - type: Text
           props:
-            value: ${state.tokenMode}
-            direction: horizontal
-            options:
-            - label: 紧凑(K/M/B)
-              value: compact
-            - label: 数字
-              value: raw
-          events:
-            onChange:
-            - action: setState
-              params:
-                tokenMode: ${event}
-  - type: Flex
-    props:
-      justify: space-between
-      align: center
-      gap: middle
-      style:
-        flexWrap: wrap
-    children:
-    - type: Button
+            text: 各维度实体的请求量在所选时间范围内的占比。
+            type: secondary
+            className: gw-section-desc
+        - type: DonutChart
+          props:
+            data: ${data.usage.distribution}
+            nameKey: label
+            valueKey: requests
+            centerLabel: 请求总量
+            centerValue: ${data.usage.summary.requestsText}
+            showLabel: false
+            style:
+              height: 280
+    - type: Card
       props:
-        text: 导出 CSV
-        icon: download
-      events:
-        onClick:
-        - id: csvResult
-          action: util.exportCsv
-          params:
-            filename: provider-usage.csv
-            rows: ${data.usage.items}
-            headers:
-            - key: provider
-              label: 供应商名称
-            - key: requests
-              label: 请求数
-            - key: inputRaw
-              label: 输入 Token
-            - key: outputRaw
-              label: 输出 Token
-            - key: cacheHit
-              label: 缓存命中率
-            - key: standard
-              label: 标准
-            - key: billed
-              label: 计费
-            - key: cost
-              label: 成本
-            - key: avgBilled
-              label: 平均计费/请求
-            - key: successRate
-              label: 成功率
-            - key: avgLatency
-              label: 平均延迟
-            - key: ttft
-              label: TTFT
-        - action: if
-          params:
-            condition: ${actions.csvResult != null && actions.csvResult.ok != false}
-            then:
-            - action: message
-              params:
-                messageType: success
-                text: 已导出 CSV
-    - type: Text
-      props:
-        text: '范围合计  标准: ${data.usage.summary.standard}  计费: ${data.usage.summary.billed}  成本: ${data.usage.summary.cost}'
-        type: secondary
-        className: tabular-nums
+        className: gw-form-card
+      children:
+      - type: Flex
+        props:
+          direction: vertical
+          gap: 2
+        children:
+        - type: Text
+          props:
+            text: 成本对比
+            className: gw-section-title
+        - type: Text
+          props:
+            text: 各维度实体在所选时间范围内的计费成本（USD）。
+            type: secondary
+            className: gw-section-desc
+        - type: ColumnChart
+          props:
+            data: ${data.usage.distribution}
+            xKey: label
+            yKeys:
+            - cost
+            style:
+              height: 280
   - type: Card
+    props:
+      className: gw-form-card
     children:
+    - type: Flex
+      props:
+        direction: vertical
+        gap: middle
+        align: stretch
+      children:
+      - type: Flex
+        props:
+          justify: space-between
+          align: flex-start
+          gap: middle
+        children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 2
+          children:
+          - type: Text
+            props:
+              text: 用量明细
+              className: gw-section-title
+          - type: Text
+            props:
+              text: 点击供应商名称查看详情；点击「查看明细」查看对应的调用日志。
+              type: secondary
+              className: gw-section-desc
+        - type: Text
+          props:
+            text: 共 ${data.usage.total} 家供应商
+            type: secondary
+            className: rm-count
     - type: Table
       when: ${data.usage.items != null && data.usage.items.length > 0}
       props:
@@ -184,128 +414,144 @@ body:
         rowKey: key
         loading: ${dataStatus.usage.loading}
         pagination: false
+        emptyText: 暂无供应商用量数据
         columns:
-        - title: 供应商名称
+        - title: 供应商
           cell:
             type: Button
             props:
               text: ${row.provider}
               variant: link
               size: small
-              className: p-0 h-auto font-semibold
+              className: p-0 h-auto rm-primary-link
             events:
               onClick:
               - action: navigate
                 params:
-                  to: /provider-availability
+                  to: /providers/${row.key}
         - title: 请求数
           align: right
           cell:
             type: Text
             props:
               text: ${row.requests}
-              className: tabular-nums
-        - title: 输入 Token
+              className: tabular-nums rm-nowrap
+        - title: Token (输入 / 输出)
           align: right
           cell:
-            type: Text
+            type: Flex
             props:
-              text: '${state.tokenMode == ''compact'' ? row.inputCompact : row.inputRaw}'
-              className: tabular-nums
-        - title: 输出 Token
-          align: right
-          cell:
-            type: Text
-            props:
-              text: '${state.tokenMode == ''compact'' ? row.outputCompact : row.outputRaw}'
-              className: tabular-nums
+              direction: vertical
+              gap: 2
+              style:
+                alignItems: flex-end
+            children:
+            - type: Text
+              props:
+                text: '输入 ${state.tokenMode == ''compact'' ? row.inputCompact : row.inputRaw}'
+                className: tabular-nums rm-nowrap
+            - type: Text
+              props:
+                text: '输出 ${state.tokenMode == ''compact'' ? row.outputCompact : row.outputRaw}'
+                type: secondary
+                className: cl-subline tabular-nums
         - title: 缓存命中率
           align: right
           cell:
             type: Text
             props:
               text: ${row.cacheHit}
-              className: tabular-nums
-        - title: 标准
+              className: tabular-nums rm-nowrap
+        - title: 成本 (计费)
           align: right
           cell:
-            type: Text
+            type: Flex
             props:
-              text: ${row.standard}
-              className: tabular-nums
-        - title: 计费
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.billed}
-              className: tabular-nums
-        - title: 成本
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.cost}
-              className: tabular-nums
-        - title: 平均计费/请求
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.avgBilled}
-              className: tabular-nums
+              direction: vertical
+              gap: 2
+              style:
+                alignItems: flex-end
+            children:
+            - type: Text
+              props:
+                text: ${row.cost}
+                className: tabular-nums rm-nowrap
+            - type: Text
+              props:
+                text: 标准 ${row.standard} · 均价 ${row.avgBilled}
+                type: secondary
+                className: cl-subline tabular-nums
         - title: 成功率
           align: right
           cell:
             type: Text
             props:
               text: ${row.successRate}
-              className: tabular-nums
-        - title: 平均延迟
+              className: tabular-nums rm-nowrap
+        - title: 延迟 (平均 / TTFT)
           align: right
           cell:
-            type: Text
+            type: Flex
             props:
-              text: ${row.avgLatency}
-              className: tabular-nums
-        - title: TTFT
+              direction: vertical
+              gap: 2
+              style:
+                alignItems: flex-end
+            children:
+            - type: Text
+              props:
+                text: ${row.avgLatency} / ${row.ttft}
+                className: tabular-nums rm-nowrap
+            - type: Text
+              props:
+                text: 上游 ${row.avgUpstream}
+                type: secondary
+                className: cl-subline tabular-nums
+        - title: Failover / 重试
           align: right
           cell:
-            type: Text
+            type: Flex
             props:
-              text: ${row.ttft}
-              className: tabular-nums
-        - title: 平均上游
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.avgUpstream}
-              className: tabular-nums
+              direction: vertical
+              gap: 2
+              style:
+                alignItems: flex-end
+            children:
+            - type: Text
+              props:
+                text: ${row.failoverRate}
+                className: tabular-nums rm-nowrap
+            - type: Text
+              props:
+                text: 平均尝试 ${row.avgAttempts}
+                type: secondary
+                className: cl-subline tabular-nums
         - title: Token/秒
           align: right
           cell:
             type: Text
             props:
               text: ${row.tps}
-              className: tabular-nums
-        - title: Failover 率
-          align: right
+              className: tabular-nums rm-nowrap
+        - title: 操作
+          align: center
+          width: 88
           cell:
-            type: Text
+            type: Button
             props:
-              text: ${row.failoverRate}
-              className: tabular-nums
-        - title: 平均尝试
-          align: right
-          cell:
-            type: Text
-            props:
-              text: ${row.avgAttempts}
-              className: tabular-nums
+              text: 查看明细
+              variant: link
+              size: small
+              className: p-0 h-auto
+            events:
+              onClick:
+              - action: navigate
+                params:
+                  to: /call-logs?provider=${row.key}
     - type: Empty
       when: ${data.usage.items != null && data.usage.items.length == 0}
       props:
-        title: 无数据
+        title: 暂无数据
+        description: 调整时间范围后重试
 access:
   type: public

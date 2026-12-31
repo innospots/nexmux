@@ -3,11 +3,9 @@ page:
   id: route-list
   title: 路由
   name: routeList
-  description: 模型路由 / 路由：对外请求路径、协议与模型调度策略（卡片式列表）
+  description: 模型路由：卡片式展示路由基本信息、路由策略与模型成员
 state:
-  statusChip: all
-  typeChip: all
-  tagChips: []
+  keyword: ''
   page: 1
 dataSources:
   routes:
@@ -17,9 +15,7 @@ dataSources:
       method: GET
       url: /api/d/routes
       params:
-        status: ${state.statusChip}
-        type: ${state.typeChip}
-        tags: ${state.tagChips}
+        keyword: ${state.keyword}
         model: ${route.query.model}
         page: ${state.page}
         pageSize: 12
@@ -29,7 +25,48 @@ body:
   - type: PageHeader
     props:
       title: 路由
-      description: 定义对外请求路径、协议与模型调度策略。
+      description: 管理对外模型 ID、模型成员、分发规则与路由策略。
+    children:
+    - type: RouteListActions
+  - type: Flex
+    props:
+      justify: space-between
+      align: center
+      gap: middle
+      className: gateway-search-row
+    children:
+    - type: Form
+      props:
+        name: routeSearch
+        layout: inline
+        className: gateway-search-form
+        initialValues:
+          keyword: ${state.keyword}
+      events:
+        onSubmit:
+        - action: setState
+          params:
+            keyword: ${event.keyword}
+        - action: setState
+          params:
+            page: 1
+        - action: reload
+          params:
+            dataSource: routes
+      children:
+      - type: Input
+        props:
+          name: keyword
+          ariaLabel: 关键词
+          search: true
+          allowClear: true
+          placeholder: 搜索路由名称、ID 或模型
+          controlClassName: w-72
+      - type: Button
+        props:
+          text: 搜索
+          variant: primary
+          submit: true
   - type: Alert
     when: ${route.query.model != null && route.query.model != ''}
     props:
@@ -48,162 +85,12 @@ body:
       - action: navigate
         params:
           to: /routes
-  - type: Card
-    children:
-    - type: Flex
-      props:
-        align: center
-        gap: small
-        style:
-          flexWrap: wrap
-      children:
-      - type: Text
-        props:
-          text: 状态
-          strong: true
-          className: w-10
-      - type: ChipFilter
-        props:
-          mode: single
-          value: ${state.statusChip}
-          items: ${data.routes.filters.status}
-        events:
-          onChange:
-          - action: setState
-            params:
-              statusChip: ${event}
-          - action: setState
-            params:
-              page: 1
-          - action: reload
-            params:
-              dataSource: routes
-    - type: Flex
-      props:
-        align: center
-        gap: small
-        style:
-          flexWrap: wrap
-        className: mt-2
-      children:
-      - type: Text
-        props:
-          text: 类型
-          strong: true
-          className: w-10
-      - type: ChipFilter
-        props:
-          mode: single
-          value: ${state.typeChip}
-          items: ${data.routes.filters.type}
-        events:
-          onChange:
-          - action: setState
-            params:
-              typeChip: ${event}
-          - action: setState
-            params:
-              page: 1
-          - action: reload
-            params:
-              dataSource: routes
-    - type: Flex
-      props:
-        align: center
-        gap: small
-        style:
-          flexWrap: wrap
-        className: mt-2
-      children:
-      - type: Text
-        props:
-          text: 标签
-          strong: true
-          className: w-10
-      - type: ChipFilter
-        props:
-          mode: multi
-          value: ${state.tagChips}
-          items: ${data.routes.filters.tags}
-        events:
-          onChange:
-          - action: setState
-            params:
-              tagChips: ${event}
-          - action: setState
-            params:
-              page: 1
-          - action: reload
-            params:
-              dataSource: routes
   - type: For
     props:
       items: ${data.routes.items}
       keyField: code
-      columns: 3
+      columns: 4
       gap: 16
-      before:
-      - type: Card
-        props:
-          className: border-dashed h-full bg-(--muted) border-2 border-[color-mix(in_srgb,var(--foreground)_30%,transparent)]
-            [&_[data-slot=card-content]]:h-full
-        children:
-        - type: Flex
-          props:
-            direction: vertical
-            gap: large
-            align: stretch
-            justify: space-between
-            className: h-full
-          children:
-          - type: Flex
-            props:
-              align: center
-              gap: middle
-            children:
-            - type: Flex
-              props:
-                align: center
-                justify: center
-                className: size-10 shrink-0 rounded-full bg-primary
-              children:
-              - type: Icon
-                props:
-                  name: plus
-                  size: 28
-                  color: var(--primary-foreground)
-            - type: Flex
-              props:
-                direction: vertical
-                gap: 2
-              children:
-              - type: Text
-                props:
-                  text: 新建路由
-                  strong: true
-                  className: text-base
-              - type: Text
-                props:
-                  text: 在单一页面完成入口与调度策略配置
-                  type: secondary
-                  className: text-sm
-          - type: Flex
-            props:
-              align: center
-              gap: middle
-            children:
-            - type: Button
-              props:
-                text: 新建路由
-                icon: plus
-                variant: primary
-                style:
-                  flex: 1
-              events:
-                onClick:
-                - action: navigate
-                  params:
-                    to: /routes/new
     children:
     - type: RouteCardLink
       props:
@@ -211,44 +98,65 @@ body:
       children:
       - type: Card
         props:
-          className: h-full model-card relative
+          className: h-full model-card route-card relative
         children:
         - type: Flex
           props:
+            direction: vertical
+            gap: 1
+            style:
+              alignItems: flex-start
+            className: pr-12
+          children:
+          - type: Button
+            props:
+              text: ${row.name}
+              variant: link
+              className: p-0 font-semibold text-base text-left h-auto route-card-title
+            events:
+              onClick:
+              - action: navigate
+                params:
+                  to: /routes/${row.code}
+          - type: Text
+            props:
+              text: ${row.code}
+              type: secondary
+              className: text-xs font-mono
+        - type: Flex
+          props:
             align: center
-            gap: middle
+            gap: 4
+            style:
+              flexWrap: wrap
           children:
           - type: Badge
             props:
               text: ${row.typeLabel}
               variant: outline
-          - type: Flex
-            props:
-              direction: vertical
-              gap: 0
-              style:
-                alignItems: flex-start
-            children:
-            - type: Button
-              props:
-                text: ${row.name}
-                variant: link
-                className: p-0 font-semibold text-base
-              events:
-                onClick:
-                - action: navigate
-                  params:
-                    to: /routes/${row.code}
-            - type: Text
-              props:
-                text: ${row.code}
-                type: secondary
-                className: text-sm
           - type: Badge
-            when: ${row.status == 'draft'}
             props:
-              text: 草稿
+              text: '路由策略 · ${row.strategyLabel}'
               variant: secondary
+          - type: StatusBadge
+            props:
+              status: ${row.status}
+        - type: Flex
+          props:
+            align: center
+            justify: space-between
+            gap: small
+            className: route-card-meta
+          children:
+          - type: Text
+            props:
+              text: 对外模型 ID
+              type: secondary
+              className: text-xs shrink-0
+          - type: Text
+            props:
+              text: '${row.alias != '''' ? row.alias : row.code}'
+              className: text-xs font-medium route-card-meta-value
         - type: Flex
           props:
             align: center
@@ -257,7 +165,7 @@ body:
           children:
           - type: Tooltip
             props:
-              content: '${row.status == ''enabled'' ? ''停用'' : ''启用''}'
+              content: '${row.status == ''enabled'' ? ''停用'' : row.status == ''draft'' ? ''发布'' : ''启用''}'
             children:
             - type: Button
               props:
@@ -275,7 +183,7 @@ body:
                   params:
                     overlay:
                       type: modal
-                      title: '${row.status == ''enabled'' ? ''确认停用 Route'' : ''确认启用 Route''}'
+                      title: '${row.status == ''enabled'' ? ''确认停用路由'' : row.status == ''draft'' ? ''确认发布路由'' : ''确认启用路由''}'
                       width: 480
                       content:
                         type: Flex
@@ -286,8 +194,7 @@ body:
                         - type: Text
                           props:
                             size: small
-                            text: '${parent.row.status == ''enabled'' ? ''停用后，Runtime 不再匹配该路由，网关入口通过该入口的调用将失败。'' : ''启用后，Runtime
-                              将按入口配置与路由策略匹配并调度该路由。''}'
+                            text: '${parent.row.status == ''enabled'' ? ''停用后，Runtime 不再匹配该路由，通过该路由的模型调用将失败。'' : parent.row.status == ''draft'' ? ''发布后，路由将按当前成员与路由策略开始匹配调度。'' : ''启用后，Runtime 将按当前路由策略与成员配置恢复调度。''}'
                         - type: Flex
                           props:
                             direction: vertical
@@ -299,18 +206,12 @@ body:
                               strong: true
                           - type: Text
                             props:
-                              text: · 关联模型：${parent.row.models.length} 个（启用 ${parent.row.enabledModelCount} 个）
+                              text: · 模型成员：${parent.row.models.length} 个（启用 ${parent.row.enabledModelCount} 个）
                               type: secondary
                           - type: Text
                             props:
                               text: · 请求入口：${parent.row.path} · ${parent.row.protocol}
                               type: secondary
-                        - type: Text
-                          when: ${parent.row.status == 'enabled' && parent.row.enabledModelCount > 0}
-                          props:
-                            size: small
-                            text: ⚠ 存在启用模型时，建议先完成流量切换再停用。
-                            type: warning
                         - type: Flex
                           props:
                             justify: end
@@ -324,7 +225,7 @@ body:
                               - action: overlay.close
                           - type: Button
                             props:
-                              text: '${parent.row.status == ''enabled'' ? ''确认停用'' : ''确认启用''}'
+                              text: '${parent.row.status == ''enabled'' ? ''确认停用'' : parent.row.status == ''draft'' ? ''确认发布'' : ''确认启用''}'
                               variant: primary
                               danger: ${parent.row.status == 'enabled'}
                             events:
@@ -350,7 +251,8 @@ body:
                         - action: message
                           params:
                             messageType: error
-                            text: 操作失败
+                            text: '${actions.toggleResult != null && actions.toggleResult.error != null ? actions.toggleResult.error.message
+                              : ''操作失败''}'
                     - action: if
                       params:
                         condition: ${actions.toggleResult != null && actions.toggleResult.ok != false}
@@ -358,7 +260,7 @@ body:
                         - action: message
                           params:
                             messageType: success
-                            text: '${parent.row.status == ''enabled'' ? ''已停用'' : ''已启用''}'
+                            text: '${parent.row.status == ''enabled'' ? ''已停用'' : parent.row.status == ''draft'' ? ''已发布'' : ''已启用''}'
                         - action: reload
                           params:
                             dataSource: routes
@@ -377,48 +279,8 @@ body:
                 - action: navigate
                   params:
                     to: /routes/${row.code}/edit
-        - type: Text
-          props:
-            text: ${row.entrySummary}
-            type: secondary
-        - type: Flex
-          props:
-            align: center
-            gap: small
-            style:
-              flexWrap: wrap
-          children:
-          - type: Badge
-            when: ${row.tags[0] != null}
-            props:
-              text: ${row.tags[0]}
-              variant: outline
-          - type: Badge
-            when: ${row.tags[1] != null}
-            props:
-              text: ${row.tags[1]}
-              variant: outline
-          - type: Badge
-            when: ${row.tags[2] != null}
-            props:
-              text: ${row.tags[2]}
-              variant: outline
-          - type: Badge
-            when: ${row.tags[3] != null}
-            props:
-              text: ${row.tags[3]}
-              variant: outline
-          - type: Text
-            when: ${row.tags.length == 0}
-            props:
-              text: —
-              type: secondary
-        - type: Text
-          props:
-            text: ${row.policySummary}
-            type: secondary
-            className: text-sm
   - type: Pagination
+    when: ${data.routes.total > 12}
     props:
       total: ${data.routes.total}
       pageSize: 12
@@ -435,7 +297,7 @@ body:
   - type: Empty
     when: ${data.routes.items != null && data.routes.items.length == 0}
     props:
-      title: 无匹配路由
-      description: 调整状态、类型或标签筛选后重试；也可以新建一条路由
+      title: 暂无路由
+      description: 点击右上角「新建路由」直接创建，或从模板、智能创建开始。
 access:
   type: public

@@ -107,11 +107,11 @@ export function validateClientInvoke(
     }
     return { ok: false, status, message, result }
   }
-  if (!client) return { outcome: fail(404, `网关入口 ${clientCode || '(missing)'} 不存在`) }
-  if (client.status !== 'enabled') return { outcome: fail(403, `网关入口 ${client.name} 当前不可用（${client.status}）`) }
+  if (!client) return { outcome: fail(404, `网关 ${clientCode || '(missing)'} 不存在`) }
+  if (client.status !== 'enabled') return { outcome: fail(403, `网关 ${client.name} 当前不可用（${client.status}）`) }
   if (!route) return { outcome: fail(404, `路由 ${routeCode || '(missing)'} 不存在`) }
   if (!client.authRoutes.some((item) => item.code === route.code)) {
-    return { outcome: fail(403, `路由 ${route.name} 未授权给网关入口 ${client.name}`) }
+    return { outcome: fail(403, `路由 ${route.name} 未授权给网关 ${client.name}`) }
   }
   if (route.status !== 'enabled') return { outcome: fail(503, `路由 ${route.name} 未发布或已停用`) }
   const candidate = route.models.find((item) => item.status === 'enabled') ?? route.models[0]
@@ -206,7 +206,6 @@ export function recordDebugCall(
     totalTokensText: String(result.tokensIn + result.tokensOut),
     costText: '0.0000',
     billingText: '0.0000',
-    marginText: '0.0000',
     httpStatusText: String(result.status),
     authResult: '调试通道',
     strategyText: '固定',
@@ -224,7 +223,19 @@ export function recordDebugCall(
     },
     pricingSnapshot: 'debug · mock',
     requestedAt: now.replace(' ', 'T'),
-    contextSummary: `调试调用 · ${modelName} · ${providerName}`
+    contextSummary: `调试调用 · ${modelName} · ${providerName}`,
+    clientCode: 'debug',
+    clientIp: '127.0.0.1',
+    ingressMethod: 'POST',
+    ingressPath: '/v1/chat/completions',
+    upstreamModel: modelName,
+    upstreamEndpoint: `debug://${providerName}`,
+    upstreamStatusText: String(result.status),
+    inputTokensText: String(result.tokensIn),
+    outputTokensText: String(result.tokensOut),
+    cacheReadTokensText: '0',
+    cacheWriteText: '0',
+    retriesText: '0'
   }
   store.state.callLogs.unshift(record)
   return record

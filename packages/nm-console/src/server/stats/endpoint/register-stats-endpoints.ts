@@ -5,6 +5,7 @@ import { registerReadStatsModelUsageEndpoint } from './read-stats-model-usage.en
 import { registerReadStatsProviderUsageEndpoint } from './read-stats-provider-usage.endpoint.js'
 import { registerReadStatsClientUsageEndpoint } from './read-stats-client-usage.endpoint.js'
 import { registerReadStatsProviderAvailabilityEndpoint } from './read-stats-provider-availability.endpoint.js'
+import { registerReadStatsSessionUsageEndpoint } from './read-stats-session-usage.endpoint.js'
 
 /** Register all stats mock endpoints (one route per endpoint file). */
 export function registerStatsEndpoints(context: Context, store: MockStore): void {
@@ -13,4 +14,5 @@ export function registerStatsEndpoints(context: Context, store: MockStore): void
   registerReadStatsProviderUsageEndpoint(context, store)
   registerReadStatsClientUsageEndpoint(context, store)
   registerReadStatsProviderAvailabilityEndpoint(context, store)
+  registerReadStatsSessionUsageEndpoint(context, store)
 }

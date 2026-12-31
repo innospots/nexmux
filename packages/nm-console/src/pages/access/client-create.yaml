@@ -1,9 +1,9 @@
 dsl: '1.0'
 page:
   id: client-create
-  title: 新建网关入口
+  title: 新建网关
   name: clientForm
-  description: 创建或修改网关入口：基本信息、AppKey、路由授权、配额与限流策略
+  description: 创建或修改网关：基本信息、AppKey、路由授权、配额与限流策略
 state:
   pendingRouteId: ''
   routeOptions: []
@@ -12,11 +12,24 @@ state:
   pendingScopeRoutes: []
   scopeRouteOptions: []
   rateLimitScope: all
+  rateLimitDialogType: RPM
+  quotaDialogType: lifetime
+  templateLoaded: false
+  templateName: ''
+  templateFields:
+    externalProtocols: []
+    externalPath: ''
+    allowModelList: true
+    description: ''
   record:
     authRoutes: []
     quotas: []
     rateLimits: []
-    tags: []
+lifecycle:
+  onInit:
+  - action: clientTemplate.prepare
+    params:
+      code: '${route.query.template != null ? route.query.template : ''''}'
 body:
   type: Page
   children:
@@ -32,12 +45,23 @@ body:
           to: /gateways
   - type: PageHeader
     props:
-      title: 新建网关入口
-      description: 创建或修改网关入口：基本信息、AppKey、路由授权、配额与限流策略
+      title: 新建网关
+      description: 填写基础信息并配置路由授权与配额限流策略，创建网关。
+  - type: Alert
+    when: ${state.templateName != ''}
+    props:
+      showIcon: true
+      variant: info
+      message: '已应用模板：${state.templateName}'
   - type: Form
+    when: ${state.templateLoaded}
     props:
       layout: vertical
-      initialValues: {}
+      initialValues:
+        externalProtocols: ${state.templateFields.externalProtocols}
+        externalPath: ${state.templateFields.externalPath}
+        allowModelList: ${state.templateFields.allowModelList}
+        description: ${state.templateFields.description}
     events:
       onSubmit:
       - id: createResult
@@ -64,7 +88,7 @@ body:
             params:
               overlay:
                 type: modal
-                title: 网关入口已创建 — 保存 AppKey
+                title: 网关已创建 — 保存 AppKey
                 width: 520
                 content:
                   type: Flex
@@ -127,8 +151,22 @@ body:
       children:
       - type: Card
         props:
-          title: ① 基本信息
+          className: gw-form-card
         children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: small
+          children:
+          - type: Text
+            props:
+              text: 基本信息
+              className: gw-section-title
+          - type: Text
+            props:
+              text: 配置网关的基础信息与对外访问方式。
+              type: secondary
+              className: gw-section-desc
         - type: Grid
           props:
             columns: 2
@@ -147,7 +185,7 @@ body:
                 placeholder: 展示名，如 agent-app
                 rules:
                 - required: true
-                  message: 请输入网关入口名称
+                  message: 请输入网关名称
           - type: Field
             props:
               label: 标识
@@ -162,29 +200,59 @@ body:
                 disabled: false
                 rules:
                 - required: true
-                  message: 请输入网关入口标识
+                  message: 请输入网关标识
           - type: Field
             props:
               label: 有效期
-              required: true
+              labelHint: 可选
             children:
             - type: DatePicker
               props:
                 name: expiresAt
                 className: w-full
-                placeholder: 请选择有效期
-                rules:
-                - required: true
-                  message: 请选择有效期
+                placeholder: 不填则长期有效
+                allowClear: true
           - type: Field
             props:
-              label: 标签
+              label: 对外协议
+              required: true
+            children:
+            - type: MultiSelect
+              props:
+                name: externalProtocols
+                placeholder: 选择对外协议类型（可多选）
+                controlClassName: w-full
+                rules:
+                - required: true
+                  message: 请至少选择一种对外协议
+                options:
+                - label: OpenAI / Chat Completions
+                  value: openai-chat
+                - label: OpenAI / Responses
+                  value: openai-responses
+                - label: OpenAI / Embeddings
+                  value: openai-embeddings
+                - label: Anthropic / Messages
+                  value: anthropic-messages
+                - label: Gemini / GenerateContent
+                  value: gemini-generate
+          - type: Field
+            props:
+              label: 对外路径
             children:
             - type: Input
               props:
-                name: tags
+                name: externalPath
                 className: w-full
-                placeholder: 逗号分隔：agent, prod
+                placeholder: 如 /gw/agent-app/v1/chat/completions
+          - type: Field
+            props:
+              label: 是否允许读取模型列表
+              description: 关闭后禁止读取模型列表，仅可按指定模型名称调用。
+            children:
+            - type: Switch
+              props:
+                name: allowModelList
           - type: Field
             props:
               label: 描述
@@ -196,26 +264,46 @@ body:
                 rows: 3
       - type: Card
         props:
-          title: ② AppKey
+          className: gw-form-card
         children:
-        - type: Alert
+        - type: Flex
           props:
-            showIcon: true
-            variant: info
-            message: 创建成功后展示 AppKey ID + Secret（仅一次），请妥善保存。
+            direction: vertical
+            gap: small
+          children:
+          - type: Text
+            props:
+              text: AppKey
+              className: gw-section-title
+          - type: Alert
+            props:
+              showIcon: true
+              variant: info
+              message: 创建成功后仅展示一次 AppKey ID 与 Secret，请妥善保存。
       - type: Card
         props:
-          title: ③ 路由授权
+          className: gw-form-card
         children:
         - type: Flex
           props:
             justify: space-between
-            align: center
+            align: flex-start
+            gap: middle
           children:
-          - type: Text
+          - type: Flex
             props:
-              text: 未授权 Route 拒绝调用。
-              type: secondary
+              direction: vertical
+              gap: 2
+            children:
+            - type: Text
+              props:
+                text: 路由授权
+                className: gw-section-title
+            - type: Text
+              props:
+                text: 管理该网关可调用的路由。
+                type: secondary
+                className: gw-section-desc
           - type: Button
             props:
               text: + 添加路由
@@ -299,7 +387,7 @@ body:
                   - action: navigate
                     params:
                       to: /routes/${row.code}
-            - title: Alias
+            - title: 别名
               dataIndex: alias
             - title: 类型
               dataIndex: typeLabel
@@ -370,11 +458,12 @@ body:
         - type: Text
           when: ${state.record.authRoutes.length == 0}
           props:
-            text: 尚未授权路由；未授权 Route 拒绝调用。
+            text: 尚未授权路由。
             type: secondary
+            className: gw-form-empty
       - type: Card
         props:
-          title: ④ 配额策略
+          className: gw-form-card
         children:
         - type: Flex
           props:
@@ -385,18 +474,32 @@ body:
           - type: Flex
             props:
               justify: space-between
-              align: center
+              align: flex-start
+              gap: middle
             children:
-            - type: Text
+            - type: Flex
               props:
-                text: 可配置多条；总配额与周期循环可并存。
-                type: secondary
+                direction: vertical
+                gap: 2
+              children:
+              - type: Text
+                props:
+                  text: 配额策略
+                  className: gw-section-title
+              - type: Text
+                props:
+                  text: 支持总配额与周期配额，多条规则可同时生效。
+                  type: secondary
+                  className: gw-section-desc
             - type: Button
               props:
                 text: + 添加配额规则
                 size: small
               events:
                 onClick:
+                - action: setState
+                  params:
+                    quotaDialogType: lifetime
                 - id: addQuota
                   action: overlay.open
                   params:
@@ -447,6 +550,7 @@ body:
                             props:
                               label: 配额类型
                               required: true
+                              description: '${state.quotaDialogType == ''cyclic'' ? ''周期循环配额：在每个周期内累计用量，周期结束后自动重置，需选择循环周期。'' : ''总配额：长期累计用量，不自动重置，无需选择循环周期。''}'
                             children:
                             - type: RadioGroup
                               props:
@@ -457,6 +561,11 @@ body:
                                   value: lifetime
                                 - label: 周期循环配额
                                   value: cyclic
+                              events:
+                                onChange:
+                                - action: setState
+                                  params:
+                                    quotaDialogType: ${event}
                           - type: Field
                             props:
                               label: 计量指标
@@ -494,13 +603,18 @@ body:
                                 - required: true
                                   message: 请输入上限
                           - type: Field
+                            when: ${state.quotaDialogType == 'cyclic'}
                             props:
-                              label: 循环周期（仅周期循环配额）
+                              label: 循环周期
+                              required: true
                             children:
                             - type: RadioGroup
                               props:
                                 name: cycle
                                 direction: vertical
+                                rules:
+                                - required: true
+                                  message: 请选择循环周期
                                 options:
                                 - label: 每 24 小时
                                   value: hour24
@@ -512,15 +626,16 @@ body:
                             props:
                               label: 模式
                               required: true
+                              description: 软限制（Soft Limit）：达到上限后仅记录告警，不拦截请求，用量可继续超出上限；硬限制（Hard Limit）：达到上限后直接拒绝后续请求，返回配额超限错误。
                             children:
                             - type: Select
                               props:
                                 name: mode
                                 className: w-full
                                 options:
-                                - label: Soft Limit
+                                - label: 软限制（Soft Limit）
                                   value: soft
-                                - label: Hard Limit
+                                - label: 硬限制（Hard Limit）
                                   value: hard
                           - type: Flex
                             props:
@@ -568,7 +683,7 @@ body:
                     status: ${row.status}
               - title: 操作
                 align: center
-                width: 130
+                width: 150
                 cell:
                   type: Flex
                   props:
@@ -583,6 +698,9 @@ body:
                       className: p-0 h-auto
                     events:
                       onClick:
+                      - action: setState
+                        params:
+                          quotaDialogType: ${row.quotaType}
                       - id: editQuota
                         action: overlay.open
                         params:
@@ -637,6 +755,7 @@ body:
                                   props:
                                     label: 配额类型
                                     required: true
+                                    description: '${state.quotaDialogType == ''cyclic'' ? ''周期循环配额：在每个周期内累计用量，周期结束后自动重置，需选择循环周期。'' : ''总配额：长期累计用量，不自动重置，无需选择循环周期。''}'
                                   children:
                                   - type: RadioGroup
                                     props:
@@ -647,6 +766,11 @@ body:
                                         value: lifetime
                                       - label: 周期循环配额
                                         value: cyclic
+                                    events:
+                                      onChange:
+                                      - action: setState
+                                        params:
+                                          quotaDialogType: ${event}
                                 - type: Field
                                   props:
                                     label: 计量指标
@@ -684,13 +808,18 @@ body:
                                       - required: true
                                         message: 请输入上限
                                 - type: Field
+                                  when: ${state.quotaDialogType == 'cyclic'}
                                   props:
-                                    label: 循环周期（仅周期循环配额）
+                                    label: 循环周期
+                                    required: true
                                   children:
                                   - type: RadioGroup
                                     props:
                                       name: cycle
                                       direction: vertical
+                                      rules:
+                                      - required: true
+                                        message: 请选择循环周期
                                       options:
                                       - label: 每 24 小时
                                         value: hour24
@@ -702,15 +831,16 @@ body:
                                   props:
                                     label: 模式
                                     required: true
+                                    description: 软限制（Soft Limit）：达到上限后仅记录告警，不拦截请求，用量可继续超出上限；硬限制（Hard Limit）：达到上限后直接拒绝后续请求，返回配额超限错误。
                                   children:
                                   - type: Select
                                     props:
                                       name: mode
                                       className: w-full
                                       options:
-                                      - label: Soft Limit
+                                      - label: 软限制（Soft Limit）
                                         value: soft
-                                      - label: Hard Limit
+                                      - label: 硬限制（Hard Limit）
                                         value: hard
                                 - type: Flex
                                   props:
@@ -728,6 +858,70 @@ body:
                                       text: 保存
                                       variant: primary
                                       submit: true
+                  - type: Button
+                    props:
+                      text: '${row.status == ''enabled'' ? ''停用'' : ''启用''}'
+                      variant: link
+                      size: small
+                      className: p-0 h-auto
+                    events:
+                      onClick:
+                      - id: toggleQuotaStatusCfm
+                        action: overlay.open
+                        params:
+                          overlay:
+                            type: modal
+                            title: '${row.status == ''enabled'' ? ''确认停用配额规则'' : ''确认启用配额规则''}'
+                            width: 480
+                            content:
+                              type: Flex
+                              props:
+                                direction: vertical
+                                gap: middle
+                              children:
+                              - type: Text
+                                props:
+                                  size: small
+                                  text: '${parent.row.status == ''enabled'' ? ''停用后，该配额规则不再参与用量统计与超限判定，可随时重新启用。'' : ''启用后，该配额规则恢复生效，按其上限与限制模式参与用量判定。''}'
+                              - type: Text
+                                props:
+                                  size: small
+                                  type: secondary
+                                  text: '规则：${parent.row.name}'
+                              - type: Flex
+                                props:
+                                  justify: end
+                                  gap: middle
+                                children:
+                                - type: Button
+                                  props:
+                                    text: 取消
+                                  events:
+                                    onClick:
+                                    - action: overlay.close
+                                - type: Button
+                                  props:
+                                    text: '${parent.row.status == ''enabled'' ? ''确认停用'' : ''确认启用''}'
+                                    variant: primary
+                                    danger: ${parent.row.status == 'enabled'}
+                                  events:
+                                    onClick:
+                                    - action: overlay.close
+                                      params:
+                                        payload:
+                                          ok: true
+                      - action: if
+                        params:
+                          condition: ${actions.toggleQuotaStatusCfm.ok}
+                          then:
+                          - action: policy.setQuotaStatus
+                            params:
+                              name: ${row.name}
+                              enabled: ${row.status != 'enabled'}
+                          - action: message
+                            params:
+                              messageType: success
+                              text: '${row.status == ''enabled'' ? ''配额规则已停用'' : ''配额规则已启用''}'
                   - type: Button
                     props:
                       text: 删除
@@ -792,14 +986,15 @@ body:
             props:
               text: 尚未配置配额规则。
               type: secondary
+              className: gw-form-empty
           - type: Text
             props:
-              text: ℹ 运行计数由 Runtime 维护，控制台近实时展示，Counter 不写入业务库
+              text: 用量由 Runtime 统计，此处展示近实时数据。
               type: secondary
-              size: small
+              className: gw-section-desc
       - type: Card
         props:
-          title: ⑤ 限流策略
+          className: gw-form-card
         children:
         - type: Flex
           props:
@@ -810,12 +1005,23 @@ body:
           - type: Flex
             props:
               justify: space-between
-              align: center
+              align: flex-start
+              gap: middle
             children:
-            - type: Text
+            - type: Flex
               props:
-                text: 未配置规则时不限流；作用范围可取当前授权路由。
-                type: secondary
+                direction: vertical
+                gap: 2
+              children:
+              - type: Text
+                props:
+                  text: 限流策略
+                  className: gw-section-title
+              - type: Text
+                props:
+                  text: 支持 RPM、TPM 与并发限制，可配置多条规则。
+                  type: secondary
+                  className: gw-section-desc
             - type: Button
               props:
                 text: + 添加限流规则
@@ -824,6 +1030,9 @@ body:
                 onClick:
                 - action: policy.beginRateLimitAdd
                 - action: policy.scopeRouteOptions
+                - action: setState
+                  params:
+                    rateLimitDialogType: RPM
                 - id: addRateLimit
                   action: overlay.open
                   params:
@@ -884,10 +1093,16 @@ body:
                                   value: TPM
                                 - label: Concurrent（并发连接数）
                                   value: CONCURRENT
+                              events:
+                                onChange:
+                                - action: setState
+                                  params:
+                                    rateLimitDialogType: ${event}
                           - type: Field
                             props:
-                              label: 上限
+                              label: '${state.rateLimitDialogType == ''CONCURRENT'' ? ''并发上限'' : state.rateLimitDialogType == ''TPM'' ? ''每分钟 Token 上限'' : ''每分钟请求上限''}'
                               required: true
+                              description: '${state.rateLimitDialogType == ''CONCURRENT'' ? ''同时在途的并发请求数上限。'' : state.rateLimitDialogType == ''TPM'' ? ''每个自然分钟内允许消耗的 Token 总数上限。'' : ''每个自然分钟内的请求数上限。''}'
                             children:
                             - type: NumberInput
                               props:
@@ -895,13 +1110,15 @@ body:
                                 className: w-full
                                 min: 1
                                 precision: 0
-                                placeholder: 如 1000
+                                placeholder: '${state.rateLimitDialogType == ''CONCURRENT'' ? ''如 20'' : state.rateLimitDialogType == ''TPM'' ? ''如 100000'' : ''如 1000''}'
                                 rules:
                                 - required: true
                                   message: 请输入上限
                           - type: Field
+                            when: ${state.rateLimitDialogType != 'CONCURRENT'}
                             props:
-                              label: Burst（Concurrent 时不适用）
+                              label: Burst（突发量）
+                              description: 允许瞬时超出上限的额外请求数；仅 RPM / TPM 适用，不填则按上限严格执行。
                             children:
                             - type: NumberInput
                               props:
@@ -1032,7 +1249,7 @@ body:
                     status: ${row.status}
               - title: 操作
                 align: center
-                width: 130
+                width: 150
                 cell:
                   type: Flex
                   props:
@@ -1052,6 +1269,9 @@ body:
                           scopeRoutes: ${row.scopeRoutes}
                           scopeAll: ${row.scopeAll}
                       - action: policy.scopeRouteOptions
+                      - action: setState
+                        params:
+                          rateLimitDialogType: ${row.limitType}
                       - id: editRateLimit
                         action: overlay.open
                         params:
@@ -1116,10 +1336,16 @@ body:
                                         value: TPM
                                       - label: Concurrent（并发连接数）
                                         value: CONCURRENT
+                                    events:
+                                      onChange:
+                                      - action: setState
+                                        params:
+                                          rateLimitDialogType: ${event}
                                 - type: Field
                                   props:
-                                    label: 上限
+                                    label: '${state.rateLimitDialogType == ''CONCURRENT'' ? ''并发上限'' : state.rateLimitDialogType == ''TPM'' ? ''每分钟 Token 上限'' : ''每分钟请求上限''}'
                                     required: true
+                                    description: '${state.rateLimitDialogType == ''CONCURRENT'' ? ''同时在途的并发请求数上限。'' : state.rateLimitDialogType == ''TPM'' ? ''每个自然分钟内允许消耗的 Token 总数上限。'' : ''每个自然分钟内的请求数上限。''}'
                                   children:
                                   - type: NumberInput
                                     props:
@@ -1127,13 +1353,15 @@ body:
                                       className: w-full
                                       min: 1
                                       precision: 0
-                                      placeholder: 如 1000
+                                      placeholder: '${state.rateLimitDialogType == ''CONCURRENT'' ? ''如 20'' : state.rateLimitDialogType == ''TPM'' ? ''如 100000'' : ''如 1000''}'
                                       rules:
                                       - required: true
                                         message: 请输入上限
                                 - type: Field
+                                  when: ${state.rateLimitDialogType != 'CONCURRENT'}
                                   props:
-                                    label: Burst（Concurrent 时不适用）
+                                    label: Burst（突发量）
+                                    description: 允许瞬时超出上限的额外请求数；仅 RPM / TPM 适用，不填则按上限严格执行。
                                   children:
                                   - type: NumberInput
                                     props:
@@ -1235,6 +1463,70 @@ body:
                                       submit: true
                   - type: Button
                     props:
+                      text: '${row.status == ''enabled'' ? ''停用'' : ''启用''}'
+                      variant: link
+                      size: small
+                      className: p-0 h-auto
+                    events:
+                      onClick:
+                      - id: toggleRateLimitStatusCfm
+                        action: overlay.open
+                        params:
+                          overlay:
+                            type: modal
+                            title: '${row.status == ''enabled'' ? ''确认停用限流规则'' : ''确认启用限流规则''}'
+                            width: 480
+                            content:
+                              type: Flex
+                              props:
+                                direction: vertical
+                                gap: middle
+                              children:
+                              - type: Text
+                                props:
+                                  size: small
+                                  text: '${parent.row.status == ''enabled'' ? ''停用后，该限流规则不再对匹配的请求生效，可随时重新启用。'' : ''启用后，该限流规则恢复生效。''}'
+                              - type: Text
+                                props:
+                                  size: small
+                                  type: secondary
+                                  text: '规则：${parent.row.name}'
+                              - type: Flex
+                                props:
+                                  justify: end
+                                  gap: middle
+                                children:
+                                - type: Button
+                                  props:
+                                    text: 取消
+                                  events:
+                                    onClick:
+                                    - action: overlay.close
+                                - type: Button
+                                  props:
+                                    text: '${parent.row.status == ''enabled'' ? ''确认停用'' : ''确认启用''}'
+                                    variant: primary
+                                    danger: ${parent.row.status == 'enabled'}
+                                  events:
+                                    onClick:
+                                    - action: overlay.close
+                                      params:
+                                        payload:
+                                          ok: true
+                      - action: if
+                        params:
+                          condition: ${actions.toggleRateLimitStatusCfm.ok}
+                          then:
+                          - action: policy.setRateLimitStatus
+                            params:
+                              name: ${row.name}
+                              enabled: ${row.status != 'enabled'}
+                          - action: message
+                            params:
+                              messageType: success
+                              text: '${row.status == ''enabled'' ? ''限流规则已停用'' : ''限流规则已启用''}'
+                  - type: Button
+                    props:
                       text: 删除
                       variant: link
                       size: small
@@ -1297,6 +1589,7 @@ body:
             props:
               text: 尚未配置限流规则。
               type: secondary
+              className: gw-form-empty
     - type: Flex
       props:
         justify: end

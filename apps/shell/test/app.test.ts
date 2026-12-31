@@ -53,13 +53,29 @@ describe('Nexmux shell', () => {
       expect.arrayContaining([
         expect.objectContaining({ id: 'nexmux.console:dashboard', path: '/console' }),
         expect.objectContaining({ id: 'nexmux.console:provider-list', path: '/console/providers' }),
-        expect.objectContaining({ id: 'nexmux.console:route-group-list', path: '/console/route-groups' }),
+        expect.objectContaining({ id: 'nexmux.console:route-list', path: '/console/routes' }),
         expect.objectContaining({ id: 'nexmux.console:route-monitor', path: '/console/route-monitor' }),
         expect.objectContaining({ id: 'nexmux.console:provider-detail', path: '/console/providers/:code' }),
-        expect.objectContaining({ id: 'nexmux.console:client-template-edit', path: '/console/gateway-templates/:code/edit' })
+        expect.objectContaining({ id: 'nexmux.console:client-list', path: '/console/gateways' })
       ])
     )
-    expect(sitemap.menus.map((menu) => menu.id)).toEqual(expect.arrayContaining(['home', 'routing', 'observability', 'debug', 'system']))
+    expect(sitemap.pages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'system-users', path: '/console/users' }),
+        expect.objectContaining({ id: 'system-roles', path: '/console/roles' }),
+        expect.objectContaining({ id: 'system-login-logs', path: '/console/login-logs' }),
+        expect.objectContaining({ id: 'system-access-logs', path: '/console/audit' }),
+        expect.objectContaining({ id: 'appearance-settings', path: '/console/appearance-settings' }),
+        expect.objectContaining({ id: 'profile', path: '/console/profile' }),
+        expect.objectContaining({ id: 'role-detail', path: '/console/roles/detail' })
+      ])
+    )
+    expect(sitemap.menus.map((menu) => menu.id)).toEqual(expect.arrayContaining(['home', 'routing', 'observability', 'system', 'settings']))
+    const systemMenu = (sitemap.menus as Array<{ id: string; title?: string; children?: Array<{ id: string; pageId?: string; title?: string }> }>).find((menu) => menu.id === 'system')
+    expect(systemMenu?.title).toBe('系统')
+    expect(systemMenu?.children?.map((item) => item.title)).toEqual(['用户', '角色', '登录日志', '访问日志', '外观'])
+    expect(systemMenu?.children?.map((item) => item.pageId)).toEqual(['system-users', 'system-roles', 'system-login-logs', 'system-access-logs', 'appearance-settings'])
+    expect(sitemap.menus.map((menu) => menu.id)).not.toContain('debug')
   })
 
   it('serves page DSL and mock APIs from the same process', async () => {

@@ -1,4 +1,4 @@
-import type { AuditRecord } from '../audit/domain/vo/audit.vo.js'
+import type { AuditRecord, LoginLogRecord } from '../audit/domain/vo/audit.vo.js'
 import type { ClientRecord, ClientTemplateRecord } from '../access/domain/vo/access.vo.js'
 import type { CallLogRecord, CostRecord } from '../ops/domain/vo/ops.vo.js'
 import type { ModelRecord } from '../model/domain/vo/model.vo.js'
@@ -6,17 +6,29 @@ import type { ProviderRecord, PullModelRowVo } from '../provider/domain/vo/provi
 import type { RouteDecisionVo, RouteGroupRecord, RouteGroupTemplateVo, RouteMetricSeed } from '../route/domain/vo/route-group.vo.js'
 import type { RouteRecord, RouteVersionVo } from '../route/domain/vo/route.vo.js'
 import type { ServiceSettingsVo } from '../settings/domain/vo/settings.vo.js'
+import type { CatalogNode, RoleBindingRecord, RoleGrantRecord, RoleRecord, UserRecord } from '../iam/domain/vo/iam.vo.js'
+import type { ProfileVo } from '../profile/domain/vo/profile.vo.js'
 import type {
   AvailabilityResult,
   ClientUsageRow,
-  DashboardData,
   ModelUsageRow,
-  ProviderUsageRow
+  ProviderUsageRow,
+  SessionUsageSeed
 } from '../stats/domain/vo/stats.vo.js'
 import { createAccessFixtures } from './fixtures/access.fixture.js'
 import { createAppearanceFixture } from './fixtures/appearance.fixture.js'
 import { createAuditFixtures } from './fixtures/audits.fixture.js'
+import { createLoginLogFixtures } from './fixtures/login-logs.fixture.js'
+import { createRoleFixtures } from './fixtures/roles.fixture.js'
+import { createUserFixtures } from './fixtures/users.fixture.js'
+import {
+  createResourceCatalogFixture,
+  createRoleBindingsFixture,
+  createRoleGrantsFixture
+} from './fixtures/role-access.fixture.js'
+import { createProfileFixture } from './fixtures/profile.fixture.js'
 import { createCallLogFixtures, createCostFixtures } from './fixtures/ops.fixture.js'
+import { createSessionUsageFixture } from './fixtures/stats.fixture.js'
 import { createModelFixtures } from './fixtures/models.fixture.js'
 import { createProviderFixtures } from './fixtures/providers.fixture.js'
 import { createRouteFixtures } from './fixtures/routes.fixture.js'
@@ -25,7 +37,6 @@ import { createSettingsFixture } from './fixtures/settings.fixture.js'
 import {
   createAvailabilityFixture,
   createClientUsageFixture,
-  createDashboardFixture,
   createModelUsageFixture,
   createProviderUsageFixture
 } from './fixtures/stats.fixture.js'
@@ -61,11 +72,18 @@ export interface MockState {
   callLogs: CallLogRecord[]
   costs: CostRecord[]
   audits: AuditRecord[]
+  loginLogs: LoginLogRecord[]
+  roles: RoleRecord[]
+  users: UserRecord[]
+  roleGrants: Record<string, RoleGrantRecord[]>
+  roleBindings: RoleBindingRecord[]
+  resourceCatalog: CatalogNode[]
+  profile: ProfileVo
   settings: ServiceSettingsVo
   appearance: unknown
-  dashboard: DashboardData
   modelUsage: MockUsageState<ModelUsageRow>
   providerUsage: MockUsageState<ProviderUsageRow>
+  sessionUsage: SessionUsageSeed[]
   clientUsage: MockUsageState<ClientUsageRow>
   availability: AvailabilityResult
 }
@@ -90,11 +108,18 @@ export function createInitialMockState(): MockState {
     callLogs: createCallLogFixtures(),
     costs: createCostFixtures(),
     audits: createAuditFixtures(),
+    loginLogs: createLoginLogFixtures(),
+    roles: createRoleFixtures(),
+    users: createUserFixtures(),
+    roleGrants: createRoleGrantsFixture(),
+    roleBindings: createRoleBindingsFixture(),
+    resourceCatalog: createResourceCatalogFixture(),
+    profile: createProfileFixture(),
     settings: createSettingsFixture(),
     appearance: createAppearanceFixture(),
-    dashboard: createDashboardFixture(),
     modelUsage: createModelUsageFixture(),
     providerUsage: createProviderUsageFixture(),
+    sessionUsage: createSessionUsageFixture(),
     clientUsage: createClientUsageFixture(),
     availability: createAvailabilityFixture()
   }

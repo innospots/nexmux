@@ -85,7 +85,7 @@ export function createAuditFixtures(): AuditRecord[] {
       resourceId: 'cl-mobile-app',
       before: null,
       after: '{"clientCode":"mobile-app","displayName":"移动 App","routeCount":2}',
-      summary: '创建网关入口 mobile-app'
+      summary: '创建网关 mobile-app'
     }),
     audit({
       id: 'au-rotate-004',
@@ -98,7 +98,7 @@ export function createAuditFixtures(): AuditRecord[] {
       resourceId: 'cl-mobile-app',
       before: '{"appKeyVersion":1}',
       after: '{"appKeyVersion":2}',
-      summary: '轮换网关入口 AppKey'
+      summary: '轮换网关 AppKey'
     }),
     audit({
       id: 'au-settings-005',

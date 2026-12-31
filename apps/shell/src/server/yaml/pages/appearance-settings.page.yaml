@@ -26,7 +26,7 @@ body:
       props:
         initialValues: ${data.appearance}
       events:
-        onSubmit:
+        onChange:
           - id: saveAppearance
             action: util.request
             params:
@@ -41,14 +41,3 @@ body:
                   params:
                     messageType: error
                     text: 外观与导航设置保存失败，请重试
-          - action: if
-            params:
-              condition: ${actions.saveAppearance != null && actions.saveAppearance.ok != false}
-              then:
-                - action: message
-                  params:
-                    messageType: success
-                    text: 外观与导航设置已保存
-                - action: reload
-                  params:
-                    dataSource: appearance

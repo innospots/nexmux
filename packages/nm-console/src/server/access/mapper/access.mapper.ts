@@ -1,5 +1,6 @@
 import type {
   AuthRouteRowVo,
+  ClientAppKeyVo,
   ClientListResult,
   ClientRecord,
   ClientTemplateListResult,
@@ -90,7 +91,7 @@ export function buildQuotaRows(spec: unknown, previous: QuotaRowVo[] = []): Quot
         cycleUnit,
         cycleValue,
         cycleLabel: cycleLabelOf(cycleUnit, cycleValue),
-        status: prev?.status ?? 'enabled',
+        status: typeof raw.status === 'string' && raw.status !== '' ? raw.status : (prev?.status ?? 'enabled'),
         usageUsed: prev?.usageUsed ?? null,
         usagePercent: prev?.usagePercent ?? null,
         nextResetAt: prev?.nextResetAt ?? null
@@ -120,7 +121,7 @@ export function buildRateLimitRows(spec: unknown, previous: RateLimitRowVo[] = [
         scopeAll,
         scopeRoutes,
         scopeLabel: scopeAll ? '全部授权路由' : scopeRoutes.length === 0 ? '—' : `${scopeRoutes.length} 条路由`,
-        status: prev?.status ?? 'enabled'
+        status: typeof raw.status === 'string' && raw.status !== '' ? raw.status : (prev?.status ?? 'enabled')
       }
     ]
   })
@@ -187,10 +188,88 @@ function appKeySummaryOf(record: ClientRecord): string {
   return `${record.appKeyId} · 到期 ${record.expiresAt} · ${record.routeCount} 路由 · ${record.rateLimitSummary}`
 }
 
+/** Derived or stored AppKey rows for a gateway. */
+export function clientAppKeysOf(record: ClientRecord): ClientAppKeyVo[] {
+  if (Array.isArray(record.appKeys) && record.appKeys.length > 0) {
+    return record.appKeys.map((key, index) => ({
+      ...key,
+      statusLabel: key.statusLabel || (key.status === 'disabled' ? '已停用' : '有效'),
+      version: key.version || 1,
+      isDefault: key.isDefault ?? index === 0
+    }))
+  }
+  return [
+    {
+      id: record.appKeyId,
+      name: '默认密钥',
+      status: 'active',
+      statusLabel: '有效',
+      version: record.appKeyVersion ?? 1,
+      createdAt: record.createdAt,
+      lastRotatedAt: record.secretLastRotatedAt,
+      isDefault: true
+    }
+  ]
+}
+
+/** Supported gateway external protocol types (multi-select). */
+export const CLIENT_PROTOCOL_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'openai-chat', label: 'OpenAI / Chat Completions' },
+  { value: 'openai-responses', label: 'OpenAI / Responses' },
+  { value: 'openai-embeddings', label: 'OpenAI / Embeddings' },
+  { value: 'anthropic-messages', label: 'Anthropic / Messages' },
+  { value: 'gemini-generate', label: 'Gemini / GenerateContent' }
+]
+
+export function protocolLabelOf(value: string): string {
+  return CLIENT_PROTOCOL_OPTIONS.find((option) => option.value === value)?.label ?? value
+}
+
+function protocolTypeFromText(text: string): string {
+  const lower = text.toLowerCase()
+  if (lower.includes('response')) return 'openai-responses'
+  if (lower.includes('embedding')) return 'openai-embeddings'
+  if (lower.includes('anthropic') || lower.includes('claude') || lower.includes('message')) return 'anthropic-messages'
+  if (lower.includes('gemini')) return 'gemini-generate'
+  return 'openai-chat'
+}
+
+export function normalizeClientProtocols(
+  record: Pick<ClientRecord, 'externalProtocols' | 'externalProtocol' | 'gatewayTypeLabel'>
+): string[] {
+  const explicit = Array.isArray(record.externalProtocols)
+    ? record.externalProtocols.map((item) => String(item).trim()).filter((item) => item !== '')
+    : []
+  if (explicit.length > 0) {
+    return [...new Set(explicit.map((item) => (CLIENT_PROTOCOL_OPTIONS.some((option) => option.value === item) ? item : protocolTypeFromText(item))))]
+  }
+  const legacy = (record.externalProtocol ?? '').trim()
+  if (legacy !== '') {
+    const direct = CLIENT_PROTOCOL_OPTIONS.find((option) => option.value === legacy)
+    return [direct ? direct.value : protocolTypeFromText(legacy)]
+  }
+  return [protocolTypeFromText(record.gatewayTypeLabel ?? 'OpenAI Chat')]
+}
+
+function externalPathOf(record: ClientRecord): string {
+  if (record.externalPath !== undefined && record.externalPath.trim() !== '') return record.externalPath
+  const label = (record.gatewayTypeLabel ?? 'OpenAI Chat').toLowerCase()
+  const suffix = label.includes('responses')
+    ? '/responses'
+    : label.includes('embedding')
+      ? '/embeddings'
+      : label.includes('claude') || label.includes('anthropic')
+        ? '/messages'
+        : '/chat/completions'
+  return `/gw/${record.code}/v1${suffix}`
+}
+
 /** Derive display fields and expired state for one client record. */
 export function toClientRecord(record: ClientRecord, nowDate = '2026-12-28'): ClientRecord {
   const expired = record.status === 'enabled' && record.expiresAt.slice(0, 10) < nowDate && !record.expiresAt.includes('长期')
   const status = expired ? 'expired' : record.status
+  const protocolTypes = normalizeClientProtocols(record)
+  const protocolLabels = protocolTypes.map(protocolLabelOf)
   const base: ClientRecord = {
     ...record,
     status,
@@ -200,6 +279,14 @@ export function toClientRecord(record: ClientRecord, nowDate = '2026-12-28'): Cl
     routeGroupCode: record.routeGroupCode ?? '',
     routeGroupName: record.routeGroupName ?? (record.authRoutes[0]?.name ? `${record.authRoutes[0].name}路由组` : '未绑定路由组'),
     entryUrl: record.entryUrl ?? `https://api.nexmux.local/gw/${record.code}/v1`,
+    externalProtocol: protocolLabels.join('、'),
+    externalProtocols: protocolTypes,
+    externalProtocolLabels: protocolLabels,
+    externalProtocolsText: protocolLabels.join('、'),
+    externalPath: externalPathOf(record),
+    allowModelList: record.allowModelList ?? true,
+    appKeys: clientAppKeysOf(record),
+    description: record.description ?? '',
     routeCount: record.authRoutes.length,
     quotaSummary: quotaSummaryOf(record.quotas),
     rateLimitSummary: rateLimitSummaryOf(record.rateLimits)
@@ -231,11 +318,13 @@ export function toTemplateRecord(record: ClientTemplateRecord): ClientTemplateRe
 export function toClientListResult(store: MockStore, query: Record<string, unknown>): ClientListResult {
   const all = store.state.clients.map((item) => toClientRecord(item))
   const status = typeof query.status === 'string' && query.status !== '' ? query.status : 'all'
+  const keyword = typeof query.keyword === 'string' ? query.keyword.trim() : ''
   const nameKeyword = typeof query.name === 'string' ? query.name.trim() : ''
   const codeKeyword = typeof query.code === 'string' ? query.code.trim() : ''
   const tags = splitList(query.tags)
   const filtered = all.filter((item) => {
     if (status !== 'all' && item.status !== status) return false
+    if (keyword !== '' && !includesText([item.name, item.code], keyword)) return false
     if (nameKeyword !== '' && !includesText([item.name], nameKeyword)) return false
     if (codeKeyword !== '' && !includesText([item.code], codeKeyword)) return false
     if (tags.length > 0 && !tags.every((tag) => item.tags.includes(tag))) return false

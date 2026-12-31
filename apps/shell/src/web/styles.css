@@ -156,9 +156,109 @@ body {
 }
 
 .nexmux-appearance-studio .pactor-appearance-head {
-  justify-content: flex-end;
+  display: none;
 }
 
-.nexmux-appearance-studio .pactor-appearance-head > div {
+.nexmux-appearance-studio .pactor-appearance-footer {
   display: none;
+}
+
+/* ── 紧凑导航（dock / 轨式 / 折叠）header 与 footer 适配 ── */
+[data-slot="navigation"][data-layout="rail"] [data-slot="navigation-header"],
+[data-slot="navigation"][data-layout="expanded"][data-state="collapsed"] [data-slot="navigation-header"] {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+[data-slot="navigation"][data-layout="rail"] .nexmux-shell-brand,
+[data-slot="navigation"][data-layout="expanded"][data-state="collapsed"] .nexmux-shell-brand {
+  width: 100%;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+
+[data-slot="navigation"][data-layout="rail"] .nexmux-shell-brand-title,
+[data-slot="navigation"][data-layout="expanded"][data-state="collapsed"] .nexmux-shell-brand-title {
+  display: none;
+}
+
+[data-slot="navigation"][data-layout="rail"][data-primary-expanded] [data-slot="navigation-header"] {
+  justify-content: flex-start;
+  padding-left: var(--navigation-padding-x);
+  padding-right: var(--navigation-padding-x);
+}
+
+[data-slot="navigation"][data-layout="rail"][data-primary-expanded] .nexmux-shell-brand {
+  width: auto;
+  justify-content: flex-start;
+  gap: 0.55rem;
+  padding: 0.15rem 0.25rem;
+}
+
+[data-slot="navigation"][data-layout="rail"][data-primary-expanded] .nexmux-shell-brand-title {
+  display: block;
+}
+
+[data-slot="navigation"][data-layout="expanded"][data-state="collapsed"] [data-slot="navigation-header"] {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+[data-slot="navigation"][data-layout="expanded"][data-state="collapsed"] [data-slot="navigation-header-content"] {
+  flex: 0 0 auto;
+  width: 100%;
+  justify-content: center;
+}
+
+/* 紧凑状态下 footer 只保留居中的用户头像，避免文字被裁切 */
+[data-slot="navigation"][data-layout="rail"]:not([data-primary-expanded]) .nexmux-shell-footer,
+[data-slot="navigation"][data-layout="expanded"][data-state="collapsed"] .nexmux-shell-footer {
+  align-items: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+[data-slot="navigation"][data-layout="rail"]:not([data-primary-expanded]) .nexmux-shell-user,
+[data-slot="navigation"][data-layout="expanded"][data-state="collapsed"] .nexmux-shell-user {
+  justify-content: center;
+  width: 100%;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+[data-slot="navigation"][data-layout="rail"]:not([data-primary-expanded]) .nexmux-shell-user-meta,
+[data-slot="navigation"][data-layout="expanded"][data-state="collapsed"] .nexmux-shell-user-meta {
+  display: none;
+}
+
+
+/* 个人资料页：居中固定宽度 */
+.profile-page {
+  max-width: 760px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  align-self: center;
+}
+
+
+/* Navigation 用户菜单：撑满侧栏底栏并适配折叠态 */
+.nexmux-shell-usermenu {
+  width: 100%;
+}
+.nexmux-shell-usermenu > button {
+  width: 100%;
+}
+[data-slot="navigation"][data-layout="rail"]:not([data-primary-expanded]) .nexmux-shell-usermenu > button > span:not([data-slot="avatar"]),
+[data-slot="navigation"][data-layout="expanded"][data-state="collapsed"] .nexmux-shell-usermenu > button > span:not([data-slot="avatar"]) {
+  display: none;
+}
+[data-slot="navigation"][data-layout="rail"]:not([data-primary-expanded]) .nexmux-shell-usermenu > button,
+[data-slot="navigation"][data-layout="expanded"][data-state="collapsed"] .nexmux-shell-usermenu > button {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
 }

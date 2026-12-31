@@ -1,0 +1,32 @@
+dsl: '1.0'
+page:
+  id: provider-chat
+  title: 模型测试
+  name: providerChat
+  description: 供应商模型测试：使用当前供应商模型进行流式对话
+body:
+  type: Page
+  props:
+    className: gateway-chat-page
+  children:
+  - type: PageHeader
+    props:
+      title: 模型测试
+      description: 使用当前供应商的模型测试回复与流式输出。
+    children:
+    - type: Button
+      props:
+        text: 返回供应商
+        variant: outline
+        size: small
+        icon: arrow-left
+      events:
+        onClick:
+        - action: navigate
+          params:
+            to: /providers/${route.params.code}
+  - type: ProviderChat
+    props:
+      code: ${route.params.code}
+access:
+  type: public

@@ -41,10 +41,22 @@ export interface RateLimitRowVo {
   status: string
 }
 
+export interface ClientAppKeyVo {
+  id: string
+  name: string
+  status: 'active' | 'disabled'
+  statusLabel: string
+  version: number
+  createdAt: string
+  lastRotatedAt: string
+  isDefault?: boolean
+}
+
 export interface ClientRecord {
   id: string
   code: string
   name: string
+  description?: string
   tags: string[]
   tagsText: string
   status: 'enabled' | 'disabled' | 'expired'
@@ -52,6 +64,7 @@ export interface ClientRecord {
   expiresAt: string
   appKeyId: string
   appKeyVersion?: number
+  appKeys?: ClientAppKeyVo[]
   secretLastRotatedAt: string
   templateCode: string
   templateName: string
@@ -74,6 +87,12 @@ export interface ClientRecord {
   routeGroupCode?: string
   routeGroupName?: string
   entryUrl?: string
+  externalProtocol?: string
+  externalProtocols?: string[]
+  externalProtocolLabels?: string[]
+  externalProtocolsText?: string
+  externalPath?: string
+  allowModelList?: boolean
 }
 
 export interface ClientListResult {
@@ -113,6 +132,10 @@ export interface ClientTemplateRecord {
   targetCustomerType?: string
   gatewayTypeLabel?: string
   routeGroupSummary?: string
+  externalProtocols?: string[]
+  externalPath?: string
+  allowModelList?: boolean
+  sourceClientCode?: string
   createdAt: string
   updatedAt: string
   operator: string
@@ -164,6 +187,19 @@ export interface ClientRotateResultVo {
   appKeyVersion: number
 }
 
+export interface ClientAppKeyCreateResultVo {
+  client: ClientRecord
+  appKey: ClientAppKeyVo
+  appKeyPlaintext: string
+}
+
+export interface ClientAppKeyRotateResultVo {
+  clientId: string
+  keyId: string
+  appKeyPlaintext: string
+  appKeyVersion: number
+}
+
 export interface ClientTemplateCreateRequest {
   templateCode?: string
   displayName?: string
@@ -175,4 +211,5 @@ export interface ClientTemplateCreateRequest {
   routeIds?: string[]
   quotaSpec?: string
   rateLimitSpec?: string
+  sourceClientCode?: string
 }

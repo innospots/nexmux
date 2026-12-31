@@ -14,20 +14,22 @@ dataSources:
 body:
   type: Page
   children:
-  - type: Button
-    props:
-      text: 返回
-      variant: link
-      icon: arrow-left
-    events:
-      onClick:
-      - action: navigate
-        params:
-          to: /audit
   - type: PageHeader
     props:
       title: 审计详情
       description: 系统管理 / 审计详情：变更前 / 变更后 / Diff / 操作上下文（敏感数据脱敏显示）
+    children:
+    - type: Button
+      props:
+        text: 返回
+        variant: outline
+        size: small
+        icon: arrow-left
+      events:
+        onClick:
+        - action: navigate
+          params:
+            to: /audit
   - type: Flex
     when: ${data.detail != null}
     props:

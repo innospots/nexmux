@@ -3,11 +3,12 @@ page:
   id: dashboard
   title: 监控概览
   name: dashboard
-  description: Nexmux 运营概览：核心指标、趋势分析、用量构成
+  description: Nexmux 运营概览：核心指标、调用趋势、用量构成与供应商质量
 state:
+  rangePreset: '7'
   range:
-    start: 2026-09-22
-    end: 2026-09-28
+    start: 2026-12-24
+    end: 2026-12-30
   trendMetric: requests
 dataSources:
   dashboard:
@@ -22,216 +23,331 @@ dataSources:
 lifecycle:
   onInit:
   - action: util.defaultRange
+    params:
+      days: 7
   - action: reload
     params:
       dataSource: dashboard
 body:
   type: Page
+  props:
+    className: cl-page dash-page
   children:
   - type: PageHeader
     props:
       title: 监控概览
-      description: Nexmux — 网关调用与路由监控总览
+      description: 统一观察网关调用、路由流量、用量结构与供应商质量，按周期掌握运行与成本变化。
     children:
-    - type: Flex
+    - type: Button
       props:
-        align: center
-        gap: middle
-      children:
-      - type: Text
-        props:
-          text: 实时 ${data.dashboard.realtime.rpm} RPM · ${data.dashboard.realtime.tpm} TPM
-          type: secondary
-          className: tabular-nums
-      - type: Button
-        props:
-          text: ↻ 刷新
-          size: small
-        events:
-          onClick:
-          - action: reload
-            params:
-              dataSource: dashboard
-          - action: message
-            params:
-              messageType: success
-              text: 看板数据已刷新
-  - type: Card
-    children:
-    - type: Flex
-      props:
-        align: center
-        gap: middle
-      children:
-      - type: Text
-        props:
-          text: 分析时间范围
-          strong: true
-      - type: DatePicker
-        props:
-          mode: range
-          value: ${state.range}
-          placeholder: 选择时间范围
-          style:
-            width: 280
-          presets:
-          - label: 今天
-            days: 1
-          - key: thisWeek
-          - key: thisMonth
-          - label: 近3天
-            days: 3
-          - label: 近7天
-            days: 7
-          - label: 近14天
-            days: 14
-          - label: 近30天
-            days: 30
-        events:
-          onChange:
-          - action: setState
-            condition: ${event}
-            params:
-              range: ${event}
-          - action: reload
-            condition: ${event}
-            params:
-              dataSource: dashboard
-  - type: Typography
+        text: 刷新
+        icon: refresh
+        size: small
+      events:
+        onClick:
+        - action: reload
+          params:
+            dataSource: dashboard
+        - action: message
+          params:
+            messageType: success
+            text: 看板数据已刷新
+  - type: Flex
     props:
-      variant: h4
-      text: 核心概览 · ${state.range.start} — ${state.range.end}
+      align: center
+      gap: small
+      style:
+        flexWrap: wrap
+      className: usage-filter-row
+    children:
+    - type: Text
+      props:
+        text: 统计周期
+        type: secondary
+        className: rm-toolbar-label
+    - type: ChipFilter
+      props:
+        mode: single
+        value: ${state.rangePreset}
+        items:
+        - value: today
+          text: 今天
+        - value: yesterday
+          text: 昨日
+        - value: '7'
+          text: 近 7 天
+        - value: '14'
+          text: 近 14 天
+      events:
+        onChange:
+        - action: setState
+          params:
+            rangePreset: ${event}
+        - action: if
+          params:
+            condition: ${event == 'today'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 1
+                key: range
+            - action: reload
+              params:
+                dataSource: dashboard
+        - action: if
+          params:
+            condition: ${event == 'yesterday'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 1
+                offset: 1
+                key: range
+            - action: reload
+              params:
+                dataSource: dashboard
+        - action: if
+          params:
+            condition: ${event == '7'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 7
+                key: range
+            - action: reload
+              params:
+                dataSource: dashboard
+        - action: if
+          params:
+            condition: ${event == '14'}
+            then:
+            - action: util.defaultRange
+              params:
+                days: 14
+                key: range
+            - action: reload
+              params:
+                dataSource: dashboard
+    - type: DatePicker
+      props:
+        mode: range
+        value: ${state.range}
+        placeholder: 选择时间范围
+        style:
+          width: 300
+        presets:
+        - label: 今天
+          days: 1
+        - key: thisWeek
+        - key: thisMonth
+        - label: 近3天
+          days: 3
+        - label: 近7天
+          days: 7
+        - label: 近14天
+          days: 14
+        - label: 近30天
+          days: 30
+      events:
+        onChange:
+        - action: setState
+          condition: ${event}
+          params:
+            range: ${event}
+            rangePreset: custom
+        - action: reload
+          condition: ${event}
+          params:
+            dataSource: dashboard
   - type: Grid
     props:
       columns: 4
       gap: 16
+      className: dash-kpi-grid
     children:
     - type: Card
       props:
-        className: stat-card
+        className: dash-kpi
       children:
       - type: Flex
         props:
           justify: space-between
-          align: start
+          align: center
+          gap: small
         children:
-        - type: Statistic
+        - type: Text
           props:
-            title: 请求量
-            value: ${data.dashboard.stats.requests}
-        - type: Icon
+            text: 请求量
+            type: secondary
+            className: dash-kpi-label
+        - type: Flex
           props:
-            name: chart
-            size: lg
-            className: stat-card-icon
-      - type: Typography
+            align: center
+            gap: 4
+          children:
+          - type: Text
+            props:
+              text: ${data.dashboard.stats.deltas.requests.text}
+              className: "dash-delta is-${data.dashboard.stats.deltas.requests.tone}"
+          - type: Text
+            props:
+              text: 较上期
+              type: secondary
+              className: dash-delta-label
+      - type: Text
         props:
-          variant: muted
-          text: ${data.dashboard.stats.activeGateways} 位活跃网关入口 · ${data.dashboard.stats.tokens} Token
+          text: ${data.dashboard.stats.requests}
+          className: dash-kpi-value
+      - type: Text
+        props:
+          text: 'Token ${data.dashboard.stats.tokens} · 日均 ${data.dashboard.stats.avgDailyRequests} 次'
+          type: secondary
+          className: dash-kpi-sub
     - type: Card
       props:
-        className: stat-card
+        className: dash-kpi
       children:
       - type: Flex
         props:
           justify: space-between
-          align: start
+          align: center
+          gap: small
         children:
-        - type: Statistic
+        - type: Text
           props:
-            title: 成功率
-            value: ${data.dashboard.stats.successRate}
-            suffix: '%'
-        - type: Icon
+            text: 成功率
+            type: secondary
+            className: dash-kpi-label
+        - type: Flex
           props:
-            name: check-circle
-            size: lg
-            className: stat-card-icon
-      - type: Button
+            align: center
+            gap: 4
+          children:
+          - type: Text
+            props:
+              text: ${data.dashboard.stats.deltas.successRate.text}
+              className: "dash-delta is-${data.dashboard.stats.deltas.successRate.tone}"
+          - type: Text
+            props:
+              text: 较上期
+              type: secondary
+              className: dash-delta-label
+      - type: Text
         props:
-          text: ${data.dashboard.stats.failures} 个失败 · 错误率 ${data.dashboard.stats.errorRate}%
-          variant: link
-          size: small
-          style:
-            alignSelf: flex-start
-          className: p-0
-        events:
-          onClick:
-          - action: navigate
-            params:
-              to: /call-logs
+          text: '${data.dashboard.stats.successRate}%'
+          className: dash-kpi-value
+      - type: Text
+        props:
+          text: '失败 ${data.dashboard.stats.failures} 次 · 错误率 ${data.dashboard.stats.errorRate}%'
+          type: secondary
+          className: dash-kpi-sub
     - type: Card
       props:
-        className: stat-card
+        className: dash-kpi
       children:
       - type: Flex
         props:
           justify: space-between
-          align: start
+          align: center
+          gap: small
         children:
-        - type: Statistic
+        - type: Text
           props:
-            title: 平均响应时间
-            value: ${data.dashboard.stats.avgLatency}
-            suffix: ' ms'
-        - type: Icon
+            text: 平均延迟
+            type: secondary
+            className: dash-kpi-label
+        - type: Flex
           props:
-            name: clock
-            size: lg
-            className: stat-card-icon
-      - type: Button
+            align: center
+            gap: 4
+          children:
+          - type: Text
+            props:
+              text: ${data.dashboard.stats.deltas.avgLatency.text}
+              className: "dash-delta is-${data.dashboard.stats.deltas.avgLatency.tone}"
+          - type: Text
+            props:
+              text: 较上期
+              type: secondary
+              className: dash-delta-label
+      - type: Text
         props:
-          text: 查看可靠性分析 →
-          variant: link
-          size: small
-          style:
-            alignSelf: flex-start
-          className: p-0
-        events:
-          onClick:
-          - action: navigate
-            params:
-              to: /provider-availability
+          text: '${data.dashboard.stats.avgLatency} ms'
+          className: dash-kpi-value
+      - type: Text
+        props:
+          text: '上游 ${data.dashboard.stats.upstreamLatencyText} · Failover ${data.dashboard.stats.failoverRateText}'
+          type: secondary
+          className: dash-kpi-sub
     - type: Card
       props:
-        className: stat-card
+        className: dash-kpi
       children:
       - type: Flex
         props:
           justify: space-between
-          align: start
+          align: center
+          gap: small
         children:
-        - type: Statistic
+        - type: Text
           props:
-            title: 计费金额
-            value: ${data.dashboard.stats.cost}
-        - type: Icon
+            text: 计费金额
+            type: secondary
+            className: dash-kpi-label
+        - type: Flex
           props:
-            name: credit-card
-            size: lg
-            className: stat-card-icon
-      - type: Typography
+            align: center
+            gap: 4
+          children:
+          - type: Text
+            props:
+              text: ${data.dashboard.stats.deltas.cost.text}
+              className: "dash-delta is-${data.dashboard.stats.deltas.cost.tone}"
+          - type: Text
+            props:
+              text: 较上期
+              type: secondary
+              className: dash-delta-label
+      - type: Text
         props:
-          variant: muted
-          text: 平均每次 ${data.dashboard.stats.avgCost}
+          text: ${data.dashboard.stats.cost}
+          className: dash-kpi-value
+      - type: Text
+        props:
+          text: '平均每次 ${data.dashboard.stats.avgCost} · ${data.dashboard.stats.activeGateways} 个活跃网关'
+          type: secondary
+          className: dash-kpi-sub
   - type: Card
     props:
-      title: 趋势分析
+      className: dash-trend-card
     children:
     - type: Flex
       props:
         justify: space-between
-        align: center
+        align: flex-start
+        gap: middle
+        style:
+          flexWrap: wrap
       children:
-      - type: Typography
+      - type: Flex
         props:
-          variant: muted
-          text: 观察流量变化与异常峰值
+          direction: vertical
+          gap: 2
+        children:
+        - type: Text
+          props:
+            text: 调用趋势
+            className: gw-section-title
+        - type: Text
+          props:
+            text: 按日观察流量、Token、费用与响应延迟变化；右侧展示所选指标的本期摘要。
+            type: secondary
+            className: gw-section-desc
       - type: ToggleGroup
         props:
           value: ${state.trendMetric}
           options:
-          - label: 请求
+          - label: 请求量
             value: requests
           - label: Token
             value: tokens
@@ -245,126 +361,199 @@ body:
             condition: ${event}
             params:
               trendMetric: ${event}
-    - type: AreaChart
+    - type: Flex
       props:
-        data: ${data.dashboard.trend}
-        xKey: t
-        yKeys: ${data.dashboard.metricKeys[state.trendMetric]}
+        align: stretch
+        gap: middle
         style:
-          height: 320
+          flexWrap: wrap
+        className: dash-trend-body
+      children:
+      - type: Flex
+        props:
+          style:
+            flex: 1 1 360px
+            minWidth: 0
+        children:
+        - type: AreaChart
+          props:
+            data: ${data.dashboard.trend}
+            xKey: t
+            yKeys: ${data.dashboard.metricKeys[state.trendMetric]}
+            height: 300
+            fillOpacity: 0.16
+      - type: Flex
+        props:
+          direction: vertical
+          gap: middle
+          className: dash-trend-side
+        children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 2
+          children:
+          - type: Text
+            props:
+              text: ${data.dashboard.trendSummary[state.trendMetric].title}
+              className: dash-side-title
+          - type: Text
+            props:
+              text: ${data.dashboard.trendSummary[state.trendMetric].totalLabel}
+              type: secondary
+              className: dash-side-sub
+        - type: Text
+          props:
+            text: ${data.dashboard.trendSummary[state.trendMetric].total}
+            className: dash-side-total-value
+        - type: Flex
+          props:
+            direction: vertical
+            gap: small
+            className: dash-side-list
+          children:
+          - type: Flex
+            props:
+              justify: space-between
+              align: baseline
+              gap: small
+            children:
+            - type: Text
+              props:
+                text: 日均
+                type: secondary
+            - type: Text
+              props:
+                text: ${data.dashboard.trendSummary[state.trendMetric].avg}
+                className: dash-side-value
+          - type: Flex
+            props:
+              justify: space-between
+              align: baseline
+              gap: small
+            children:
+            - type: Text
+              props:
+                text: 峰值
+                type: secondary
+            - type: Text
+              props:
+                text: '${data.dashboard.trendSummary[state.trendMetric].peak} · ${data.dashboard.trendSummary[state.trendMetric].peakDate}'
+                className: dash-side-value
+          - type: Flex
+            props:
+              justify: space-between
+              align: baseline
+              gap: small
+            children:
+            - type: Text
+              props:
+                text: 最低
+                type: secondary
+            - type: Text
+              props:
+                text: ${data.dashboard.trendSummary[state.trendMetric].low}
+                className: dash-side-value
   - type: Grid
     props:
-      columns: 2
+      columns: 3
       gap: 16
+      className: dash-list-grid
     children:
     - type: Card
       props:
-        title: 用量构成 · 模型
+        className: dash-list-card
       children:
-      - type: Typography
-        props:
-          variant: muted
-          text: 按请求量分布，识别主要模型流量来源
       - type: Flex
         props:
-          align: center
-          gap: middle
+          direction: vertical
+          gap: 2
         children:
         - type: Text
           props:
-            text: ${data.dashboard.models[0].name}
-            style:
-              width: 110
-        - type: Progress
-          props:
-            value: ${data.dashboard.models[0].percent}
-            style:
-              flex: 1
+            text: 模型用量
+            className: gw-section-title
         - type: Text
           props:
-            text: ${data.dashboard.models[0].percent}%
+            text: 按请求量排序，展示模型占比、Token、费用与成功率。
             type: secondary
-            className: tabular-nums
-            style:
-              width: 40
-              textAlign: right
-      - type: Flex
+            className: gw-section-desc
+      - type: For
         props:
-          align: center
-          gap: middle
+          items: ${data.dashboard.models}
+          keyField: name
+          columns: 1
+          gap: 10
         children:
-        - type: Text
+        - type: Flex
           props:
-            text: ${data.dashboard.models[1].name}
-            style:
-              width: 110
-        - type: Progress
-          props:
-            value: ${data.dashboard.models[1].percent}
-            style:
-              flex: 1
-        - type: Text
-          props:
-            text: ${data.dashboard.models[1].percent}%
-            type: secondary
-            className: tabular-nums
-            style:
-              width: 40
-              textAlign: right
-      - type: Flex
-        props:
-          align: center
-          gap: middle
-        children:
-        - type: Text
-          props:
-            text: ${data.dashboard.models[2].name}
-            style:
-              width: 110
-        - type: Progress
-          props:
-            value: ${data.dashboard.models[2].percent}
-            style:
-              flex: 1
-        - type: Text
-          props:
-            text: ${data.dashboard.models[2].percent}%
-            type: secondary
-            className: tabular-nums
-            style:
-              width: 40
-              textAlign: right
-      - type: Flex
-        props:
-          align: center
-          gap: middle
-        children:
-        - type: Text
-          props:
-            text: ${data.dashboard.models[3].name}
-            style:
-              width: 110
-        - type: Progress
-          props:
-            value: ${data.dashboard.models[3].percent}
-            style:
-              flex: 1
-        - type: Text
-          props:
-            text: ${data.dashboard.models[3].percent}%
-            type: secondary
-            className: tabular-nums
-            style:
-              width: 40
-              textAlign: right
+            direction: vertical
+            gap: 1
+            className: dash-rank-row
+          children:
+          - type: Flex
+            props:
+              justify: space-between
+              align: baseline
+              gap: small
+            children:
+            - type: Text
+              props:
+                text: ${row.name}
+                className: dash-rank-name
+            - type: Text
+              props:
+                text: '${row.requestsText} 次'
+                className: dash-rank-value
+          - type: Flex
+            props:
+              align: center
+              gap: small
+            children:
+            - type: Progress
+              props:
+                value: ${row.percent}
+                style:
+                  flex: 1
+            - type: Text
+              props:
+                text: '${row.percent}%'
+                type: secondary
+                className: dash-rank-percent
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              style:
+                flexWrap: wrap
+              className: dash-rank-meta
+            children:
+            - type: Text
+              props:
+                text: 'Token ${row.tokensText}'
+                type: secondary
+                className: dash-rank-meta
+            - type: Text
+              props:
+                text: '费用 ${row.costText}'
+                type: secondary
+                className: dash-rank-meta
+            - type: Text
+              props:
+                text: '成功率 ${row.successRate}'
+                type: secondary
+                className: dash-rank-meta
+            - type: Text
+              props:
+                text: '延迟 ${row.avgLatency}'
+                type: secondary
+                className: dash-rank-meta
       - type: Button
         props:
-          text: 查看全部 → 模型用量
+          text: 查看模型用量 →
           variant: link
           size: small
-          style:
-            alignSelf: flex-start
-          className: p-0
+          className: p-0 dash-card-link
         events:
           onClick:
           - action: navigate
@@ -372,112 +561,182 @@ body:
               to: /model-usage
     - type: Card
       props:
-        title: 用量构成 · 网关入口
+        className: dash-list-card
       children:
-      - type: Typography
-        props:
-          variant: muted
-          text: 按请求量分布，识别主要网关入口流量来源
       - type: Flex
         props:
-          align: center
-          gap: middle
+          direction: vertical
+          gap: 2
         children:
         - type: Text
           props:
-            text: ${data.dashboard.gateways[0].name}
-            style:
-              width: 110
-        - type: Progress
-          props:
-            value: ${data.dashboard.gateways[0].percent}
-            style:
-              flex: 1
+            text: 供应商质量
+            className: gw-section-title
         - type: Text
           props:
-            text: ${data.dashboard.gateways[0].percent}%
+            text: 按请求量排序，展示供应商占比、成功率、平均延迟与费用。
             type: secondary
-            className: tabular-nums
-            style:
-              width: 40
-              textAlign: right
-      - type: Flex
+            className: gw-section-desc
+      - type: For
         props:
-          align: center
-          gap: middle
+          items: ${data.dashboard.providers}
+          keyField: name
+          columns: 1
+          gap: 10
         children:
-        - type: Text
+        - type: Flex
           props:
-            text: ${data.dashboard.gateways[1].name}
-            style:
-              width: 110
-        - type: Progress
-          props:
-            value: ${data.dashboard.gateways[1].percent}
-            style:
-              flex: 1
-        - type: Text
-          props:
-            text: ${data.dashboard.gateways[1].percent}%
-            type: secondary
-            className: tabular-nums
-            style:
-              width: 40
-              textAlign: right
-      - type: Flex
-        props:
-          align: center
-          gap: middle
-        children:
-        - type: Text
-          props:
-            text: ${data.dashboard.gateways[2].name}
-            style:
-              width: 110
-        - type: Progress
-          props:
-            value: ${data.dashboard.gateways[2].percent}
-            style:
-              flex: 1
-        - type: Text
-          props:
-            text: ${data.dashboard.gateways[2].percent}%
-            type: secondary
-            className: tabular-nums
-            style:
-              width: 40
-              textAlign: right
-      - type: Flex
-        props:
-          align: center
-          gap: middle
-        children:
-        - type: Text
-          props:
-            text: ${data.dashboard.gateways[3].name}
-            style:
-              width: 110
-        - type: Progress
-          props:
-            value: ${data.dashboard.gateways[3].percent}
-            style:
-              flex: 1
-        - type: Text
-          props:
-            text: ${data.dashboard.gateways[3].percent}%
-            type: secondary
-            className: tabular-nums
-            style:
-              width: 40
-              textAlign: right
+            direction: vertical
+            gap: 1
+            className: dash-rank-row
+          children:
+          - type: Flex
+            props:
+              justify: space-between
+              align: baseline
+              gap: small
+            children:
+            - type: Text
+              props:
+                text: ${row.name}
+                className: dash-rank-name
+            - type: Text
+              props:
+                text: '${row.requestsText} 次'
+                className: dash-rank-value
+          - type: Flex
+            props:
+              align: center
+              gap: small
+            children:
+            - type: Progress
+              props:
+                value: ${row.percent}
+                style:
+                  flex: 1
+            - type: Text
+              props:
+                text: '${row.percent}%'
+                type: secondary
+                className: dash-rank-percent
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              style:
+                flexWrap: wrap
+              className: dash-rank-meta
+            children:
+            - type: Text
+              props:
+                text: '成功率 ${row.successRate}'
+                type: secondary
+                className: dash-rank-meta
+            - type: Text
+              props:
+                text: '延迟 ${row.avgLatency}'
+                type: secondary
+                className: dash-rank-meta
+            - type: Text
+              props:
+                text: '费用 ${row.costText}'
+                type: secondary
+                className: dash-rank-meta
       - type: Button
         props:
-          text: 查看全部 → 网关入口用量
+          text: 查看供应商用量 →
           variant: link
           size: small
-          style:
-            alignSelf: flex-start
-          className: p-0
+          className: p-0 dash-card-link
+        events:
+          onClick:
+          - action: navigate
+            params:
+              to: /provider-usage
+    - type: Card
+      props:
+        className: dash-list-card
+      children:
+      - type: Flex
+        props:
+          direction: vertical
+          gap: 2
+        children:
+        - type: Text
+          props:
+            text: 网关流量
+            className: gw-section-title
+        - type: Text
+          props:
+            text: 按请求量排序，展示网关占比、Token 消耗与费用。
+            type: secondary
+            className: gw-section-desc
+      - type: For
+        props:
+          items: ${data.dashboard.gateways}
+          keyField: name
+          columns: 1
+          gap: 10
+        children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 1
+            className: dash-rank-row
+          children:
+          - type: Flex
+            props:
+              justify: space-between
+              align: baseline
+              gap: small
+            children:
+            - type: Text
+              props:
+                text: ${row.name}
+                className: dash-rank-name
+            - type: Text
+              props:
+                text: '${row.requestsText} 次'
+                className: dash-rank-value
+          - type: Flex
+            props:
+              align: center
+              gap: small
+            children:
+            - type: Progress
+              props:
+                value: ${row.percent}
+                style:
+                  flex: 1
+            - type: Text
+              props:
+                text: '${row.percent}%'
+                type: secondary
+                className: dash-rank-percent
+          - type: Flex
+            props:
+              align: center
+              gap: small
+              style:
+                flexWrap: wrap
+              className: dash-rank-meta
+            children:
+            - type: Text
+              props:
+                text: 'Token ${row.tokensText}'
+                type: secondary
+                className: dash-rank-meta
+            - type: Text
+              props:
+                text: '费用 ${row.costText}'
+                type: secondary
+                className: dash-rank-meta
+      - type: Button
+        props:
+          text: 查看网关用量 →
+          variant: link
+          size: small
+          className: p-0 dash-card-link
         events:
           onClick:
           - action: navigate

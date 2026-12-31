@@ -47,6 +47,11 @@ pages:
   title: 编辑 Provider
   version: 1
   lazy: true
+- id: provider-chat
+  path: /providers/:code/chat
+  title: 模型测试
+  version: 1
+  lazy: true
 - id: model-list
   path: /models
   title: 模型
@@ -87,64 +92,29 @@ pages:
   title: 编辑路由
   version: 1
   lazy: true
-- id: route-group-list
-  path: /route-groups
-  title: 路由组
-  version: 1
-  lazy: true
-- id: route-group-create
-  path: /route-groups/new
-  title: 新建路由组
-  version: 1
-  lazy: true
-- id: route-group-detail
-  path: /route-groups/:code
-  title: 路由组详情
-  version: 1
-  lazy: true
-- id: route-group-edit
-  path: /route-groups/:code/edit
-  title: 编辑路由组
-  version: 1
-  lazy: true
 - id: client-list
   path: /gateways
-  title: 网关入口
+  title: 网关
   version: 1
   lazy: true
 - id: client-create
   path: /gateways/new
-  title: 新建网关入口
+  title: 新建网关
   version: 1
   lazy: true
 - id: client-detail
   path: /gateways/:code
-  title: 网关入口详情
+  title: 网关详情
   version: 1
   lazy: true
 - id: client-edit
   path: /gateways/:code/edit
-  title: 编辑网关入口
+  title: 编辑网关
   version: 1
   lazy: true
-- id: client-template-list
-  path: /gateway-templates
-  title: 网关入口模板
-  version: 1
-  lazy: true
-- id: client-template-create
-  path: /gateway-templates/new
-  title: 新建网关入口模板
-  version: 1
-  lazy: true
-- id: client-template-detail
-  path: /gateway-templates/:code
-  title: 网关入口模板详情
-  version: 1
-  lazy: true
-- id: client-template-edit
-  path: /gateway-templates/:code/edit
-  title: 编辑网关入口模板
+- id: client-chat
+  path: /gateways/:code/chat
+  title: 网关对话
   version: 1
   lazy: true
 - id: call-log-list
@@ -172,9 +142,14 @@ pages:
   title: 供应商用量
   version: 1
   lazy: true
+- id: session-usage
+  path: /session-usage
+  title: 会话用量
+  version: 1
+  lazy: true
 - id: client-usage
   path: /client-usage
-  title: 网关入口用量
+  title: 网关用量
   version: 1
   lazy: true
 - id: provider-availability
@@ -192,33 +167,13 @@ pages:
   title: 成本明细详情
   version: 1
   lazy: true
-- id: client-debug
-  path: /gateway-debug
-  title: 网关调用调试
-  version: 1
-  lazy: true
-- id: model-debug
-  path: /model-debug
-  title: 模型调试
-  version: 1
-  lazy: true
 - id: service-settings
   path: /service-settings
   title: 服务设置
   version: 1
   lazy: true
-- id: audit-list
-  path: /audit
-  title: 审计
-  version: 1
-  lazy: true
 - id: audit-detail
   path: /audit/:id
   title: 审计详情
-  version: 1
-  lazy: true
-- id: appearance-settings
-  path: /appearance-settings
-  title: 外观与导航
   version: 1
   lazy: true

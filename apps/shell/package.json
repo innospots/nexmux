@@ -21,6 +21,7 @@
     "@nexmux/nm-console": "workspace:*",
     "@pactor-app/app": "catalog:",
     "@pactor-app/appearance": "catalog:",
+    "@pactor-app/blocks": "catalog:",
     "@pactor-app/chart": "catalog:",
     "@pactor-app/theme": "catalog:",
     "@pactor-app/ui": "catalog:",

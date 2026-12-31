@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { SitemapApp } from '@pactor-app/app'
+import { CatalogTree, PermissionGrantPanel } from '@pactor-app/blocks'
 import { registerChartComponents } from '@pactor-app/chart'
 import { createComponentRegistry } from '@pactor-app/ui/components'
 import { moduleExtensions } from 'virtual:comlino-modules'
@@ -53,7 +54,9 @@ export function App() {
   const components = useMemo(
     () => ({
       ...merged.components,
-      NexmuxAppShell
+      NexmuxAppShell,
+      CatalogTree,
+      PermissionGrantPanel
     }),
     [merged.components]
   )

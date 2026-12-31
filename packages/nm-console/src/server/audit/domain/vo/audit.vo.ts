@@ -40,3 +40,33 @@ export interface AuditOperatorsResult {
   items: SelectOption[]
   operators: string[]
 }
+
+export interface OperationAuditRow {
+  id: string
+  occurredAt: string
+  actorId: string
+  action: string
+  resource: string
+  resultCode: string
+  success: boolean
+}
+
+export interface OperationAuditListResult {
+  items: OperationAuditRow[]
+  total: number
+}
+
+export interface LoginLogRecord {
+  id: string
+  occurredAt: string
+  userId: string
+  username: string
+  code: string
+  ip: string
+  success: boolean
+}
+
+export interface LoginLogListResult {
+  items: LoginLogRecord[]
+  total: number
+}

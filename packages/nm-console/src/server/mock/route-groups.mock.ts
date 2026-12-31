@@ -2,6 +2,7 @@ import type { ClientRecord } from '../access/domain/vo/access.vo.js'
 import type {
   RouteDecisionVo,
   RouteGroupEntranceVo,
+  RouteGroupHealth,
   RouteGroupListResult,
   RouteGroupMetricsVo,
   RouteGroupRecord,
@@ -128,7 +129,7 @@ function recompute(store: MockStore, record: RouteGroupRecord): RouteGroupRecord
     routeSummary: routes.length === 0 ? '未绑定路由' : routes.map((route) => route.routeName).join(' → '),
     gatewayEntrances: entrances,
     entranceCount: entrances.length,
-    entranceSummary: entrances.length === 0 ? '未绑定网关入口' : entrances.map((entrance) => entrance.name).join('、'),
+    entranceSummary: entrances.length === 0 ? '未绑定网关' : entrances.map((entrance) => entrance.name).join('、'),
     primaryRouteCode: routes[0]?.routeCode ?? '',
     fallbackRouteCode: routes[1]?.routeCode ?? '',
     entranceCode: entrances[0]?.code ?? '',
@@ -265,7 +266,7 @@ export function createRouteGroup(store: MockStore, rawBody: unknown): RouteGroup
     metrics: EMPTY_METRICS,
     health: 'healthy',
     healthLabel: body.status === 'draft' ? '待发布' : '健康',
-    healthSummary: body.status === 'draft' ? '路由组尚未发布，绑定网关入口后即可对外提供调用' : '新建路由组，等待首次调用',
+    healthSummary: body.status === 'draft' ? '路由组尚未发布，绑定网关后即可对外提供调用' : '新建路由组，等待首次调用',
     lastDecisionAt: '—',
     decisions: [],
     tags: strategy.toLowerCase() === 'cheapest' ? ['cost'] : ['routing'],
@@ -320,8 +321,8 @@ export function publishRouteGroup(store: MockStore, idOrCode: string): RouteGrou
   record.health = record.entranceCodes.length === 0 ? 'healthy' : record.health
   record.healthLabel = record.entranceCodes.length === 0 ? '待绑定入口' : '健康'
   record.healthSummary = record.entranceCodes.length === 0
-    ? '路由组已发布，尚未绑定网关入口'
-    : '路由组已发布到网关入口，调用可按当前路由编排生效'
+    ? '路由组已发布，尚未绑定网关'
+    : '路由组已发布到网关，调用可按当前路由编排生效'
   record.updatedAt = now
 
   // Publish the route set to bound gateway entrances (mock authorization sync).
@@ -351,86 +352,239 @@ export function routeGroupOptions(store: MockStore): Array<{ value: string; labe
   return store.state.routeGroups.map((group) => ({ value: group.code, label: `${group.name}（${group.customerName}）` }))
 }
 
-export function getRouteMonitor(store: MockStore): RouteMonitorResult {
-  const groups = store.state.routeGroups.map((group) => recompute(store, group))
-  const totalRequests = groups.reduce((sum, group) => sum + group.metrics.requests24h, 0)
-  const failoverCount = groups.reduce((sum, group) => sum + group.metrics.failoverCount, 0)
-  const weightedSuccess = totalRequests === 0
-    ? 0
-    : groups.reduce((sum, group) => {
-        const numeric = Number.parseFloat(group.metrics.successRateText.replace('%', ''))
-        return sum + (Number.isFinite(numeric) ? numeric * group.metrics.requests24h : 0)
-      }, 0) / totalRequests
-  const weightedAvgLatency = totalRequests === 0
-    ? 0
-    : Math.round(
-        groups.reduce((sum, group) => {
-          const numeric = Number.parseFloat(group.metrics.avgLatencyText.replace('ms', ''))
-          return sum + (Number.isFinite(numeric) ? numeric * group.metrics.requests24h : 0)
-        }, 0) / totalRequests
-      )
-  const weightedP95 = totalRequests === 0
-    ? 0
-    : Math.round(
-        groups.reduce((sum, group) => {
-          const numeric = Number.parseFloat(group.metrics.p95LatencyText.replace('ms', ''))
-          return sum + (Number.isFinite(numeric) ? numeric * group.metrics.requests24h : 0)
-        }, 0) / totalRequests
-      )
-  const failedRequests = Math.max(0, Math.round(totalRequests * (1 - weightedSuccess / 100)))
-  const errorRate = totalRequests === 0 ? 0 : (failedRequests / totalRequests) * 100
+function monitorRange(query: Record<string, unknown>): { start: string; end: string; days: number } {
+  const start = typeof query.start === 'string' ? query.start.trim().slice(0, 10) : ''
+  const end = typeof query.end === 'string' ? query.end.trim().slice(0, 10) : ''
+  const startMs = start === '' ? Number.NaN : Date.parse(`${start}T00:00:00Z`)
+  const endMs = end === '' ? Number.NaN : Date.parse(`${end}T00:00:00Z`)
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) {
+    return { start, end, days: 1 }
+  }
+  const days = Math.max(1, Math.min(31, Math.round((endMs - startMs) / 86400000) + 1))
+  return { start, end, days }
+}
 
-  const monitorGroups: RouteMonitorGroupRowVo[] = groups.map((group) => ({
-    code: group.code,
-    name: group.name,
-    customerName: group.customerName,
-    strategyLabel: group.strategyLabel,
-    health: group.health,
-    healthLabel: group.healthLabel,
-    status: group.status,
-    statusLabel: group.statusLabel,
-    published: group.published,
-    publishedLabel: group.published ? '已发布' : '未发布',
-    routeSummary: group.routeSummary,
-    entranceSummary: group.entranceSummary,
-    requestsText: group.metrics.requestsText,
-    successRateText: group.metrics.successRateText,
-    avgLatencyText: group.metrics.avgLatencyText,
-    p95LatencyText: group.metrics.p95LatencyText,
-    failoverText: group.metrics.failoverText,
-    costText: group.metrics.costText,
-    lastDecisionAt: group.lastDecisionAt
-  }))
+function scaleTokenText(text: string, factor: number): string {
+  if (factor === 1 || text === '—' || text === '') return text
+  const match = /^([\d.]+)([KMB])?$/.exec(text.trim())
+  if (!match) return text
+  const multiplier = match[2] === 'B' ? 1_000_000_000 : match[2] === 'M' ? 1_000_000 : match[2] === 'K' ? 1000 : 1
+  const value = Number.parseFloat(match[1] ?? '0') * multiplier * factor
+  if (!Number.isFinite(value)) return text
+  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`
+  if (value >= 1000) return `${(value / 1000).toFixed(2)}K`
+  return `${Math.round(value)}`
+}
 
-  const uniqueRouteCodes = [...new Set(groups.flatMap((group) => group.routeCodes))]
-  const monitorRoutes: RouteMonitorRouteRowVo[] = uniqueRouteCodes.flatMap((routeCode) => {
-    const route = store.state.routes.find((item) => item.code === routeCode)
-    if (!route) return []
-    const metric = routeMetricOf(store, routeCode)
-    const group = groups.find((item) => item.routeCodes.includes(routeCode))
-    const health = route.status === 'enabled' ? 'healthy' : route.status === 'draft' ? 'degraded' : 'down'
-    return [
-      {
-        code: route.code,
-        name: route.name,
-        routeGroupName: group?.name ?? '未归属',
-        strategyLabel: group?.strategyLabel ?? '—',
-        status: route.status,
-        statusLabel: route.statusLabel,
-        health,
-        healthLabel: health === 'healthy' ? '健康' : health === 'degraded' ? '待发布' : '停用',
-        requestsText: metric.requests24h === 0 ? '0' : thousand(metric.requests24h),
-        successRateText: metric.requests24h === 0 ? '—' : `${metric.successRate}%`,
-        avgLatencyText: metric.requests24h === 0 ? '—' : `${metric.avgLatencyMs}ms`,
-        p95LatencyText: metric.requests24h === 0 ? '—' : `${metric.p95LatencyMs}ms`,
-        failoverRateText: metric.requests24h === 0 ? '—' : `${metric.failoverRate}%`,
-        tokensText: metric.tokensText,
-        costText: metric.costText
+function scaleCostText(text: string, factor: number): string {
+  if (factor === 1 || text === '—' || text === '') return text
+  const value = Number.parseFloat(text.replace(/[$,]/g, ''))
+  if (!Number.isFinite(value)) return text
+  return `$${(value * factor).toFixed(2)}`
+}
+
+function scaleGroupMetrics(metrics: RouteGroupMetricsVo, factor: number): RouteGroupMetricsVo {
+  if (factor === 1) return metrics
+  const requests24h = Math.round(metrics.requests24h * factor)
+  const failoverCount = Math.round(metrics.failoverCount * factor)
+  return {
+    ...metrics,
+    requests24h,
+    requestsText: thousand(requests24h),
+    failoverCount,
+    failoverText: requests24h === 0 ? '—' : `${((failoverCount / requests24h) * 100).toFixed(1)}%`,
+    tokensText: scaleTokenText(metrics.tokensText, factor),
+    costText: scaleCostText(metrics.costText, factor)
+  }
+}
+
+function scaleRouteMetric(metric: RouteMetricSeed, factor: number): RouteMetricSeed {
+  if (factor === 1) return metric
+  return {
+    ...metric,
+    requests24h: Math.round(metric.requests24h * factor),
+    tokensText: scaleTokenText(metric.tokensText, factor),
+    costText: scaleCostText(metric.costText, factor)
+  }
+}
+
+export function getRouteMonitor(store: MockStore, query: Record<string, unknown> = {}): RouteMonitorResult {
+  const range = monitorRange(query)
+  const factor = range.days
+  const groups = store.state.routeGroups
+    .map((group) => recompute(store, group))
+    .map((group) => ({ ...group, metrics: scaleGroupMetrics(group.metrics, factor) }))
+
+  // Monitoring only includes running routes with actual traffic in the selected range.
+  const activeRouteEntries = store.state.routes
+    .filter((route) => route.status === 'enabled')
+    .map((route) => {
+      const metric = scaleRouteMetric(routeMetricOf(store, route.code), factor)
+      return { route, metric }
+    })
+    .filter((entry) => entry.metric.requests24h > 0)
+
+  const totalWeightOf = (route: (typeof activeRouteEntries)[number]['route']): number => {
+    const sum = route.models.reduce((acc, model) => acc + (model.weight > 0 ? model.weight : 1), 0)
+    return sum > 0 ? sum : 1
+  }
+
+  const monitorRoutes: RouteMonitorRouteRowVo[] = activeRouteEntries.map(({ route, metric }) => {
+    const group = groups.find((item) => item.routeCodes.includes(route.code))
+    const health: RouteGroupHealth =
+      metric.successRate >= 95 ? 'healthy' : metric.successRate >= 85 ? 'degraded' : 'down'
+    const healthLabel = health === 'healthy' ? '健康' : health === 'degraded' ? '降级' : '异常'
+    const healthSummary =
+      health === 'healthy'
+        ? '调用稳定，模型成员响应正常'
+        : health === 'degraded'
+          ? '成功率波动，存在降级风险'
+          : '失败率偏高，需检查上游与备用成员'
+    const enabledModels = route.models.filter((item) => item.status === 'enabled').length
+    const failedRequests = Math.round(metric.requests24h * (1 - metric.successRate / 100))
+    const failoverCount = Math.round(metric.requests24h * (metric.failoverRate / 100))
+    const weightSum = totalWeightOf(route)
+    const models = route.models.map((model, index) => {
+      const weight = model.weight > 0 ? model.weight : 1
+      const sharePercent = Math.round((weight / weightSum) * 1000) / 10
+      const requests = Math.round(metric.requests24h * (weight / weightSum))
+      const single = route.models.length === 1
+      const successRate = single
+        ? metric.successRate
+        : Math.max(80, Math.min(99.9, metric.successRate + (index === 0 ? 0.3 : -0.4)))
+      const avgLatencyMs = single
+        ? metric.avgLatencyMs
+        : Math.round(metric.avgLatencyMs * (0.92 + index * 0.12))
+      const p95LatencyMs = single
+        ? metric.p95LatencyMs
+        : Math.round(metric.p95LatencyMs * (0.94 + index * 0.1))
+      const failed = Math.round(requests * (1 - successRate / 100))
+      const providerName = model.providerSummary.split(' · ')[0]?.trim() || '—'
+      const providerCode = model.modelCode.includes('~') ? model.modelCode.split('~')[0] ?? '' : ''
+      return {
+        modelCode: model.modelCode,
+        modelName: model.modelName,
+        providerCode,
+        providerName,
+        roleLabel: route.models.length === 1 ? '唯一成员' : index === 0 ? '主成员' : '备选成员',
+        weight: Math.round(sharePercent),
+        priority: model.priority,
+        status: model.status,
+        statusLabel: model.status === 'enabled' ? '启用' : '停用',
+        requestsText: thousand(requests),
+        sharePercent,
+        successRateText: requests === 0 ? '—' : `${successRate.toFixed(1)}%`,
+        avgLatencyText: requests === 0 ? '—' : `${avgLatencyMs}ms`,
+        p95LatencyText: requests === 0 ? '—' : `${p95LatencyMs}ms`,
+        failedText: thousand(failed)
       }
-    ]
+    })
+    const latestDecision = store.state.routeDecisions.find((decision) => decision.routeCode === route.code)
+    return {
+      code: route.code,
+      name: route.name,
+      alias: route.alias || route.code,
+      typeLabel: route.typeLabel,
+      path: route.path,
+      routeGroupCode: group?.code ?? '',
+      routeGroupName: group?.name ?? '未归属路由组',
+      strategyLabel: group?.strategyLabel ?? route.strategyLabel ?? '—',
+      status: route.status,
+      statusLabel: route.statusLabel,
+      health,
+      healthLabel,
+      healthSummary,
+      requestsText: thousand(metric.requests24h),
+      successRateText: `${metric.successRate}%`,
+      avgLatencyText: `${metric.avgLatencyMs}ms`,
+      p95LatencyText: `${metric.p95LatencyMs}ms`,
+      failoverRateText: `${metric.failoverRate}%`,
+      failoverCount,
+      failedRequests,
+      failedRequestsText: thousand(failedRequests),
+      tokensText: metric.tokensText,
+      costText: metric.costText,
+      modelsText: `${route.models.length} 个模型 · ${enabledModels} 启用`,
+      modelsCount: route.models.length,
+      enabledModels,
+      lastDecisionAt: latestDecision?.time ?? '—',
+      lastOutcome: latestDecision?.outcome ?? '',
+      lastModel: latestDecision?.model ?? '',
+      lastProvider: latestDecision?.provider ?? '',
+      models
+    }
   })
 
+  const totalRequests = activeRouteEntries.reduce((sum, entry) => sum + entry.metric.requests24h, 0)
+  const weightedSuccess =
+    totalRequests === 0
+      ? 0
+      : activeRouteEntries.reduce((sum, entry) => sum + entry.metric.successRate * entry.metric.requests24h, 0) / totalRequests
+  const weightedAvgLatency =
+    totalRequests === 0
+      ? 0
+      : Math.round(
+          activeRouteEntries.reduce((sum, entry) => sum + entry.metric.avgLatencyMs * entry.metric.requests24h, 0) / totalRequests
+        )
+  const weightedP95 =
+    totalRequests === 0
+      ? 0
+      : Math.round(
+          activeRouteEntries.reduce((sum, entry) => sum + entry.metric.p95LatencyMs * entry.metric.requests24h, 0) / totalRequests
+        )
+  const failedRequests = Math.max(0, Math.round(totalRequests * (1 - weightedSuccess / 100)))
+  const errorRate = totalRequests === 0 ? 0 : (failedRequests / totalRequests) * 100
+  const failoverCount = activeRouteEntries.reduce(
+    (sum, entry) => sum + Math.round(entry.metric.requests24h * (entry.metric.failoverRate / 100)),
+    0
+  )
+
+  const monitorGroups: RouteMonitorGroupRowVo[] = groups.map((group) => {
+    const unpublished = !group.published || group.status === 'draft'
+    const health: RouteGroupHealth = unpublished ? 'degraded' : group.health
+    const healthLabel = unpublished
+      ? '待发布'
+      : group.health === 'healthy'
+        ? '健康'
+        : group.health === 'degraded'
+          ? '降级'
+          : '异常'
+    return {
+      code: group.code,
+      name: group.name,
+      customerName: group.customerName,
+      strategyLabel: group.strategyLabel,
+      health,
+      healthLabel,
+      status: group.status,
+      statusLabel: group.statusLabel,
+      published: group.published,
+      publishedLabel: group.published ? '已发布' : '未发布',
+      routeSummary: group.routeSummary,
+      entranceSummary: group.entranceSummary,
+      requestsText: group.metrics.requestsText,
+      successRateText: group.metrics.successRateText,
+      avgLatencyText: group.metrics.avgLatencyText,
+      p95LatencyText: group.metrics.p95LatencyText,
+      failoverText: group.metrics.failoverText,
+      costText: group.metrics.costText,
+      lastDecisionAt: group.lastDecisionAt
+    }
+  })
+
+  const requestedRoute = typeof query.route === 'string' ? query.route.trim() : ''
+  const focusRoute =
+    monitorRoutes.find((item) => item.code === requestedRoute) ??
+    monitorRoutes.find((item) => item.status === 'enabled') ??
+    monitorRoutes[0] ??
+    null
+  const focusDecisions = focusRoute
+    ? store.state.routeDecisions.filter((decision) => decision.routeCode === focusRoute.code)
+    : []
+
   return {
+    range,
     summary: {
       requestsText: thousand(totalRequests),
       activeGroups: groups.filter((group) => group.status === 'enabled').length,
@@ -446,7 +600,12 @@ export function getRouteMonitor(store: MockStore): RouteMonitorResult {
     },
     groups: monitorGroups,
     routes: monitorRoutes,
+    focusRoute,
+    focusDecisions,
+    routeOptions: monitorRoutes.map((item) => ({
+      value: item.code,
+      label: `${item.name}（${item.code}）`
+    })),
     decisions: store.state.routeDecisions
   }
 }
-

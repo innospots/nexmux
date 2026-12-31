@@ -112,41 +112,45 @@ body:
                       - action: navigate
                         params:
                           to: /providers/new
-  - type: Card
+  - type: Flex
+    props:
+      justify: space-between
+      align: center
+      gap: middle
+      className: gateway-search-row
     children:
-    - type: Flex
+    - type: Form
       props:
-        align: center
-        gap: middle
+        name: providerSearch
+        layout: inline
+        className: gateway-search-form
+        initialValues:
+          keyword: ${state.keyword}
+      events:
+        onSubmit:
+        - action: setState
+          params:
+            keyword: ${event.keyword}
+        - action: setState
+          params:
+            page: 1
+        - action: reload
+          params:
+            dataSource: providers
       children:
-      - type: Flex
+      - type: Input
         props:
-          style:
-            flex: 1
-        children:
-        - type: Input
-          props:
-            value: ${state.keyword}
-            search: true
-            allowClear: true
-            placeholder: 搜索供应商、ID、端点或能力
-            className: w-full
-          events:
-            onChange:
-            - action: setState
-              params:
-                keyword: ${event}
-            - action: setState
-              params:
-                page: 1
-            - action: reload
-              params:
-                dataSource: providers
-      - type: Text
+          name: keyword
+          ariaLabel: 关键词
+          search: true
+          allowClear: true
+          placeholder: 搜索供应商、ID、端点或能力
+          controlClassName: w-72
+      - type: Button
         props:
-          text: 共 ${data.providers.total} 条
-          type: secondary
-          className: tabular-nums text-sm
+          text: 搜索
+          variant: primary
+          submit: true
   - type: For
     props:
       items: ${data.providers.items}

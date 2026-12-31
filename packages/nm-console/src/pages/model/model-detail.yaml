@@ -16,20 +16,22 @@ dataSources:
 body:
   type: Page
   children:
-  - type: Button
-    props:
-      text: 返回
-      variant: link
-      icon: arrow-left
-    events:
-      onClick:
-      - action: navigate
-        params:
-          to: /models
   - type: PageHeader
     props:
       title: 模型详情
       description: 模型资产 / 模型详情：基本信息、默认参数、定价、多供应商上游绑定与路由引用
+    children:
+    - type: Button
+      props:
+        text: 返回
+        variant: outline
+        size: small
+        icon: arrow-left
+      events:
+        onClick:
+        - action: navigate
+          params:
+            to: /models
   - type: Flex
     when: ${data.detail != null}
     props:
@@ -119,7 +121,7 @@ body:
                       - type: Text
                         props:
                           size: small
-                          text: '${data.detail.status == ''enabled'' ? ''停用后，该模型将不再参与路由调度，网关入口通过路由调用该模型将失败。'' : ''启用后，该模型可被路由引用与调度。''}'
+                          text: '${data.detail.status == ''enabled'' ? ''停用后，该模型将不再参与路由调度，网关通过路由调用该模型将失败。'' : ''启用后，该模型可被路由引用与调度。''}'
                       - type: Flex
                         props:
                           direction: vertical
@@ -507,7 +509,7 @@ body:
             children:
             - type: Text
               props:
-                text: 调用时的默认执行参数；网关入口可在允许范围内覆盖。
+                text: 调用时的默认执行参数；网关可在允许范围内覆盖。
                 type: secondary
                 className: text-sm
             - type: Grid

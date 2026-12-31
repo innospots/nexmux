@@ -175,6 +175,11 @@ interface LiveSnapshot {
 - 实时看板仅反映最近 60s（或实时窗口），不随页面历史筛选变化；历史日期流水通过 `streamRange` 查询日志/聚合表，计数来自 `metric_aggregate` 或 `request_log`。
 - 路由监控不再提供页面级全局历史日期区间（已移除），历史分析由用量页/调用日志承担；`route-monitor-live` 的 `streamRanges` 只用于实时流水时间胶囊。
 
+### 4.6 插件监控扩展（Monitor 类型）
+
+- 插件 `monitor` 类型通过统一 registry 注册 `Observer`、prom-client 指标、导出器、告警评估与健康检查（接口见 [05](./05-extension-and-plugin-system.md)），消费同一 `UsageRow`/`RequestLog` 事件；不另建插件私有监控表，指标写入统一 Registry/`metric_aggregate`，标签遵守第 3.1 节基数规范。
+- 插件监控页面通过 `dashboard.widgets` / `monitor.route.widgets` 等插槽呈现（页面扩展机制），数据来源于标准监控 API 或插件 API；错误边界/权限资源隔离；插件监控失败不影响核心监控与请求链路。
+
 ## 5. 概览与用量页面指标口径
 
 ### 5.1 Dashboard（监控概览）

@@ -120,7 +120,9 @@ pnpm exec comlino extension explain packages/nm-console
 ## 6. 扩展/插件开发规范
 
 - 扩展开发按 `comlino generate extension` / `pactor-module` 完整骨架：四配置文件、`contributions.ts`/`component.ts`、`resource-catalog.yaml`、`resources/i18n`、页面/客户端/测试；不得只丢几个文件。
-- 插件开发：优先使用 `@nexmux/plugin-sdk` 的 `defineNexmuxPlugin` 与声明式定义（`defineProviderAdapter` / `defineTool` / `definePromptSkill` / `defineMonitor` / `defineMiddleware` / `defineRoutingStrategy` / `definePricingRule` / `defineNotifier` / `definePage` / `defineSlot` / `defineToolPage`）——SDK 负责封装 Cordis registry 注册/清理、Zod 配置校验、资源码/四文件生成与页面组件导出；也可按底层契约手写 Cordis 组件，但仍须依赖 `nm-core` 契约接口。
+- 内置官方插件统一放仓库根目录 `plugin/<type>/<name>/`：`subscriptions/`（订阅）、`providers/`（供应商）、`tools/`（工具/技能/页面）、`monitors/`（监控）、`middleware/`（中间件）；每个插件独立扩展包（package.json/nexmux.plugin.ts/源码/test），纳入 pnpm workspace `plugin/*/*`，经 SDK 构建/校验/打包，不享受绕过权限/审计的特权。
+- 插件开发：优先使用 `@nexmux/plugin-sdk` 的 `defineNexmuxPlugin` 与声明式定义（`defineSubscription` / `defineProviderAdapter` / `defineTool` / `definePromptSkill` / `defineMonitor` / `defineMiddleware` / `defineRoutingStrategy` / `definePricingRule` / `defineNotifier` / `definePage` / `defineToolPage` / `defineSlot`）——SDK 负责封装 Cordis registry 注册/清理、Zod 配置校验、`setup` 设置字段与 `auth` 授权定义、资源码/四文件生成与页面组件导出；也可按底层契约手写 Cordis 组件，但仍须依赖 `nm-core` 契约接口。
+- 安装后初始化：需要配置/授权的插件必须声明 `setup` 字段（text/password/select/switch/number/url 等，secret 用 secret 字段只存密文/引用）与/或 `auth`（api_key 校验、oauth2 授权码+PKCE 回调、device_code、custom）；状态机落 `plugin_instance`（INSTALLED/NEEDS_CONFIG/NEEDS_AUTH/AUTHORIZING/READY/ERROR），密钥/Token 存框架 SecretStore 或加密列，页面/日志/响应不回显明文；OAuth 必须校验 state、限制 redirect 白名单、使用 PKCE；授权/配置变更写框架审计。
 - 插件能力可同时覆盖**后端功能扩展**（供应商适配、工具/提示词技能、监控采集、中间件等）与**页面展示扩展**（独立页面、插槽组件/页签/工具页）；页面插槽组件仅通过 SDK client/标准 API 取数，不直接访问宿主内部。
 - 插件交付与安装：必须按 Comlino 扩展规范输出四文件与不可变制品；支持 NPM 包/代码仓库（Git tag/commit）/本地 tgz 安装（经 `nexmux-plugin add/pack` 封装，默认走扩展生命周期，不在线热装）；插件配置走 `extension.yaml.configuration`（Zod/JSON Schema）+ 环境 secret 引用；生产签名/lock 校验；版本兼容（`compatibility`）与依赖声明正确。
 - 插件执行约束：失败/超时隔离、有界队列/Observer 丢弃计数、工具输入/输出校验与权限、超时/取消、指标/日志脱敏与诊断按 [05 文档](./05-extension-and-plugin-system.md)；插件不得绕过鉴权/限流/计费/审计。

@@ -23,7 +23,7 @@
 
 | 项 | 约定 |
 | --- | --- |
-| 主键 | `id VARCHAR(40)`：3 位前缀 + ULID（`prv_` provider、`pcr_` credential、`pmd_` provider_model、`mod_` model、`mpr_` model_price、`rt_` route、`rts_` route_version、`clt_` client、`cak_` app_key、`cpr_` client_policy_rule、`qws_` quota_window_snapshot、`ctp_` client_template、`rlog_` request_log、`rpl_` request_payload、`mag_` metric_aggregate、`alr_` alert_rule、`ale_` alert_event、`cfg_` config_revision、`svs_` service_setting、`aps_` appearance_setting） |
+| 主键 | `id VARCHAR(40)`：3 位前缀 + ULID（`prv_` provider、`pcr_` credential、`pmd_` provider_model、`mod_` model、`mpr_` model_price、`rt_` route、`rts_` route_version、`clt_` client、`cak_` app_key、`cpr_` client_policy_rule、`qws_` quota_window_snapshot、`ctp_` client_template、`rlog_` request_log、`rpl_` request_payload、`mag_` metric_aggregate、`alr_` alert_rule、`ale_` alert_event、`cfg_` config_revision、`svs_` service_setting、`aps_` appearance_setting、`pin_` plugin_instance） |
 | 业务编码 | `provider.code`、`model.code`、`route.code`、`route.alias`、`client.code`、`client_template.code` 唯一索引；长度/字符由领域校验 |
 | 时间 | 全部 `DATETIME(3)` UTC 存储；`created_at`/`updated_at` 由实体基类维护；业务时间显式命名 |
 | 审计列 | 配置类实体带 `created_by`、`updated_by`、`created_at`、`updated_at`（操作者 id/用户名快照）；实际审计记录由 Comlino Audit 负责 |
@@ -47,7 +47,7 @@
 
 > 当前第一阶段 mock 中出现的 `/api/d/iam-*`、`audit-*`、`users` 等模拟端点仅用于页面原型；目标实现应替换为 Comlino 框架能力，不进入真实 `nm-core` 表结构。
 
-## 2. 表清单与分组（共 21 张业务表）
+## 2. 表清单与分组（共 22 张业务表）
 
 > 控制原则：Provider/Model/Route/Access 主数据各自 2~5 张；运行数据将尝试/决策/计费快照内聚到 `request_log`（JSON），仅保留 `request_log` + `request_payload` + `metric_aggregate`；设置/修订 3 张；告警 2 张。无重复的 IAM/Audit/Login 表。
 
@@ -74,6 +74,7 @@
 | 设置/修订（3） | `service_setting` | 平台服务设置（单行） |
 | | `appearance_setting` | 外观与导航配置（单行/作用域） |
 | | `config_revision` | 配置修订/发布记录与快照摘要（可选正文） |
+| Plugin（1） | `plugin_instance` | 插件实例通用状态：配置（非敏感）/密钥引用/授权状态/生命周期（唯一插件运行时表） |
 
 ## 3. 实体关系概览
 
@@ -480,6 +481,28 @@ erDiagram
 | `change_summary` varchar(512) | | 变更摘要（不含敏感值） |
 | `published_by` / `published_at` | | 发布者/时间 |
 | `snapshot_json` json | | 可选：压缩/精简快照（用于回滚/审计；或仅保存 hash + 可按需重建） |
+
+### 4.8 Plugin 实例状态域
+
+#### `plugin_instance`（插件实例/配置/授权状态）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | varchar(40) PK | 主键 |
+| `plugin_id` | varchar(128) | 插件/扩展 id（如 `nexmux.plugin.privacy-search`）；与 `instance_key` 联合唯一 |
+| `instance_key` | varchar(64) | 实例键（默认 `default`；支持多订阅账号/多服务连接时区分） |
+| `display_name` | varchar(128) | 实例展示名/账号标签（如已授权账号名） |
+| `status` | varchar(16) | `INSTALLED` / `NEEDS_CONFIG` / `NEEDS_AUTH` / `AUTHORIZING` / `READY` / `ERROR` / `DISABLED` |
+| `config_json` | json | 非敏感设置表单值（`setup`/`config` 中非 secret 字段；Zod 校验） |
+| `secret_refs_json` | json | 密钥字段引用/元数据（`{ "apiKey": { "secretId": "...", "hint": "****abcd" } }`），不存明文 |
+| `secret_cipher_json` | json | 可选：无外部 SecretStore 时加密后的密钥密文（AES-256-GCM，主密钥保护） |
+| `auth_json` | json | 授权状态：`type`、`status`、`account`、`scopes`、`expiresAt`、`lastRefreshedAt`、`error`（不含明文 token/refreshToken） |
+| `last_error` | varchar(512) | 最近配置/授权/校验错误摘要（脱敏） |
+| `installed_at` / `configured_at` / `authorized_at` / `updated_at` | datetime(3) | 生命周期时间（UTC） |
+| `updated_by` | varchar(40) | 最近操作者（框架 principal） |
+
+索引：`uk_plugin_instance(plugin_id, instance_key)`、`idx_plugin_instance_status(status)`。
+> 这是插件系统的唯一通用运行时表：配置、密钥引用、授权状态统一在此管理，避免每个插件各自建配置/授权表；插件业务数据表按需由插件迁移（确需时明确评审，不与核心表混用）。Token/Secret 明文存框架 SecretStore（或加密列），`auth_json`/`secret_refs_json` 只存元数据。
 
 ## 5. 状态机
 

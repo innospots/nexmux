@@ -16,7 +16,7 @@
 | 操作审计（访问日志） | **Comlino 基础框架** | 管理操作记录、变更前后/差异/上下文、查询与详情页面由框架 Audit 能力提供；Nexmux 只通过框架审计钩子/API 提交业务动作事件（resource/action/before/after/context） |
 | 用户 / 角色 / 权限 | **Comlino 基础框架** | 账号、角色、授权、资源目录、绑定等由 IAM 提供；Nexmux 仅声明资源码与受保护页面/端点，不建用户/角色/权限表与接口 |
 | 应用运行日志 | Nexmux（使用 Pino） | Console/Runtime 的启动、错误、诊断、HTTP 访问日志 → stdout JSON → 日志采集平台 |
-| 模型调用日志 | Nexmux | `NM_request_log`（含 trace/cost JSON）+ `NM_request_payload`（按策略）记录调用明细、用量、费用、路由决策/尝试；页面「调用日志/成本明细/路由监控」消费 |
+| 模型调用日志 | Nexmux | `nm_request_log`（含 trace/cost JSON）+ `nm_request_payload`（按策略）记录调用明细、用量、费用、路由决策/尝试；页面「调用日志/成本明细/路由监控」消费 |
 | 监控指标/Trace | Nexmux（使用 prom-client / HdrHistogramJS / OTel API） | 见 [监控体系设计](./06-monitoring-design.md) |
 
 > 结论：**不设计、不实现** `login_log`、`audit_operation`/审计操作表、`user`/`role`/`grant`/`binding` 等实体、表、端点与页面后端逻辑。第一章原阶段 mock 的 `/api/d/iam-*`、`audit-*`、`users` 等接口属于页面原型，目标实现替换为 Comlino 框架能力（见 [02 数据模型](./02-data-model-and-entity-design.md) 与 [04 接口设计](./04-api-and-interface-design.md)）。
@@ -27,7 +27,7 @@
 | --- | --- | --- | --- |
 | 应用运行日志 | Pino JSON stdout → 日志采集器（Loki/ELK/云日志等，部署选型） | `nm-console`、`nm-runtime`、`apps/*` | 运维日志平台、排障 |
 | HTTP 访问日志 | Pino 子 logger（或框架访问日志）→ stdout | Fastify/Comlino HTTP 层 | 运维日志平台、请求追踪 |
-| 模型调用日志 | 业务表 `NM_request_log`（+ `NM_request_payload` 按策略） | `nm-runtime` 采集器 / `nm-core` 服务 | 控制台观测页、成本明细、路由监控 |
+| 模型调用日志 | 业务表 `nm_request_log`（+ `nm_request_payload` 按策略） | `nm-runtime` 采集器 / `nm-core` 服务 | 控制台观测页、成本明细、路由监控 |
 | 登录日志 / 操作审计 | Comlino 框架存储/API | Comlino IAM / Audit | 框架自带页面/API（产品「系统 → 登录日志/访问日志」复用） |
 
 ## 2. Pino 应用日志规范
@@ -50,7 +50,7 @@
 | `level` / `time` / `msg` | Pino 标准 |
 | `service`（`nexmux-console`/`nexmux-gateway`）、`version`、`env`、`component`、`feature` | 定位 |
 | `requestId`、`traceId`、`spanId` | 关联（W3C Trace Context） |
-| `method`、`NM_route`（模板，不含动态 id/查询值）、`statusCode`、`durationMs` | HTTP 摘要 |
+| `method`、`nm_route`（模板，不含动态 id/查询值）、`statusCode`、`durationMs` | HTTP 摘要 |
 | `feature`、`action`、`resourceType`、`resourceId` | 业务操作摘要（审计由框架记录，业务日志仅辅助排障，不复制审计全文） |
 | `errorCode`、`errorType`、`errorMessage`（脱敏） | 错误摘要；堆栈只在 error 且确保无敏感数据 |
 | `clientId`、`appKeyId`（非 Secret）、`routeCode`、`modelFamily`、`providerCode`、`providerModelId` | 调用上下文 |
@@ -76,15 +76,15 @@
 
 ### 3.1 数据模型（单表 + JSON 分组）
 
-见 [02 数据模型 §4.5 `NM_request_log` / `NM_request_payload`](./02-data-model-and-entity-design.md)：
+见 [02 数据模型 §4.5 `nm_request_log` / `nm_request_payload`](./02-data-model-and-entity-design.md)：
 
-- `NM_request_log` 主表一行一请求，保留高频筛选/聚合标量列（client/route/`model_family`/`provider_model_id`/provider/status/http_status/error_code/latency/ttft/attempts/failover/token/cost/billed/priced/时间/session/agent/project）与 JSON 快照：
+- `nm_request_log` 主表一行一请求，保留高频筛选/聚合标量列（client/route/`model_family`/`provider_model_id`/provider/status/http_status/error_code/latency/ttft/attempts/failover/token/cost/billed/priced/时间/session/agent/project）与 JSON 快照：
   - `subject_json`：主体/路由/模型/供应商展示快照；
   - `usage_json`：用量来源与扩展（`usageSource`、cache 明细等）；
   - `cost_json`：成本方案与售价方案的 code/version、档位、时段倍率、`pricingSnapshot`、公式版本、成本/计费/毛利等（替代独立 `billing_record`）；
   - `trace_json`：`attempts[]`（每次上游尝试）与 `decision`（策略/规则/步骤/候选/fallbackChain/摘要）（替代独立 `request_attempt` / `route_decision`）；
   - `meta_json`：小型扩展摘要（不含正文/密钥）。
-- `NM_request_payload` 独立表保存 Prompt/Response 正文（仅 `log_content_policy=FULL` 时），到期清理独立（大字段/生命周期隔离，避免污染主表）。
+- `nm_request_payload` 独立表保存 Prompt/Response 正文（仅 `log_content_policy=FULL` 时），到期清理独立（大字段/生命周期隔离，避免污染主表）。
 
 ### 3.2 写入链路
 
@@ -92,7 +92,7 @@
 请求完成（成功/失败/取消/流中断）
   → RequestContext 组装 RequestLogRecord（含 trace/cost/usage/subject JSON）
   → Observer 有界队列 → 批量写入（request_id 幂等 upsert）
-  → 若 FULL 策略且含正文 → 写 NM_request_payload（expires_at = 请求时间 + retentionDays）
+  → 若 FULL 策略且含正文 → 写 nm_request_payload（expires_at = 请求时间 + retentionDays）
   → 同时：LiveTelemetry 内存/Redis 事件、Prometheus 指标、Pino 摘要
 ```
 
@@ -103,23 +103,23 @@
 
 | 详情 Tab | 数据来源 |
 | --- | --- |
-| 概览 | `NM_request_log` 标量 + `subject_json` + `trace_json.decision`（端到端延迟、Token、计费/成本、留存到期、基本信息） |
-| 消息内容 | `NM_request_payload`（仅 `FULL` 且未到期；`METADATA_ONLY` 时返回未留存说明） |
-| 用量与计费 | `NM_request_log` 用量标量 + `usage_json` + `cost_json`（成本/售价方案 code+version、成本/计费/毛利、定价快照） |
-| 成本明细 | `NM_request_log.cost_json`（pricingSnapshot、档位、时段倍率、公式、分项计算） |
-| 网关用量 | `NM_request_log` 按 client/appKey 的摘要/聚合 |
+| 概览 | `nm_request_log` 标量 + `subject_json` + `trace_json.decision`（端到端延迟、Token、计费/成本、留存到期、基本信息） |
+| 消息内容 | `nm_request_payload`（仅 `FULL` 且未到期；`METADATA_ONLY` 时返回未留存说明） |
+| 用量与计费 | `nm_request_log` 用量标量 + `usage_json` + `cost_json`（成本/售价方案 code+version、成本/计费/毛利、定价快照） |
+| 成本明细 | `nm_request_log.cost_json`（pricingSnapshot、档位、时段倍率、公式、分项计算） |
+| 网关用量 | `nm_request_log` 按 client/appKey 的摘要/聚合 |
 | 路由追踪 | `trace_json.decision`（steps/候选/规则/fallback）+ `trace_json.attempts[]` |
-| 错误 | `NM_request_log.error_code/error_type/error_message`（若在 meta/标量）+ `trace_json.attempts` 错误摘要；无错误时空态 |
+| 错误 | `nm_request_log.error_code/error_type/error_message`（若在 meta/标量）+ `trace_json.attempts` 错误摘要；无错误时空态 |
 
 ### 3.4 留存策略
 
-- 框架 Settings 键 `nexmux.service.logContentPolicy`（对应产品设置「调用日志内容留存策略」）：`METADATA_ONLY`（默认，不存正文）/ `FULL`（存 `NM_request_payload`，切换需二次确认并在框架审计中记录）。
-- 框架 Settings 键 `nexmux.service.logRetentionDays`（默认 30，≥1）：Croner 每日清理 `NM_request_payload.expires_at` 过期记录，并按保留期清理 `NM_request_log`（及其 JSON 内数据）；详情页显示留存天数与到期时间。财务/审计要求的更长留存可按合规配置单独处理（`NM_request_log` 元数据/成本可延长）；
+- 框架 Settings 键 `nexmux.service.logContentPolicy`（对应产品设置「调用日志内容留存策略」）：`METADATA_ONLY`（默认，不存正文）/ `FULL`（存 `nm_request_payload`，切换需二次确认并在框架审计中记录）。
+- 框架 Settings 键 `nexmux.service.logRetentionDays`（默认 30，≥1）：Croner 每日清理 `nm_request_payload.expires_at` 过期记录，并按保留期清理 `nm_request_log`（及其 JSON 内数据）；详情页显示留存天数与到期时间。财务/审计要求的更长留存可按合规配置单独处理（`nm_request_log` 元数据/成本可延长）；
 - 清理任务分批 + 指标/日志记录；大表按时间分区/归档（见 02/08）。
 
 ### 3.5 脱敏与权限
 
-- `NM_request_payload` 展示受资源码/字段策略控制；默认对 Prompt/Response 按隐私规则脱敏展示（页面文案“敏感数据脱敏显示”）；涉及完整正文查看应使用高权限资源/字段策略并记录访问审计（通过框架审计）。
+- `nm_request_payload` 展示受资源码/字段策略控制；默认对 Prompt/Response 按隐私规则脱敏展示（页面文案“敏感数据脱敏显示”）；涉及完整正文查看应使用高权限资源/字段策略并记录访问审计（通过框架审计）。
 - 日志/详情永不返回 Provider API Key、AppKey Secret、password；错误消息脱敏（去除上游 URL/凭据）；`trace_json` 不含密钥/正文。
 - 日志保留/清理/正文策略修改是安全敏感操作，通过框架审计记录。
 
@@ -151,14 +151,14 @@
 
 ### 5.2 业务日志表
 
-- `NM_request_log` 按月分区/归档，查询走索引；金额/用量聚合走 `NM_metric_aggregate`；`NM_request_payload` 按 `expires_at` 清理。
+- `nm_request_log` 按月分区/归档，查询走索引；金额/用量聚合走 `nm_metric_aggregate`；`nm_request_payload` 按 `expires_at` 清理。
 - 清理任务由 Croner 执行（见 08），单批限制、幂等、指标记录；归档/导出按合规策略（导出受权限与框架审计）。
 
 ## 6. 排障关联与检索
 
-- 一次请求证据链：`requestId` → Pino 访问/错误日志 → `NM_request_log`（含 `trace_json`/`cost_json`/`usage_json`）→ `NM_request_payload`（若 FULL）→ OTel Trace（traceId）。不再需要 join `request_attempt`/`route_decision`/`billing_record`。
+- 一次请求证据链：`requestId` → Pino 访问/错误日志 → `nm_request_log`（含 `trace_json`/`cost_json`/`usage_json`）→ `nm_request_payload`（若 FULL）→ OTel Trace（traceId）。不再需要 join `request_attempt`/`route_decision`/`billing_record`。
 - 一次管理操作：`requestId` → Pino 摘要日志 → Comlino Audit 记录/详情（访问日志页面）→ 若影响运行时配置则配置快照缓存失效/重建（`snapshotHash` 变化）。
-- 成本对账：`NM_request_log` 成本标量 + `NM_metric_aggregate`；与 `NM_request_log.cost_json.pricingSnapshot` 可复核到单请求；未定价 `priced=false` 单列。
+- 成本对账：`nm_request_log` 成本标量 + `nm_metric_aggregate`；与 `nm_request_log.cost_json.pricingSnapshot` 可复核到单请求；未定价 `priced=false` 单列。
 - 告警联动：采集失败/丢弃、错误日志突增、审计写入失败（框架侧）纳入监控告警。
 
 ## 7. 阶段落地
@@ -166,7 +166,7 @@
 | 阶段 | 日志/审计落地 |
 | --- | --- |
 | 第一阶段（当前） | Mock 调用日志/成本/登录/访问日志内存数据；Pino 输出当前 shell 运行日志；页面形态定型 |
-| 第二阶段 | 接通 Comlino IAM/Audit/LoginAudit：用户/角色/登录日志/访问日志使用框架能力，删除/绕开 mock `/api/d/iam-*` 与自建审计数据；落地 Pino+redact；`NM_request_log`/`NM_request_payload` 表与采集写入；`trace_json`/`cost_json` 落地 |
+| 第二阶段 | 接通 Comlino IAM/Audit/LoginAudit：用户/角色/登录日志/访问日志使用框架能力，删除/绕开 mock `/api/d/iam-*` 与自建审计数据；落地 Pino+redact；`nm_request_log`/`nm_request_payload` 表与采集写入；`trace_json`/`cost_json` 落地 |
 | 第三阶段 | 留存策略/清理任务；调用日志详情真实数据（含消息内容/成本/路由追踪）；框架审计提交 before/after/diff 脱敏；日志平台接入与保留策略 |
 | 第四/五阶段 | 多实例日志/审计可靠交付、归档/导出、合规审计报表；日志/审计平台仪表与告警；容量优化 |
 

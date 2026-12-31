@@ -107,7 +107,7 @@ flowchart TB
 
 | 域 | 所属包 | 核心对象 | 对外暴露 |
 | --- | --- | --- | --- |
-| Provider | `nm-core` | Provider、ProviderCredential、ProviderModel（供应商模型目录/模型实例） | 仓储/服务、模型目录同步（`NM_provider_model` 即目录）、凭证引用（不返回明文） |
+| Provider | `nm-core` | Provider、ProviderCredential、ProviderModel（供应商模型目录/模型实例） | 仓储/服务、模型目录同步（`nm_provider_model` 即目录）、凭证引用（不返回明文） |
 | Model Catalog / Pricing | `nm-core` | ProviderModel 按 `model_family` 聚合的只读 ModelCatalog 视图（无独立 Model/ModelCatalog 表）；PriceBook（COST/SELL 版本化价格方案） | 模型目录聚合查询、跨供应商型号统计；定价解析（PricingResolver） |
 | Route | `nm-core` | Route（`config_json` 含直接指向 providerModelId 的成员/规则/售价方案引用/调度等）、RouteVersion | 路由发布快照、路由选项/规则校验；唯一选路层 |
 | Access / Gateway | `nm-core` | Client（主数据 + `config_json` 含路由授权/配额/限流规则）、ClientAppKey（独立 Key 数据）、ClientTemplate | 网关鉴权材料、配置快照、策略规则快照（用量窗口不落表） |
@@ -193,7 +193,7 @@ Runtime 请求完成/失败/切换
 
 ### 4.2 快照模型（内容 hash 标识）
 
-- 配置快照不持久化为独立业务表：`SnapshotBuilder` 从配置表（`NM_provider`/`NM_provider_model`/`NM_price_book`/`NM_route`/`NM_route_version`/`NM_client`/`NM_client_app_key`/`NM_plugin_instance` 等）与框架 Settings 构建完整快照，并按规范化 JSON 计算 `snapshotHash`（SHA-256）；同内容必得同 hash。
+- 配置快照不持久化为独立业务表：`SnapshotBuilder` 从配置表（`nm_provider`/`nm_provider_model`/`nm_price_book`/`nm_route`/`nm_route_version`/`nm_client`/`nm_client_app_key`/`nm_plugin_instance` 等）与框架 Settings 构建完整快照，并按规范化 JSON 计算 `snapshotHash`（SHA-256）；同内容必得同 hash。
 - 无全局递增修订号；每次构建结果包含 `snapshotHash` 与 `generatedAt`：
 
 ```ts
@@ -227,7 +227,7 @@ interface ConfigSnapshot {
 | 5 | — | hash 变化：校验/反序列化新快照 → 原子替换 `currentSnapshot`；失败保留旧快照并上报指标/日志 |
 | 6 | 诊断接口展示当前构建的 `snapshotHash`/`generatedAt` | 响应头（可选 `x-nexmux-config-hash`）/监控指标/诊断展示已加载 `snapshotHash` |
 
-- **回滚**：不做全局快照回滚。通过业务版本能力回滚（路由 `NM_route_version` 回滚生成新版本、价格方案以新版本重新发布等），随后快照 `snapshotHash` 变化并由 Runtime 切换；框架审计记录原因。
+- **回滚**：不做全局快照回滚。通过业务版本能力回滚（路由 `nm_route_version` 回滚生成新版本、价格方案以新版本重新发布等），随后快照 `snapshotHash` 变化并由 Runtime 切换；框架审计记录原因。
 - 配置刷新采用**条件轮询 + 可选事件通知**（Redis pub/sub 仅作提前唤醒，不承担一致性）；`snapshotHash` 才是最终一致性依据。不引入在线热装扩展，扩展配置变更仍通过 Comlino 扩展生命周期重启生效。
 
 ## 5. 部署拓扑与扩展性
@@ -273,8 +273,8 @@ interface ConfigSnapshot {
 | 插件模型 | Comlino Extension + Cordis Service/契约 registry | 复用生态，受信进程内，统一生命周期 | 插件无法强沙箱隔离，需要超时/熔断/审计 |
 | 可观测 | Pino + prom-client + HdrHistogramJS + OTel trace 兼容 | 指定选型；日志/指标/实时直方图覆盖 | 指标标签基数治理要求高 |
 | 治理库 | Cockatiel + P-Queue + rate-limiter-flexible | 分治：韧性策略/排队/限流配额 | 多库组合需统一抽象与测试 |
-| 模型目录与选路 | 不建逻辑模型/ModelCatalog 表；`NM_provider_model` 即供应商模型目录，按 `model_family` 聚合为只读目录视图；路由成员直接引用 `providerModelId` | 选路只有路由一层，避免路由与逻辑模型两级选路重复；供应商目录与可调用实例一致 | 跨供应商同型号统一展示/默认参数靠 `model_family` 约定与模板，不保存全局主数据 |
-| 定价模型 | `NM_price_book` 含 `price_domain`（当前 `MODEL_GATEWAY`）+ `purpose`（COST/SELL）；成本价属 `NM_provider_model`（引用 `MODEL_GATEWAY/COST` + `cost_rate`），售价属路由/成员（引用 `MODEL_GATEWAY/SELL`）；价格方案版本化 | 保留供应商真实成本差异；统一对外售价通过共享 SELL 方案实现，不强制挂逻辑模型；历史按请求快照可追溯 | 需要维护价格方案版本与激活流程，改价触发快照重建 |
+| 模型目录与选路 | 不建逻辑模型/ModelCatalog 表；`nm_provider_model` 即供应商模型目录，按 `model_family` 聚合为只读目录视图；路由成员直接引用 `providerModelId` | 选路只有路由一层，避免路由与逻辑模型两级选路重复；供应商目录与可调用实例一致 | 跨供应商同型号统一展示/默认参数靠 `model_family` 约定与模板，不保存全局主数据 |
+| 定价模型 | `nm_price_book` 含 `price_domain`（当前 `MODEL_GATEWAY`）+ `purpose`（COST/SELL）；成本价属 `nm_provider_model`（引用 `MODEL_GATEWAY/COST` + `cost_rate`），售价属路由/成员（引用 `MODEL_GATEWAY/SELL`）；价格方案版本化 | 保留供应商真实成本差异；统一对外售价通过共享 SELL 方案实现，不强制挂逻辑模型；历史按请求快照可追溯 | 需要维护价格方案版本与激活流程，改价触发快照重建 |
 | 数据存储 | 开发/测试：嵌入式 SQLite；生产：MySQL（MikroORM 双引擎） | 开发环境零外部依赖、嵌入式运行；生产使用 MySQL 承载多实例与容量要求；保持 SQLite/MySQL 行为一致 | 双引擎 SQL/JSON/迁移差异需测试覆盖，不引入 PostgreSQL |
 
 ## 8. 阶段落地路径与验收
@@ -283,7 +283,7 @@ interface ConfigSnapshot {
 | --- | --- | --- |
 | 第一阶段（当前） | 页面 + mock `/api/d/**`，`apps/shell` 单壳，mock 契约测试 | `pnpm typecheck`、`pnpm test`、页面契约测试通过；Mock 数据与产品功能文档一致 |
 | 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + 复用 Comlino IAM/Audit/LoginAudit；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎；`nm-core` 插件契约/Tool/Page 贡献基础类型 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；SQLite(开发)+MySQL(生产) 双引擎迁移测试；框架 IAM/Audit 页面接通 |
-| 第三阶段 | RequestLog（含 trace/cost JSON）/RequestPayload 落库；`NM_plugin_instance` 配置/授权状态；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合；`@nexmux/plugin-sdk` 与首批内置插件 | 每次调用可追溯；实时看板与历史区间一致；成本对账测试；示例插件（隐私搜索/脱敏中间件/监控）安装→配置/授权→READY 验收 |
+| 第三阶段 | RequestLog（含 trace/cost JSON）/RequestPayload 落库；`nm_plugin_instance` 配置/授权状态；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合；`@nexmux/plugin-sdk` 与首批内置插件 | 每次调用可追溯；实时看板与历史区间一致；成本对账测试；示例插件（隐私搜索/脱敏中间件/监控）安装→配置/授权→READY 验收 |
 | 第四阶段 | 全类型插件（供应商含订阅授权/工具技能/监控/中间件）完整生命周期；`plugin/` 官方插件集；任意插件的页面/插槽扩展；设置表单/授权（API Key/OAuth）/插件中心/诊断；NPM/Git 安装流程 | 四类插件与页面贡献各经示例验收；配置/授权/回滚/卸载可用；hook/工具超时/错误/隔离测试；插件失败不影响核心链路 |
 | 第五阶段 | 双壳拆分；多实例共享限流/实时聚合；性能压测/故障演练；签名/lock 校验 | 双壳独立部署；多实例一致性测试；压测基线满足目标（见 [模型调用方案](./09-model-invocation-design.md)），故障演练通过 |
 

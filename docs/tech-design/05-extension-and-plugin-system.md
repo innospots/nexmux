@@ -61,8 +61,8 @@ nexmux/
 
 | 类型 | 扩展目的 | 运行时接口（机制） | 典型后端扩展点 | 页面/初始化扩展 |
 | --- | --- | --- | --- | --- |
-| **1. 供应商** | 接入模型/服务供应商协议（含订阅账号/OAuth 授权型供应商，订阅授权即供应商能力） | `ProviderAdapter`：`protocols`、`listModels?`、`testConnection?`、`prepareRequest?`（请求构造/签名/头/体补丁）、`refreshCredential?`（订阅 OAuth Token 刷新）、可选用量/额度探测；与 `NM_provider`/`NM_provider_model`/`NM_provider_credential` 实体配合 | `providerAdapters` 注册表；调用测试/模型目录同步/上游请求构造；订阅型供应商的 OAuth/设备码授权、Token 刷新/状态由 `auth` + adapter 方法处理 | 供应商配置表单（Base URL/协议/模型/高级参数）+ API Key 设置（secret 字段，写后掩码/只读+更新）、`verify` 连接测试、OAuth/订阅授权（点击授权/设备码/断开）；可由插件提供供应商详情插槽（如「隐私搜索」页签） |
-| **2. 工具 / 技能** | 给模型调用/控制台使用的工具与提示词技能 | `Tool`：`id/title/description/inputSchema/outputSchema/handler(ctx,input)`（代码工具封装，供模型/工作流/控制台调用）；`PromptSkill`：模板/变量/适用模型/可选绑定工具 | `tools`、`promptSkills` 注册表；工具调用入口（`POST /api/d/tools/:id/invoke`、运行时工具调用通道）；平台内置通用工具/技能；工具可被中间件/网关/Agent 调用（需权限与配额） | 初始化设置表单 + 授权（API Key/OAuth，如搜索服务授权）；工具配置可持久化到 `NM_plugin_instance`；工具/技能插件可按需附带页面或页面插槽（见第 7 节通用页面能力） |
+| **1. 供应商** | 接入模型/服务供应商协议（含订阅账号/OAuth 授权型供应商，订阅授权即供应商能力） | `ProviderAdapter`：`protocols`、`listModels?`、`testConnection?`、`prepareRequest?`（请求构造/签名/头/体补丁）、`refreshCredential?`（订阅 OAuth Token 刷新）、可选用量/额度探测；与 `nm_provider`/`nm_provider_model`/`nm_provider_credential` 实体配合 | `providerAdapters` 注册表；调用测试/模型目录同步/上游请求构造；订阅型供应商的 OAuth/设备码授权、Token 刷新/状态由 `auth` + adapter 方法处理 | 供应商配置表单（Base URL/协议/模型/高级参数）+ API Key 设置（secret 字段，写后掩码/只读+更新）、`verify` 连接测试、OAuth/订阅授权（点击授权/设备码/断开）；可由插件提供供应商详情插槽（如「隐私搜索」页签） |
+| **2. 工具 / 技能** | 给模型调用/控制台使用的工具与提示词技能 | `Tool`：`id/title/description/inputSchema/outputSchema/handler(ctx,input)`（代码工具封装，供模型/工作流/控制台调用）；`PromptSkill`：模板/变量/适用模型/可选绑定工具 | `tools`、`promptSkills` 注册表；工具调用入口（`POST /api/d/tools/:id/invoke`、运行时工具调用通道）；平台内置通用工具/技能；工具可被中间件/网关/Agent 调用（需权限与配额） | 初始化设置表单 + 授权（API Key/OAuth，如搜索服务授权）；工具配置可持久化到 `nm_plugin_instance`；工具/技能插件可按需附带页面或页面插槽（见第 7 节通用页面能力） |
 | **3. 监控** | 扩展指标采集、导出、告警与看板面板 | `Monitor`/`Observer`：`onUsage(row: UsageRow)`、可选 `collect()`/`metrics`/`alertEvaluators`/`healthCheck`；异步有界队列、丢弃计数、标签白名单/基数约束 | `monitors`/`observers` 注册表；Prometheus 自定义指标/Remote Write/OTLP 导出、告警规则评估、健康探测；消费统一 `UsageEvent`/日志事件 | 告警/导出配置设置表单；OAuth/Token 授权（外部监控平台）；可按需声明看板/监控页面插槽（`dashboard.widgets`/`monitor.route.widgets` 等） |
 | **4. 中间件** | 对上下文、输入/输出进行干预 | `GatewayMiddleware`：按阶段 `onRequest`（请求上下文/输入改写/拒绝）→ `onUpstreamRequest`（上游请求封装/加密/加头/结构改写）→ `onStreamEvent`（流事件解包/解密/脱敏/结构调整）→ `onResponse`（响应解包/解密/脱敏/结构改写）→ `onUsage`（只读观测）；`priority` 排序、阶段超时、失败隔离 | `middleware` 注册表；网关管线固定阶段执行；内置中间件与插件中间件统一顺序（内置在前，插件按 priority）；每请求上下文 `ctx.state` 在阶段间共享 | 中间件配置表单（规则/开关/密钥引用/提示词片段等）；如需外部服务密钥可声明授权；可按需声明配置说明/诊断页面插槽 |
 
@@ -137,7 +137,7 @@ interface MonitorDefinition {
 }
 ```
 
-- 数据统一经 `UsageEvent`/`NM_request_log`/`NM_metric_aggregate` 口径，不另建插件私有监控表；导出器/外部监控平台地址/Token 由 `setup`/`auth` 配置（TLS、超时、重试、有界队列）。
+- 数据统一经 `UsageEvent`/`nm_request_log`/`nm_metric_aggregate` 口径，不另建插件私有监控表；导出器/外部监控平台地址/Token 由 `setup`/`auth` 配置（TLS、超时、重试、有界队列）。
 - 页面可提供 `dashboard.widgets` / `monitor.route.widgets` 等看板插槽组件。
 
 ### 4.4 中间件 `GatewayMiddleware`
@@ -179,7 +179,7 @@ interface GatewayMiddleware {
   ]
   ```
 - Console 插件中心根据 `setup` 自动生成表单（Pactor Form/Field 或 SDK 组件），支持校验（Zod/字段规则）、保存、连接测试（`test` handler）；需要自定义 UI 时可声明 `setupComponent` 组件（更灵活页面）。
-- 配置持久化：非敏感配置写 `NM_plugin_instance.config_json`；密钥/Token 写入 secret store（或加密后 `secret_cipher_json`）+ `secret_refs`；不存明文、不在日志/响应回显（`secret` 字段显示掩码/留空不修改语义）。
+- 配置持久化：非敏感配置写 `nm_plugin_instance.config_json`；密钥/Token 写入 secret store（或加密后 `secret_cipher_json`）+ `secret_refs`；不存明文、不在日志/响应回显（`secret` 字段显示掩码/留空不修改语义）。
 - 状态机：`INSTALLED → NEEDS_CONFIG`（存在必填 setup）→ `NEEDS_AUTH`（auth 未授权）→ `READY`；校验/授权失败 `ERROR`（保留上次可用凭据或降级，可重试）。未 `READY` 的插件不会注册运行时就绪能力（或按插件配置允许降级运行，明确标注）。
 
 ### 5.2 授权机制（`auth`）
@@ -193,7 +193,7 @@ interface GatewayMiddleware {
 
 - 授权入口：插件中心/插件详情页显示授权状态（未授权/授权中/已授权/已过期/错误）、账号信息、「授权」「重新授权」「断开授权」「刷新/校验」按钮；OAuth 回调路由由宿主/SDK 注册（如 `/api/d/plugins/:id/auth/callback`），校验 `state`、一次性 code、防 CSRF/开放重定向；授权结果写框架审计（不建审计表）。
 - 授权信息可被插件后端通过 SDK 受控读取（refresh token 仅在 SDK/SecretStore 内使用，业务代码只拿受控 access token 句柄/注入上游请求）；刷新失败标记过期/ERROR 并触发诊断/告警，必要时重新授权。
-- 多实例/多配置：插件可按 `NM_plugin_instance` 支持多实例（如多个订阅账号/多个搜索服务连接），页面可选实例并展示各自状态；默认单实例简化。
+- 多实例/多配置：插件可按 `nm_plugin_instance` 支持多实例（如多个订阅账号/多个搜索服务连接），页面可选实例并展示各自状态；默认单实例简化。
 
 ## 6. SDK 封装设计（`@nexmux/plugin-sdk` + CLI）
 
@@ -252,7 +252,7 @@ nexmux-plugin add ./dist/nexmux.plugin-privacy-search-1.2.0.tgz    # 本地 tgz 
 
 - 内部流程：解析来源（npm registry / git clone+build / tgz）→ 校验 `extension.yaml` 兼容性/签名/摘要 → `validate → pack(源码时) → install → plan → apply`（写 desired state + lock）→ 如声明迁移则提示/执行 `migrate` → 重启生效。安装不是热加载。
 - 安装后首次使用：Console 插件中心列出插件状态；`NEEDS_CONFIG`/`NEEDS_AUTH` 时引导进入插件详情设置表单与授权按钮；完成后状态 `READY`，后端能力生效（扩展已加载，注册时读取配置；授权/配置变更后由宿主通知注册表刷新或重启/重载插件实例状态）。
-- 配置/授权变更：写 `NM_plugin_instance` + secret store，更新运行配置需重启插件或通过宿主提供的受控 reload（默认不重启进程时可刷新 plugin registry 配置；若扩展配置变更需重启，按 Comlino 规则执行）；审计走框架 Audit。
+- 配置/授权变更：写 `nm_plugin_instance` + secret store，更新运行配置需重启插件或通过宿主提供的受控 reload（默认不重启进程时可刷新 plugin registry 配置；若扩展配置变更需重启，按 Comlino 规则执行）；审计走框架 Audit。
 - 生产安全：扩展签名/lock 校验（`allowUnsigned=false`）；私有 npm registry/git 凭据；离线环境安装 tgz；插件代码受信（非沙箱），安装需管理员权限。
 
 ## 7. 插件页面展示扩展（Pactor，任意插件可选能力，不是插件类型）
@@ -283,7 +283,7 @@ plugin/tools/privacy-search/
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
 | 第一阶段（当前） | 现有 `nexmux.console` 扩展 + Pactor 页面；`plugin/` 目录与 SDK 后续建设 | 现有扩展 validate/pack/install/plan/apply 与页面/契约测试通过 |
-| 第二阶段 | `nm-core` 插件契约（四类：ProviderAdapter/Tool/PromptSkill/Monitor/Middleware）与 registry 骨架；通用页面贡献 `PageRegistry`/`SlotRegistry`；`NM_plugin_instance` 表/secret 存储；内置供应商适配器走统一 registry | 内置能力经 registry 工作；生命周期清理/权限测试；配置/授权状态持久化 |
+| 第二阶段 | `nm-core` 插件契约（四类：ProviderAdapter/Tool/PromptSkill/Monitor/Middleware）与 registry 骨架；通用页面贡献 `PageRegistry`/`SlotRegistry`；`nm_plugin_instance` 表/secret 存储；内置供应商适配器走统一 registry | 内置能力经 registry 工作；生命周期清理/权限测试；配置/授权状态持久化 |
 | 第三阶段 | `@nexmux/plugin-sdk` 运行时 + CLI 初版；`plugin/` 首批内置插件（privacy-search、pii-masking、latency-insights 等）；设置表单/授权（API Key/OAuth）+ 插件中心页；NPM/Git/tgz 安装流程 | 示例插件经 `nexmux-plugin add` 安装 → 页面配置/授权 → READY → 供应商详情页签与工具可调用；OAuth 回调/刷新/断开测试；中间件脱敏/加密流程测试 |
 | 第四阶段 | 全类型插件（供应商含订阅授权/工具技能/监控/中间件）完整生命周期、多实例、更多内置通用工具/技能；任意插件的页面/插槽扩展完善；诊断/告警/指标；配置注入补齐 | 四类插件各通过示例与扩展生命周期安装验收；页面贡献由不同插件声明并生效；hook 超时/熔断/错误边界；插件失败不影响核心链路 |
 | 第五阶段 | 签名/lock/私有 registry、多版本兼容、性能/安全审计、插件运营升级/回滚 | 生产签名与回滚演练通过；插件可观测/审计接入；安全评审通过 |

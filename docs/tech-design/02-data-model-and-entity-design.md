@@ -14,97 +14,97 @@
 1. **复用基础框架能力**：登录日志、操作审计（访问日志）、用户/角色/权限、**服务设置/外观等平台设置**由 Comlino 基础框架提供（Identity / IAM / Resource / Audit / LoginAudit / Settings 及其表与 API），**Nexmux 不重复定义表、实体、服务或接口**；控制台对应页面直接复用框架能力/UI 或通过框架服务读写。
 2. **表数量可控、单表不过宽**：
    - 无独立查询需求的值对象/快照/子项（成员、规则、定价档位/时段、尝试、决策、价格快照、客户端策略规则等）内聚为 JSON 列，减少 join 与表数量；
-   - 安全凭证/密钥数据（`NM_provider_credential`、`NM_client_app_key`）、大字段正文（`NM_request_payload`）按安全/生命周期边界独立成表，避免主表过宽或被高频大字段拖累；
+   - 安全凭证/密钥数据（`nm_provider_credential`、`nm_client_app_key`）、大字段正文（`nm_request_payload`）按安全/生命周期边界独立成表，避免主表过宽或被高频大字段拖累；
    - 不为一两个字段建"孤儿表"，也不把多个生命周期完全不同的实体揉进一张表。
-3. **围绕查询与写入模式**：高频筛选/聚合维度保留标量列与索引；JSON 用于配置/快照/展示字段，不承担高频复杂过滤；统计走 `NM_metric_aggregate`，不直接全表解析 JSON 聚合。
-4. **不可变快照优先**：路由发布版本（`NM_route_version`）、价格方案版本（`NM_price_book`）、请求计费快照（`NM_request_log.cost_json`）不可变，保证历史可追溯、回滚不影响历史。配置快照以内容 hash 标识，不设全局修订表。
+3. **围绕查询与写入模式**：高频筛选/聚合维度保留标量列与索引；JSON 用于配置/快照/展示字段，不承担高频复杂过滤；统计走 `nm_metric_aggregate`，不直接全表解析 JSON 聚合。
+4. **不可变快照优先**：路由发布版本（`nm_route_version`）、价格方案版本（`nm_price_book`）、请求计费快照（`nm_request_log.cost_json`）不可变，保证历史可追溯、回滚不影响历史。配置快照以内容 hash 标识，不设全局修订表。
 5. **全局平台表**：Nexmux 业务表为平台级全局表（预留 `tenant_id VARCHAR(40) DEFAULT ''`，`''` 表示系统/平台）；路由使用 `dataScope: { require: 'none', reason }` + `globalRepository` 显式过滤。
 
 ### 1.2 关键建模决策与理由（设计问答）
 
 #### Q1：为什么不再设「逻辑模型/model 表」？ModelCatalog 存在哪里？
 
-- **ProviderModel（`NM_provider_model`）就是供应商的模型目录条目，也是实际可调用单元**：所属 `NM_provider`、`upstream_model_id`、`model_family`（跨供应商聚合键）、展示/上下文/能力/默认参数等目录元数据、成本定价引用与启用状态。
-- **ModelCatalog 是只读聚合视图，不是实体/表**：按 `NM_provider_model.model_family`（如 `openai:gpt-4o`）分组，把多个供应商的同一型号聚合展示、统计，并作为默认参数模板的参考来源；不保存全局模型主数据，也不参与选路。
-- **路由直连 ProviderModel**：`NM_route.config_json.members[]` 直接引用 `providerModelId`；同一型号由多个供应商提供，就是路由配置多个成员。选路只在路由层发生一次。因此不建 `model` 表、`model_catalog` 表，也没有 `NM_provider_model.model_id` 绑定字段。
-- 结论（B 方案）：**ModelCatalog = 按 `model_family` 聚合的 `NM_provider_model` 目录视图**；供应商目录同步/上下架只改 `NM_provider_model`，不影响路由对外 `alias`。跨供应商的统一展示名/默认参数可用 `model_family` 约定 + 路由/成员覆盖 + 从同型号实例复制默认值实现，无需新增主数据表。
+- **ProviderModel（`nm_provider_model`）就是供应商的模型目录条目，也是实际可调用单元**：所属 `nm_provider`、`upstream_model_id`、`model_family`（跨供应商聚合键）、展示/上下文/能力/默认参数等目录元数据、成本定价引用与启用状态。
+- **ModelCatalog 是只读聚合视图，不是实体/表**：按 `nm_provider_model.model_family`（如 `openai:gpt-4o`）分组，把多个供应商的同一型号聚合展示、统计，并作为默认参数模板的参考来源；不保存全局模型主数据，也不参与选路。
+- **路由直连 ProviderModel**：`nm_route.config_json.members[]` 直接引用 `providerModelId`；同一型号由多个供应商提供，就是路由配置多个成员。选路只在路由层发生一次。因此不建 `model` 表、`model_catalog` 表，也没有 `nm_provider_model.model_id` 绑定字段。
+- 结论（B 方案）：**ModelCatalog = 按 `model_family` 聚合的 `nm_provider_model` 目录视图**；供应商目录同步/上下架只改 `nm_provider_model`，不影响路由对外 `alias`。跨供应商的统一展示名/默认参数可用 `model_family` 约定 + 路由/成员覆盖 + 从同型号实例复制默认值实现，无需新增主数据表。
 
 #### Q2：模型定价怎么定？为什么不再强制统一在“逻辑模型”上？
 
 - **成本价与售价分离**：
-  - **成本价**属于实际接入的供应商模型：`NM_provider_model.cost_price_book_code` 引用 `COST` 价格方案，`cost_rate` 作为该来源的调整倍率；不同供应商/中转/账号可不同，用于成本核算与毛利。
-  - **对客售价**属于对外模型（路由）：`NM_route.config_json.pricing.sellPriceBookCode` 是默认售价方案，成员可用 `sellPriceBookCode` 覆盖；多个路由/成员引用同一个 `SELL` 价格方案即可实现“统一对外售价”，也可以各自不同。
-- `NM_price_book` 是版本化不可变价格表（档位、时段倍率、币种、生效时间，`purpose=COST|SELL`），替换原 `model_price`。同一 `code` 可有多版本，快照取 ACTIVE 版本；改价生成新版本并激活。
-- 计费证据链：请求开始时把实际命中的成本/售价方案 code、version、档位、倍率写入 `NM_request_log.cost_json`；后续改价或切换供应商不影响历史，不依赖单独的逻辑模型定价。
-- 因此不再有“平台统一价必须挂在逻辑模型”的假设：**统一售价是可选配置（共享 SELL 价格方案），供应商成本差异天然保留在 `NM_provider_model`**。
+  - **成本价**属于实际接入的供应商模型：`nm_provider_model.cost_price_book_code` 引用 `COST` 价格方案，`cost_rate` 作为该来源的调整倍率；不同供应商/中转/账号可不同，用于成本核算与毛利。
+  - **对客售价**属于对外模型（路由）：`nm_route.config_json.pricing.sellPriceBookCode` 是默认售价方案，成员可用 `sellPriceBookCode` 覆盖；多个路由/成员引用同一个 `SELL` 价格方案即可实现“统一对外售价”，也可以各自不同。
+- `nm_price_book` 是版本化不可变价格表（档位、时段倍率、币种、生效时间，`purpose=COST|SELL`），替换原 `model_price`。同一 `code` 可有多版本，快照取 ACTIVE 版本；改价生成新版本并激活。
+- 计费证据链：请求开始时把实际命中的成本/售价方案 code、version、档位、倍率写入 `nm_request_log.cost_json`；后续改价或切换供应商不影响历史，不依赖单独的逻辑模型定价。
+- 因此不再有“平台统一价必须挂在逻辑模型”的假设：**统一售价是可选配置（共享 SELL 价格方案），供应商成本差异天然保留在 `nm_provider_model`**。
 
-#### Q3：`NM_price_book` 是做什么的？跟谁关联、在哪使用、为什么单独定义？
+#### Q3：`nm_price_book` 是做什么的？跟谁关联、在哪使用、为什么单独定义？
 
 - **定位**：价格方案（版本化价格表），不是模型目录，也不存模型身份/能力。一行是一个不可变版本，包含两个独立分类字段：`price_domain`（业务定价领域，如 `MODEL_GATEWAY`）与 `purpose`（`COST` 成本 / `SELL` 对客售价），以及币种、生效时间、分档单价与时段倍率。详见 §4.2。
-- **`code` / `version` 是什么**：`NM_price_book.code` 是**价格方案自身**的业务编码（如 `cost-openai-o4-mini`、`sell-o4-mini`），与 `NM_provider.code`、`NM_route.code`、模型/型号编码是不同命名空间，互不复用；`version` 是同一 `code` 内递增的版本号。`NM_provider_model` 和路由/成员只保存 `NM_price_book.code`，不保存 version；ACTIVE version 由快照解析时确定，请求计费时把 `code + version` 写入 `NM_request_log.cost_json`。
+- **`code` / `version` 是什么**：`nm_price_book.code` 是**价格方案自身**的业务编码（如 `cost-openai-o4-mini`、`sell-o4-mini`），与 `nm_provider.code`、`nm_route.code`、模型/型号编码是不同命名空间，互不复用；`version` 是同一 `code` 内递增的版本号。`nm_provider_model` 和路由/成员只保存 `nm_price_book.code`，不保存 version；ACTIVE version 由快照解析时确定，请求计费时把 `code + version` 写入 `nm_request_log.cost_json`。
 - **跟谁关联、如何关联**：不挂逻辑模型（已无 `model` 表），也不在业务表保存 `price_book_id`；业务表保存稳定的方案 `code`，解析时按 `price_domain + purpose + code` 取 ACTIVE 版本：
-  - `NM_provider_model.cost_price_book_code` → `price_domain=MODEL_GATEWAY` + `purpose=COST` 方案：每个供应商模型实例选择自己的成本方案，可叠加 `cost_rate` 调整倍率；同一 COST 方案可被多个模型实例复用；
-  - `NM_route.config_json.pricing.sellPriceBookCode`（路由默认）/ 成员 `sellPriceBookCode`（成员覆盖）→ `price_domain=MODEL_GATEWAY` + `purpose=SELL` 方案：多个路由/成员共享同一 SELL code 即统一对外售价，也可各自使用不同方案；
-  - 关联为领域层逻辑关联（非物理 FK）：保存 code 而非 `price_book_id`，升版/改价时不需要批量改引用；`NM_request_log.cost_json` 记录请求实际命中的 code + version，形成证据快照。
+  - `nm_provider_model.cost_price_book_code` → `price_domain=MODEL_GATEWAY` + `purpose=COST` 方案：每个供应商模型实例选择自己的成本方案，可叠加 `cost_rate` 调整倍率；同一 COST 方案可被多个模型实例复用；
+  - `nm_route.config_json.pricing.sellPriceBookCode`（路由默认）/ 成员 `sellPriceBookCode`（成员覆盖）→ `price_domain=MODEL_GATEWAY` + `purpose=SELL` 方案：多个路由/成员共享同一 SELL code 即统一对外售价，也可各自使用不同方案；
+  - 关联为领域层逻辑关联（非物理 FK）：保存 code 而非 `price_book_id`，升版/改价时不需要批量改引用；`nm_request_log.cost_json` 记录请求实际命中的 code + version，形成证据快照。
 
 ```text
-NM_provider_model.cost_price_book_code ──(domain=MODEL_GATEWAY + purpose=COST + code)──▶ NM_price_book（解析 ACTIVE 版本）
-route.pricing.sellPriceBookCode / members[].sellPriceBookCode ──(domain=MODEL_GATEWAY + purpose=SELL + code)──▶ NM_price_book（解析 ACTIVE 版本）
-NM_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + version 快照，不建 FK)──▶ 请求时实际使用的价格
+nm_provider_model.cost_price_book_code ──(domain=MODEL_GATEWAY + purpose=COST + code)──▶ nm_price_book（解析 ACTIVE 版本）
+route.pricing.sellPriceBookCode / members[].sellPriceBookCode ──(domain=MODEL_GATEWAY + purpose=SELL + code)──▶ nm_price_book（解析 ACTIVE 版本）
+nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + version 快照，不建 FK)──▶ 请求时实际使用的价格
 ```
 
 - **在哪里使用**：
   1. 供应商模型配置：选择成本方案与 `cost_rate`，用于成本口径展示与计算；
-  2. 路由编辑/成员配置：选择默认售价方案或成员覆盖售价方案，发布时随 `NM_route_version.snapshot_json` 固化引用；
+  2. 路由编辑/成员配置：选择默认售价方案或成员覆盖售价方案，发布时随 `nm_route_version.snapshot_json` 固化引用；
   3. 配置快照：`SnapshotBuilder` 解析所有被引用 code 的 ACTIVE 版本，写入 `priceBooks`；
-  4. 运行时计费：命中供应商模型后分别按 COST/SELL 方案计算 `cost/billed/margin` 并固化到 `NM_request_log.cost_json`；
+  4. 运行时计费：命中供应商模型后分别按 COST/SELL 方案计算 `cost/billed/margin` 并固化到 `nm_request_log.cost_json`；
   5. 成本/用量/调用日志页面：按请求快照展示价格版本与毛利，不反查“当前最新价”。
 - **为什么单独定义**：
   1. **复用**：同一 SELL 方案被多个路由/成员共享，同一 COST 方案可被多个供应商模型复用；放在 provider 或 route 的 JSON 里会复制多份、调价不一致；
   2. **版本化与证据链**：调价新建版本并激活，已发布版本不可修改；请求按开始时版本计费，历史可复核/对账；
   3. **成本与售价解耦**：供应商成本各自不同（COST 方案 + `cost_rate`），对外售价可统一也可差异化（共享/不同 SELL 方案），不强行绑在某个“逻辑模型”上；
-  4. **结构稳定**：档位、时段倍率、币种、生效时间集中校验并由一套 `PricingResolver` 解析，避免在 `NM_provider`/`NM_route` 配置 JSON 中各自定义价格结构。
+  4. **结构稳定**：档位、时段倍率、币种、生效时间集中校验并由一套 `PricingResolver` 解析，避免在 `nm_provider`/`nm_route` 配置 JSON 中各自定义价格结构。
 - **不同业务领域如何区分**：`price_domain` 标识定价所属业务领域，`purpose` 标识该领域内的成本/售价，两者正交。当前模型网关领域为 `MODEL_GATEWAY`（供应商模型成本与路由售价都属它）；后续工具调用 `TOOL_INVOKE`、插件服务 `PLUGIN_SERVICE` 等领域各自使用独立 `price_domain` 与独立定价配置，不混入模型 token 计价。`PricingResolver.resolve(priceDomain, purpose, code)` 统一校验领域与用途。
-- **约束**：`NM_provider_model` 只能引用 `price_domain=MODEL_GATEWAY` 且 `purpose=COST` 的方案，路由/成员只能引用 `price_domain=MODEL_GATEWAY` 且 `purpose=SELL` 的方案；`code` 在所有领域内全局唯一，同一 `code` 的版本共享同一 `price_domain` 与 `purpose`；同 code 仅一个 ACTIVE；被引用中的方案不可删除，可停用/归档历史版本。
+- **约束**：`nm_provider_model` 只能引用 `price_domain=MODEL_GATEWAY` 且 `purpose=COST` 的方案，路由/成员只能引用 `price_domain=MODEL_GATEWAY` 且 `purpose=SELL` 的方案；`code` 在所有领域内全局唯一，同一 `code` 的版本共享同一 `price_domain` 与 `purpose`；同 code 仅一个 ACTIVE；被引用中的方案不可删除，可停用/归档历史版本。
 
 #### Q4：路由和模型成员关系为什么直接放路由里，不单独建 `route_member` 表？
 
-- 路由是成员关系的**聚合根**：成员直接指向 `NM_provider_model`（`providerModelId`），权重、优先级、顺序、角色（主/备/成员）、启用状态、售价方案覆盖等只在路由上下文内有意义，总是随路由整体读取/编辑/发布。
-- 因此路由当前草稿的成员列表内聚在 `NM_route.config_json.members[]`；发布时快照写入 `NM_route_version.snapshot_json`（保证历史版本可回滚/diff），Runtime 从快照读取成员，不查成员表。
-- **路由包含哪些模型**：`NM_route.config_json.members[]`（`providerModelId/providerCode/modelFamily/upstreamModelId`、成员角色、权重、优先级、顺序、状态、覆盖参数/售价方案覆盖）即完整答案；路由详情页/发布快照直接读取该 JSON。
+- 路由是成员关系的**聚合根**：成员直接指向 `nm_provider_model`（`providerModelId`），权重、优先级、顺序、角色（主/备/成员）、启用状态、售价方案覆盖等只在路由上下文内有意义，总是随路由整体读取/编辑/发布。
+- 因此路由当前草稿的成员列表内聚在 `nm_route.config_json.members[]`；发布时快照写入 `nm_route_version.snapshot_json`（保证历史版本可回滚/diff），Runtime 从快照读取成员，不查成员表。
+- **路由包含哪些模型**：`nm_route.config_json.members[]`（`providerModelId/providerCode/modelFamily/upstreamModelId`、成员角色、权重、优先级、顺序、状态、覆盖参数/售价方案覆盖）即完整答案；路由详情页/发布快照直接读取该 JSON。
 - **供应商模型停用/删除时的路由引用校验**：由领域服务读取路由快照/路由配置（路由数量有限，且已有配置快照缓存）检查 `providerModelId` 引用；**不为此建纯关联表**（避免双写与 join）。
-- `NM_route_version` 单独保留：它承载不可变发布快照、版本历史、回滚与 diff，是发布审计/运行时快照来源，和"当前草稿成员列表放路由内"不冲突。
+- `nm_route_version` 单独保留：它承载不可变发布快照、版本历史、回滚与 diff，是发布审计/运行时快照来源，和"当前草稿成员列表放路由内"不冲突。
 
 #### Q5：配额用量窗口为什么要单独表？直接放客户端配置里不行吗？
 
-- **不能放客户端配置**：客户端配置是低频修改的配置数据（`NM_client.config_json`，随配置快照发布、需审计），而配额/限流用量窗口是**每请求高频变化的运行时状态**；写入配置 JSON 会导致配置版本频繁变化、并发竞争、审计/快照噪声，且多实例无法共享。
-- **也不需要单独业务表**：窗口计数/限额检查由 `rate-limiter-flexible`（内存/Redis）实时维护；历史用量/对账/报表从 `NM_request_log` 与 `NM_metric_aggregate` 计算；需要恢复时可按 `NM_request_log` 重建窗口或按周期重算。
+- **不能放客户端配置**：客户端配置是低频修改的配置数据（`nm_client.config_json`，随配置快照发布、需审计），而配额/限流用量窗口是**每请求高频变化的运行时状态**；写入配置 JSON 会导致配置版本频繁变化、并发竞争、审计/快照噪声，且多实例无法共享。
+- **也不需要单独业务表**：窗口计数/限额检查由 `rate-limiter-flexible`（内存/Redis）实时维护；历史用量/对账/报表从 `nm_request_log` 与 `nm_metric_aggregate` 计算；需要恢复时可按 `nm_request_log` 重建窗口或按周期重算。
 - 结论：删除 `quota_window_snapshot` 表；客户端配置只保留规则定义，用量窗口属于运行时/Redis 状态，报表/对账走请求日志与聚合表。
 
 #### Q6：客户端数据怎么分？为什么 Key 单独存？
 
 - 客户端数据分三类：
-  1. **主数据**：`NM_client`（id、code、name、客户名、网关类型/描述、状态、有效期、时间戳）——稳定标识与查询过滤；
-  2. **配置数据**：`NM_client.config_json`（`externalProtocols`、`externalPath`、`allowModelList`、`routeGrants`、`quotaRules`、`rateLimitRules`、扩展选项）——低频修改、随网关整体保存/发布、参与审计与配置快照，没必要为规则单独拆表（`client_policy_rule` 合并进来）；
-  3. **Key 数据**：`NM_client_app_key` 独立表——一个网关多个 AppKey、Secret 仅存哈希/提示、独立轮换/吊销/过期/最近使用，安全敏感且变更频率/生命周期与配置不同，必须独立存储；
-  4. 网关模板 `NM_client_template` 仍独立（可复用的配置快照，不含密钥，创建网关时复制）。
-- 这样客户端域只有 3 张表：`NM_client`、`NM_client_app_key`、`NM_client_template`。
+  1. **主数据**：`nm_client`（id、code、name、客户名、网关类型/描述、状态、有效期、时间戳）——稳定标识与查询过滤；
+  2. **配置数据**：`nm_client.config_json`（`externalProtocols`、`externalPath`、`allowModelList`、`routeGrants`、`quotaRules`、`rateLimitRules`、扩展选项）——低频修改、随网关整体保存/发布、参与审计与配置快照，没必要为规则单独拆表（`client_policy_rule` 合并进来）；
+  3. **Key 数据**：`nm_client_app_key` 独立表——一个网关多个 AppKey、Secret 仅存哈希/提示、独立轮换/吊销/过期/最近使用，安全敏感且变更频率/生命周期与配置不同，必须独立存储；
+  4. 网关模板 `nm_client_template` 仍独立（可复用的配置快照，不含密钥，创建网关时复制）。
+- 这样客户端域只有 3 张表：`nm_client`、`nm_client_app_key`、`nm_client_template`。
 
 #### Q7：外观与服务设置为什么不用自己的表？
 
 - 直接使用 Comlino 框架 **Settings** 能力（框架设置表 + 服务/API），按 key 保存 Nexmux 业务设置：
   - 服务设置：`nexmux.service.timezone/language/displayName/currency/currencyDecimals/tokenDisplay/dateFormat/timeFormat/logContentPolicy/logRetentionDays/defaultRequestTimeoutMs/upstreamConnectTimeoutMs/debugEnabled/debugDailyQuota` 等（可按分组键或单 key JSON）；
   - 外观与导航：`nexmux.appearance`（Pactor Appearance 配置：colorMode/theme/density/font/navigation 等）。
-- Nexmux 不再建 `service_setting` / `appearance_setting` 表；运行时快照与页面通过框架 Settings 服务读取（可缓存），修改走框架 Settings API/审计；Nexmux 只保留 `NM_plugin_instance`（插件配置/授权状态），不建设置修订表。
+- Nexmux 不再建 `service_setting` / `appearance_setting` 表；运行时快照与页面通过框架 Settings 服务读取（可缓存），修改走框架 Settings API/审计；Nexmux 只保留 `nm_plugin_instance`（插件配置/授权状态），不建设置修订表。
 
 ### 1.3 通用字段规范（遵循 Comlino 库表结构规范）
 
 | 项 | 约定 |
 | --- | --- |
-| 表名 | 所有业务表统一使用 **`NM_` 前缀** + snake_case（如 `NM_provider`、`NM_provider_model`、`NM_request_log`）；实体 `tableName`、迁移 DDL 与文档保持一致 |
+| 表名 | 所有业务表统一使用 **`nm_` 前缀** + snake_case（如 `nm_provider`、`nm_provider_model`、`nm_request_log`）；实体 `tableName`、迁移 DDL 与文档保持一致 |
 | 主键 | **业务命名主键**，禁止裸 `id`：每个实体声明 `<entity>_id`（如 `provider_id`、`route_id`、`app_key_id`）；类型 `varchar(32)`（`FIELD_LENGTH.id`）；值为 `<3 位前缀>_<12 位 Base36 Snowflake>`（生成 16 位），每个实体覆写唯一 3 位 `static idPrefix()`（`prv_` provider、`pcr_` provider_credential、`pmd_` provider_model、`pbr_` price_book、`rte_` route、`rts_` route_version、`clt_` client、`cak_` client_app_key、`ctp_` client_template、`rlg_` request_log、`rpl_` request_payload、`mag_` metric_aggregate、`alr_` alert_rule、`ale_` alert_event、`pin_` plugin_instance） |
 | 外键/引用 | 引用列使用 `<entity>_id` 命名，`varchar(32)`，按查询需要建索引；使用应用层逻辑关联（不建物理 FOREIGN KEY），删除/停用前服务层校验引用 |
-| 业务编码 | `NM_provider.code`、`NM_route.code`、`NM_route.alias`、`NM_client.code`、`NM_client_template.code` 唯一索引；`NM_price_book` 以 `(code, version)` 唯一（`code` 全局唯一，版本共享 `price_domain/purpose`）；业务编码独立于主键 |
+| 业务编码 | `nm_provider.code`、`nm_route.code`、`nm_route.alias`、`nm_client.code`、`nm_client_template.code` 唯一索引；`nm_price_book` 以 `(code, version)` 唯一（`code` 全局唯一，版本共享 `price_domain/purpose`）；业务编码独立于主键 |
 | 时间 | `DATETIME(3)` UTC；`created_at/updated_at` 由实体基类维护；业务时间显式命名 |
 | 审计列 | 配置实体带 `created_by/updated_by/created_at/updated_at`；实际审计记录由框架 Audit 负责 |
 | 金额/Token | 金额 `DECIMAL(20,8)` + `currency`；Token `BIGINT`；延迟 `INT` 毫秒；Decimal.js 计算 |
@@ -130,47 +130,47 @@ NM_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 
 | 域 | 表 | 主键 | 说明 |
 | --- | --- | --- | --- |
-| Provider（3） | `NM_provider` | `provider_id` | 供应商主数据与连接/高级配置（`advanced_json`） |
-| | `NM_provider_credential` | `credential_id` | 供应商凭证（密文/提示/权重/轮换状态），安全敏感独立 |
-| | `NM_provider_model` | `provider_model_id` | 供应商模型目录/模型实例（`model_family` 聚合键、目录元数据/默认参数、成本定价引用）；路由成员直接引用 |
-| Pricing（1） | `NM_price_book` | `price_book_id` | 价格方案版本（`price_domain` 业务定价领域 + `COST`/`SELL` 用途，档位/时段倍率内聚 JSON，单表版本化；被 `NM_provider_model` / `NM_route` 按 code 引用） |
-| Route（2） | `NM_route` | `route_id` | 路由主数据 + 当前配置（`config_json` 含成员/规则/意图/策略/调度/上下文/会话/内容处理/售价方案引用） |
-| | `NM_route_version` | `route_version_id` | 不可变发布快照（含成员/规则）与变更摘要，用于发布/回滚/历史 |
-| Access（3） | `NM_client` | `client_id` | 网关主数据 + 配置（`config_json` 含路由授权/配额/限流规则） |
-| | `NM_client_app_key` | `app_key_id` | AppKey key 数据（哈希/提示/状态/过期/轮换），独立安全存储 |
-| | `NM_client_template` | `client_template_id` | 网关模板（配置快照 JSON，不含密钥） |
-| Ops / 计费（3） | `NM_request_log` | `request_log_id` | 请求日志/用量/费用/追踪（核心标量 + `subject/usage/cost/trace/meta` JSON） |
-| | `NM_request_payload` | `request_payload_id` | Prompt/Response 正文留存（按策略、独立清理）；`request_log_id` 与 NM_request_log 1:1 |
-| | `NM_metric_aggregate` | `metric_aggregate_id` | 指标预聚合（minute/hour/day × 维度） |
-| Monitor（2） | `NM_alert_rule` | `alert_rule_id` | 告警规则 |
-| | `NM_alert_event` | `alert_event_id` | 告警事件/状态/通知摘要；`alert_rule_id` 关联规则 |
-| Plugin（1） | `NM_plugin_instance` | `plugin_instance_id` | 插件实例配置（非敏感）/secret 引用/授权状态/生命周期 |
+| Provider（3） | `nm_provider` | `provider_id` | 供应商主数据与连接/高级配置（`advanced_json`） |
+| | `nm_provider_credential` | `credential_id` | 供应商凭证（密文/提示/权重/轮换状态），安全敏感独立 |
+| | `nm_provider_model` | `provider_model_id` | 供应商模型目录/模型实例（`model_family` 聚合键、目录元数据/默认参数、成本定价引用）；路由成员直接引用 |
+| Pricing（1） | `nm_price_book` | `price_book_id` | 价格方案版本（`price_domain` 业务定价领域 + `COST`/`SELL` 用途，档位/时段倍率内聚 JSON，单表版本化；被 `nm_provider_model` / `nm_route` 按 code 引用） |
+| Route（2） | `nm_route` | `route_id` | 路由主数据 + 当前配置（`config_json` 含成员/规则/意图/策略/调度/上下文/会话/内容处理/售价方案引用） |
+| | `nm_route_version` | `route_version_id` | 不可变发布快照（含成员/规则）与变更摘要，用于发布/回滚/历史 |
+| Access（3） | `nm_client` | `client_id` | 网关主数据 + 配置（`config_json` 含路由授权/配额/限流规则） |
+| | `nm_client_app_key` | `app_key_id` | AppKey key 数据（哈希/提示/状态/过期/轮换），独立安全存储 |
+| | `nm_client_template` | `client_template_id` | 网关模板（配置快照 JSON，不含密钥） |
+| Ops / 计费（3） | `nm_request_log` | `request_log_id` | 请求日志/用量/费用/追踪（核心标量 + `subject/usage/cost/trace/meta` JSON） |
+| | `nm_request_payload` | `request_payload_id` | Prompt/Response 正文留存（按策略、独立清理）；`request_log_id` 与 nm_request_log 1:1 |
+| | `nm_metric_aggregate` | `metric_aggregate_id` | 指标预聚合（minute/hour/day × 维度） |
+| Monitor（2） | `nm_alert_rule` | `alert_rule_id` | 告警规则 |
+| | `nm_alert_event` | `alert_event_id` | 告警事件/状态/通知摘要；`alert_rule_id` 关联规则 |
+| Plugin（1） | `nm_plugin_instance` | `plugin_instance_id` | 插件实例配置（非敏感）/secret 引用/授权状态/生命周期 |
 
-> 已按问题收敛：无 `config_revision`/配置修订表（配置快照按内容 `snapshotHash` 标识，运行时轮询/事件比对 hash 原子切换）；无 `model`/`model_catalog`（ModelCatalog 为 `NM_provider_model` 按 `model_family` 的只读聚合视图）、无 `model_price`（由 `NM_price_book` 替代）、无 `route_member`（成员进 `NM_route.config_json`）、无 `client_policy_rule`（规则进 `NM_client.config_json`）、无 `quota_window_snapshot`（运行时/Redis + 日志/聚合）、无 `service_setting`/`appearance_setting`（框架 Settings）、无自建 IAM/Audit/Login 表。所有业务表主键均为业务命名 `*_id`，不使用裸 `id`。
+> 已按问题收敛：无 `config_revision`/配置修订表（配置快照按内容 `snapshotHash` 标识，运行时轮询/事件比对 hash 原子切换）；无 `model`/`model_catalog`（ModelCatalog 为 `nm_provider_model` 按 `model_family` 的只读聚合视图）、无 `model_price`（由 `nm_price_book` 替代）、无 `route_member`（成员进 `nm_route.config_json`）、无 `client_policy_rule`（规则进 `nm_client.config_json`）、无 `quota_window_snapshot`（运行时/Redis + 日志/聚合）、无 `service_setting`/`appearance_setting`（框架 Settings）、无自建 IAM/Audit/Login 表。所有业务表主键均为业务命名 `*_id`，不使用裸 `id`。
 
 ## 3. 实体关系概览
 
 ```mermaid
 erDiagram
-  NM_provider ||--o{ NM_provider_credential : has
-  NM_provider ||--o{ NM_provider_model : "catalog entries"
-  NM_price_book ||--o{ NM_provider_model : "cost pricing (by code)"
-  NM_route ||--o{ NM_route_version : versions
-  NM_price_book ||--o{ NM_route : "sell pricing (by code)"
-  NM_client ||--o{ NM_client_app_key : owns
-  NM_client_template ||--o{ NM_client : "instantiated as (optional)"
-  NM_client ||--o{ NM_request_log : receives
-  NM_route ||--o{ NM_request_log : "routes (denormalized)"
-  NM_request_log ||--o| NM_request_payload : "payload (optional)"
+  nm_provider ||--o{ nm_provider_credential : has
+  nm_provider ||--o{ nm_provider_model : "catalog entries"
+  nm_price_book ||--o{ nm_provider_model : "cost pricing (by code)"
+  nm_route ||--o{ nm_route_version : versions
+  nm_price_book ||--o{ nm_route : "sell pricing (by code)"
+  nm_client ||--o{ nm_client_app_key : owns
+  nm_client_template ||--o{ nm_client : "instantiated as (optional)"
+  nm_client ||--o{ nm_request_log : receives
+  nm_route ||--o{ nm_request_log : "routes (denormalized)"
+  nm_request_log ||--o| nm_request_payload : "payload (optional)"
 ```
 
-> `NM_route.config_json.members[]` 以 `providerModelId` 引用 `NM_provider_model`（JSON 内引用，不建关联表）；`model_family` 用于跨供应商的模型目录聚合。
+> `nm_route.config_json.members[]` 以 `providerModelId` 引用 `nm_provider_model`（JSON 内引用，不建关联表）；`model_family` 用于跨供应商的模型目录聚合。
 
 ## 4. 实体明细
 
 ### 4.1 Provider 域
 
-#### `NM_provider`
+#### `nm_provider`
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -193,7 +193,7 @@ erDiagram
 
 索引：`uk_provider_code(code)`、`idx_provider_status(status)`、`idx_provider_category(category)`。
 
-#### `NM_provider_credential`
+#### `nm_provider_credential`
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -211,9 +211,9 @@ erDiagram
 
 索引：`idx_pcred_provider_status(provider_id, status)`。订阅型供应商的 OAuth 访问/刷新令牌属于 Key/凭证数据，加密存于 `secret_cipher`（或框架 SecretStore 引用 + `extra_json` 元数据），不另建订阅账号表。
 
-#### `NM_provider_model`（供应商模型目录 / 模型实例）
+#### `nm_provider_model`（供应商模型目录 / 模型实例）
 
-> 一个 provider 的 `NM_provider_model` 集合就是该供应商的模型目录；不存在独立 ModelCatalog 表。权重/优先级/角色/成员状态属于路由成员，不放在本表。
+> 一个 provider 的 `nm_provider_model` 集合就是该供应商的模型目录；不存在独立 ModelCatalog 表。权重/优先级/角色/成员状态属于路由成员，不放在本表。
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -229,7 +229,7 @@ erDiagram
 | `is_custom` | tinyint(1) | | 手动添加 |
 | `synced_at` | datetime(3) | | 最近同步 |
 | `config_json` | json | | 目录属性与单模型设置：模态/能力/推理档位/默认参数 `defaultParams`/目录参考价格/列名/图片输入/思考等级/请求头/系统提示词等 |
-| `cost_price_book_code` | varchar(64) | INDEX, 可空 | 成本价格方案 code（`NM_price_book.purpose=COST`，按 ACTIVE 版本解析；空=未定价） |
+| `cost_price_book_code` | varchar(64) | INDEX, 可空 | 成本价格方案 code（`nm_price_book.purpose=COST`，按 ACTIVE 版本解析；空=未定价） |
 | `cost_rate` | decimal(12,4) | | 成本调整倍率（相对成本方案，默认 1；表达中转/账号差异） |
 | `created_at` / `updated_at` | datetime(3) | | 通用 |
 
@@ -237,9 +237,9 @@ erDiagram
 
 ### 4.2 Pricing 域
 
-> `NM_price_book` 与业务表按 **`price_domain + purpose + code`** 逻辑关联（非物理 FK）：`NM_provider_model.cost_price_book_code` 指向 `MODEL_GATEWAY + COST` 方案；`NM_route.config_json.pricing.sellPriceBookCode` 与成员 `sellPriceBookCode` 指向 `MODEL_GATEWAY + SELL` 方案。关联说明、`code/version` 含义与领域隔离见 §1.2 Q3。
+> `nm_price_book` 与业务表按 **`price_domain + purpose + code`** 逻辑关联（非物理 FK）：`nm_provider_model.cost_price_book_code` 指向 `MODEL_GATEWAY + COST` 方案；`nm_route.config_json.pricing.sellPriceBookCode` 与成员 `sellPriceBookCode` 指向 `MODEL_GATEWAY + SELL` 方案。关联说明、`code/version` 含义与领域隔离见 §1.2 Q3。
 
-#### `NM_price_book`（价格方案版本）
+#### `nm_price_book`（价格方案版本）
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -247,7 +247,7 @@ erDiagram
 | `code` | varchar(64) | NOT NULL | 价格方案业务编码（跨版本稳定，如 `sell-o4-mini`、`cost-openai-o4-mini`）；业务表引用的就是这个 code |
 | `name` | varchar(128) | | 方案名称 |
 | `price_domain` | varchar(32) | INDEX | **业务定价领域**：`MODEL_GATEWAY`（模型网关；当前）、`TOOL_INVOKE`（工具调用，预留）、`PLUGIN_SERVICE`（插件服务，预留）等；同 code 版本共享 |
-| `purpose` | varchar(8) | INDEX | **领域内用途**：`COST`（成本，供 `NM_provider_model.cost_price_book_code` 引用）/ `SELL`（对客售价，供路由/成员 `sellPriceBookCode` 引用） |
+| `purpose` | varchar(8) | INDEX | **领域内用途**：`COST`（成本，供 `nm_provider_model.cost_price_book_code` 引用）/ `SELL`（对客售价，供路由/成员 `sellPriceBookCode` 引用） |
 | `version` | int | | 版本号（同 code 内递增） |
 | `status` | varchar(16) | INDEX | `DRAFT` / `ACTIVE` / `ARCHIVED` |
 | `currency` | varchar(8) | | `USD` / `CNY` / `EUR` |
@@ -257,11 +257,11 @@ erDiagram
 | `note` | varchar(512) | | 变更说明 |
 | `created_by` / `created_at` | varchar(64)/datetime(3) | | 通用 |
 
-唯一索引：`uk_pbook_code_version(code, version)`；查询索引：`idx_pbook_domain_purpose_status(price_domain, purpose, status, effective_at)`。`code` 全局唯一（跨领域不重复），同 code 的版本共享同一 `price_domain` 与 `purpose`；已发布版本不可修改，调价新建版本并激活；同 code 仅一个 ACTIVE 版本进入快照。**与谁关联**：不直接关联逻辑模型（无 model 表），按 `price_domain + purpose + code` 被 `NM_provider_model`（`MODEL_GATEWAY/COST`）与 `NM_route`/成员（`MODEL_GATEWAY/SELL`）引用；请求开始时按 ACTIVE 版本固化到 `NM_request_log.cost_json`（记录 `priceDomain + cost/sell priceBookCode + version`）。
+唯一索引：`uk_pbook_code_version(code, version)`；查询索引：`idx_pbook_domain_purpose_status(price_domain, purpose, status, effective_at)`。`code` 全局唯一（跨领域不重复），同 code 的版本共享同一 `price_domain` 与 `purpose`；已发布版本不可修改，调价新建版本并激活；同 code 仅一个 ACTIVE 版本进入快照。**与谁关联**：不直接关联逻辑模型（无 model 表），按 `price_domain + purpose + code` 被 `nm_provider_model`（`MODEL_GATEWAY/COST`）与 `nm_route`/成员（`MODEL_GATEWAY/SELL`）引用；请求开始时按 ACTIVE 版本固化到 `nm_request_log.cost_json`（记录 `priceDomain + cost/sell priceBookCode + version`）。
 
 ### 4.3 Route 域
 
-#### `NM_route`（路由主数据 + 当前配置，含模型成员）
+#### `nm_route`（路由主数据 + 当前配置，含模型成员）
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -277,7 +277,7 @@ erDiagram
 | `strategy` | varchar(32) | | 策略编码（FIXED/PRIORITY/WEIGHTED/BALANCED/CHEAPEST/FASTEST/FAILOVER/ROUND_ROBIN） |
 | `status` | varchar(16) | INDEX | `DRAFT` / `ENABLED` / `DISABLED` |
 | `config_json` | json | | 路由当前配置：`members[]`（直接引用供应商模型：`providerModelId/providerCode/modelFamily/upstreamModelId/memberRole/weight/priority/order/status/sellPriceBookCode?/override`）、`pricing`（默认售价方案 `sellPriceBookCode`）、`rules[]`（分发规则，目标为 `providerModelId`）、`intentModels[]`、`scheduling`、`context`、`session`、`modelList`、`content` 等（Zod schema） |
-| `current_route_version_id` | varchar(32) | 逻辑 FK | 当前发布版本 id（`NM_route_version.route_version_id`） |
+| `current_route_version_id` | varchar(32) | 逻辑 FK | 当前发布版本 id（`nm_route_version.route_version_id`） |
 | `published_at` / `published_by` | datetime(3)/varchar(64) | | 最近发布 |
 | `has_unpublished_changes` | tinyint(1) | | 草稿与发布版本差异标记 |
 | `tenant_id` / `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(32)/varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用 |
@@ -285,7 +285,7 @@ erDiagram
 索引：`uk_route_code(code)`、`uk_route_alias(alias)`、`idx_route_status(status)`。
 > 路由成员/规则等全部随路由配置整体读写并进配置版本，不单独建 `route_member`/`route_rule` 表；成员引用校验（`providerModelId` 存在且启用）由服务层读取路由配置/快照完成。
 
-#### `NM_route_version`（不可变发布版本）
+#### `nm_route_version`（不可变发布版本）
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -302,7 +302,7 @@ erDiagram
 
 ### 4.4 Access / Gateway 域
 
-#### `NM_client`（网关主数据 + 配置）
+#### `nm_client`（网关主数据 + 配置）
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -326,7 +326,7 @@ erDiagram
 索引：`uk_client_code(code)`、`idx_client_status(status)`。
 > 路由授权与配额/限流规则属于网关配置数据，随网关整体保存在 `config_json`（规则带内部业务 id 供快照/审计/指标使用）；写操作提交框架审计并触发配置快照刷新；不单独建 `client_policy_rule`/`client_route_grant` 表。配额/限流用量窗口不存配置，也不建表（Redis/内存 + 日志/聚合）。
 
-#### `NM_client_app_key`（AppKey key 数据）
+#### `nm_client_app_key`（AppKey key 数据）
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -344,7 +344,7 @@ erDiagram
 
 索引：`idx_cak_client_status(client_id, status)`；主键 `app_key_id` 即对外 AppKey ID 查找键。Secret 明文只在创建/轮换响应出现一次。
 
-#### `NM_client_template`（网关模板）
+#### `nm_client_template`（网关模板）
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -357,9 +357,9 @@ erDiagram
 
 ### 4.5 Ops / 计费域
 
-#### `NM_request_log`（请求日志主表）
+#### `nm_request_log`（请求日志主表）
 
-> 单表承载请求级日志、用量、费用与执行追踪：请求级一行；尝试/决策/计费快照为请求内子结构，内聚 JSON 避免多张高基数子表与 join；高频筛选/聚合维度保留标量列/索引；大字段正文放 `NM_request_payload`。
+> 单表承载请求级日志、用量、费用与执行追踪：请求级一行；尝试/决策/计费快照为请求内子结构，内聚 JSON 避免多张高基数子表与 join；高频筛选/聚合维度保留标量列/索引；大字段正文放 `nm_request_payload`。
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -401,12 +401,12 @@ erDiagram
 
 索引：`idx_rlog_time(requested_at)`、`idx_rlog_client_time(client_id, requested_at)`、`idx_rlog_route_time(route_code, requested_at)`、`idx_rlog_family_time(model_family, requested_at)`、`idx_rlog_provider_model_time(provider_model_id, requested_at)`、`idx_rlog_provider_time(provider_id, requested_at)`、`idx_rlog_status_time(status, requested_at)`、`idx_rlog_trace(trace_id)`、`idx_rlog_session(session_id, requested_at)`。分区/归档按时间。
 
-#### `NM_request_payload`（请求/响应正文留存）
+#### `nm_request_payload`（请求/响应正文留存）
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
 | `request_payload_id` | varchar(32) | PK | 正文主键（前缀 `rpl_`） |
-| `request_log_id` | varchar(32) | UNIQUE, 逻辑 FK | 与 NM_request_log 1:1 |
+| `request_log_id` | varchar(32) | UNIQUE, 逻辑 FK | 与 nm_request_log 1:1 |
 | `prompt_json` | json | | 请求 Prompt/消息（仅 `log_content_policy=FULL` 时保存） |
 | `response_json` | json | | 响应内容（仅 FULL） |
 | `redaction_json` | json | | 脱敏标记/规则 |
@@ -415,7 +415,7 @@ erDiagram
 
 唯一索引：`uk_rpl_request_log(request_log_id)`。
 
-#### `NM_metric_aggregate`（指标预聚合）
+#### `nm_metric_aggregate`（指标预聚合）
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -431,7 +431,7 @@ erDiagram
 
 ### 4.6 监控告警域
 
-#### `NM_alert_rule`
+#### `nm_alert_rule`
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -447,7 +447,7 @@ erDiagram
 | `notify_channels_json` | json | | 通知渠道配置 |
 | `tenant_id` / `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(32)/varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用 |
 
-#### `NM_alert_event`
+#### `nm_alert_event`
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -465,7 +465,7 @@ erDiagram
 
 ### 4.7 插件实例
 
-#### `NM_plugin_instance`（插件实例/配置/授权状态）
+#### `nm_plugin_instance`（插件实例/配置/授权状态）
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -503,7 +503,7 @@ erDiagram
 - **Provider**：`ENABLED ⇄ DISABLED`；`key_status: pending → configured → invalid`；`health_status: unknown → healthy ⇄ degraded → down`；删除需无关联模型/引用。
 - **ProviderModel（供应商模型/目录条目）**：`ENABLED ⇄ DISABLED`；停用/删除前由服务层校验路由配置/快照中的 `providerModelId` 成员引用；被路由引用时优先停用并提示。
 - **PriceBook**：`DRAFT → ACTIVE → ARCHIVED`；同 code 仅一个 ACTIVE；新版本激活写框架审计并触发配置快照重建（`snapshotHash` 变化）；已发布版本不可修改。
-- **Route**：`DRAFT → ENABLED ⇄ DISABLED`；发布时生成 `NM_route_version` 并更新 `current_route_version_id`；回滚复制历史版本为新 `NM_route_version`；成员/规则随 `config_json` 与快照保存。
+- **Route**：`DRAFT → ENABLED ⇄ DISABLED`；发布时生成 `nm_route_version` 并更新 `current_route_version_id`；回滚复制历史版本为新 `nm_route_version`；成员/规则随 `config_json` 与快照保存。
 
 ```text
 Route: DRAFT ──publish──▶ ENABLED ──disable──▶ DISABLED
@@ -524,7 +524,7 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 
 ## 6. JSON 结构约定
 
-### 6.1 `NM_route.config_json`
+### 6.1 `nm_route.config_json`
 
 ```json
 {
@@ -545,10 +545,10 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 }
 ```
 
-- `members[]` 即"路由包含哪些供应商模型"：按 order/priority 顺序、主/备角色、权重、启用状态、成员级覆盖与售价方案覆盖；发布时整体复制到 `NM_route_version.snapshot_json`。路由是唯一的选路层，成员不经过逻辑模型。
-- `pricing.sellPriceBookCode` 是路由默认对客售价方案；成员 `sellPriceBookCode` 非空时覆盖。成本价由成员指向的 `NM_provider_model.cost_price_book_code` + `cost_rate` 决定，彼此独立。
+- `members[]` 即"路由包含哪些供应商模型"：按 order/priority 顺序、主/备角色、权重、启用状态、成员级覆盖与售价方案覆盖；发布时整体复制到 `nm_route_version.snapshot_json`。路由是唯一的选路层，成员不经过逻辑模型。
+- `pricing.sellPriceBookCode` 是路由默认对客售价方案；成员 `sellPriceBookCode` 非空时覆盖。成本价由成员指向的 `nm_provider_model.cost_price_book_code` + `cost_rate` 决定，彼此独立。
 
-### 6.2 `NM_client.config_json`
+### 6.2 `nm_client.config_json`
 
 ```json
 {
@@ -558,7 +558,7 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 }
 ```
 
-### 6.3 `NM_request_log.trace_json` / `cost_json`
+### 6.3 `nm_request_log.trace_json` / `cost_json`
 
 ```json
 {
@@ -590,9 +590,9 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 ## 7. 索引与分区策略
 
 - 热索引：列表过滤（时间 + status/gateway/model/provider/route）、会话维度、日志详情（request_id/trace_id）。
-- 大表：`NM_request_log` 按月分区/归档；`NM_request_payload` 按 `expires_at` 清理；`NM_metric_aggregate` 维度×时间桶长期保留（分钟/小时桶按策略归档）；`NM_provider_model`/`NM_client_app_key` 数据量小。
-- JSON 不建索引（保持 SQLite/MySQL 双引擎一致）；需要过滤/排序/聚合的字段保持标量列；统计走 `NM_metric_aggregate`。
-- 写入模式：请求完成批量写入 `NM_request_log`（`request_id` 幂等 upsert）；`NM_request_payload` 按策略写一次；聚合任务批量 upsert `NM_metric_aggregate`；配额/限流窗口状态在 Redis/内存，不落配置/业务表。
+- 大表：`nm_request_log` 按月分区/归档；`nm_request_payload` 按 `expires_at` 清理；`nm_metric_aggregate` 维度×时间桶长期保留（分钟/小时桶按策略归档）；`nm_provider_model`/`nm_client_app_key` 数据量小。
+- JSON 不建索引（保持 SQLite/MySQL 双引擎一致）；需要过滤/排序/聚合的字段保持标量列；统计走 `nm_metric_aggregate`。
+- 写入模式：请求完成批量写入 `nm_request_log`（`request_id` 幂等 upsert）；`nm_request_payload` 按策略写一次；聚合任务批量 upsert `nm_metric_aggregate`；配额/限流窗口状态在 Redis/内存，不落配置/业务表。
 
 ## 8. 双引擎迁移与兼容（SQLite 嵌入式开发 + MySQL 生产）
 
@@ -605,12 +605,12 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 
 | MockStore | 目标表/字段 |
 | --- | --- |
-| `providers`、`providerModelCache`、`models`（只读目录视图） | `NM_provider`、`NM_provider_credential`、`NM_provider_model`；`models` 不作为表，由 `NM_provider_model` 按 `model_family` 聚合；价格历史对应 `NM_price_book` |
-| `routes`、`routeGroups`、`routeDecisions`、`routeMetrics` | `NM_route`（members/rules 在 `config_json`）、`NM_route_version`、`NM_request_log`（decision/usage 聚合生成） |
-| `clients`、`templates` | `NM_client`（`config_json` 含 routeGrants/quotaRules/rateLimitRules）、`NM_client_app_key`、`NM_client_template` |
-| `callLogs`、`costs` | `NM_request_log`（标量 + trace/cost JSON）、`NM_request_payload`（`request_log_id` 1:1） |
-| `stats` 聚合 | `NM_request_log` + `NM_metric_aggregate` |
-| `roles`、`roleGrants`、`roleBindings`、`profile`、`audits`、`loginLogs`、`settings`、`appearance` | **不建表**：IAM/Audit/LoginAudit/Settings 由 Comlino 框架提供；`service-settings`/`appearance-settings` 通过框架 Settings key 读写；Nexmux 仅保留 `NM_plugin_instance` |
+| `providers`、`providerModelCache`、`models`（只读目录视图） | `nm_provider`、`nm_provider_credential`、`nm_provider_model`；`models` 不作为表，由 `nm_provider_model` 按 `model_family` 聚合；价格历史对应 `nm_price_book` |
+| `routes`、`routeGroups`、`routeDecisions`、`routeMetrics` | `nm_route`（members/rules 在 `config_json`）、`nm_route_version`、`nm_request_log`（decision/usage 聚合生成） |
+| `clients`、`templates` | `nm_client`（`config_json` 含 routeGrants/quotaRules/rateLimitRules）、`nm_client_app_key`、`nm_client_template` |
+| `callLogs`、`costs` | `nm_request_log`（标量 + trace/cost JSON）、`nm_request_payload`（`request_log_id` 1:1） |
+| `stats` 聚合 | `nm_request_log` + `nm_metric_aggregate` |
+| `roles`、`roleGrants`、`roleBindings`、`profile`、`audits`、`loginLogs`、`settings`、`appearance` | **不建表**：IAM/Audit/LoginAudit/Settings 由 Comlino 框架提供；`service-settings`/`appearance-settings` 通过框架 Settings key 读写；Nexmux 仅保留 `nm_plugin_instance` |
 
 ## 10. 关联文档
 

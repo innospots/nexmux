@@ -81,13 +81,13 @@
 - 创建/轮换：控制台「网关详情 → AppKey 分配」新建/轮换；新 Secret 只在操作响应中出现一次，弹窗提示保存；轮换立即替换 hash/version，旧 Secret 失效；`rotated_at`/`revoked_at`；删除/吊销不可恢复。
 - 校验：`Authorization: Bearer <secret>` 或 `x-api-key`；先按 AppKey ID? 由于 Secret 是随机字符串通常直接以其作为查找索引不合适（哈希不可查）；方案：Secret 设计为 `<appKeyId>.<randomSecret>`（可解析 appKeyId 定位记录，再校验 randomSecret 的 HMAC），或对所有候选做常量时间校验（不推荐性能）。**采用格式** `gw-ak-<appKeyId>-<random>`/`<appKeyId>.<secret>`：对外 `appKeyId` 可日志展示；请求解析 appKeyId 从快照 `appKeys` 取摘要（内存），计算 HMAC 常量时间比较（`crypto.timingSafeEqual`）；避免时序泄漏。请求日志只记录 appKeyId，不记录完整 secret。
 - 状态：`ACTIVE` / `REVOKED` / `EXPIRED`；校验 client 状态（`ENABLED`）、`expires_at`、AppKey 状态/过期、client 到期时间；禁用/过期返回对应错误；记录 `last_used_at`/IP（异步节流更新）。
-- 多 AppKey：一个网关多个 AppKey；默认标记；每个独立轮换/吊销；统计可按 AppKey 维度（NM_request_log.app_key_id）。
+- 多 AppKey：一个网关多个 AppKey；默认标记；每个独立轮换/吊销；统计可按 AppKey 维度（nm_request_log.app_key_id）。
 - 限制：Secret 不出现在 URL/query、日志/事件/监控标签/Trace；控制台页面只在创建/轮换瞬间展示一次；之后仅显示掩码 hint。管理 API 永不返回 Secret/哈希。
-- AppKey 资源授权：网关 `NM_client.config_json.routeGrants` 控制可调用路由；`allow_model_list` 控制 `/v1/models`；客户端配额/限流规则独立于 Key 但可在后续扩展 key 级规则（数据模型预留）。
+- AppKey 资源授权：网关 `nm_client.config_json.routeGrants` 控制可调用路由；`allow_model_list` 控制 `/v1/models`；客户端配额/限流规则独立于 Key 但可在后续扩展 key 级规则（数据模型预留）。
 
 ### 4.2 Provider 凭证与密钥管理
 
-- 加密存储：Provider API Key/Secret 使用信封加密（AES-256-GCM；数据密钥由服务端主密钥/KMS/Comlino Security 密钥能力保护）；密文 + 版本号落 `NM_provider_credential.secret_cipher`；不在快照/缓存/日志放明文。
+- 加密存储：Provider API Key/Secret 使用信封加密（AES-256-GCM；数据密钥由服务端主密钥/KMS/Comlino Security 密钥能力保护）；密文 + 版本号落 `nm_provider_credential.secret_cipher`；不在快照/缓存/日志放明文。
 - 使用：Runtime `CredentialResolver` 按 `CredentialRef` 解密（短时内存使用，不进入 RequestContext/日志）；凭证选择按权重/优先级/健康；解密失败/Key 无效记录错误并标记凭证 invalid/告警，不泄露明文。
 - 展示：控制台只显示 `secret_hint`/状态（已配置/待填/无效）；编辑/测试不会回显原 Key；写入即覆盖；导出配置不含密钥（`***`）。
 - 轮换：编辑供应商凭证保存新值（版本 +1）；支持多凭证并存（权重/优先级）；备用凭证用于切换/容灾。
@@ -95,7 +95,7 @@
 
 ### 4.3 插件配置、设置与授权凭据安全
 
-- 插件安装后初始化（`setup`）与授权（`auth`）通过插件中心/详情页完成：`secret` 字段只写入、不回显明文（仅显示已配置/掩码）；非敏感配置存 `NM_plugin_instance.config_json`，密钥/Token 加密存框架 SecretStore（或加密列），`NM_plugin_instance` 仅存引用/元数据（`auth_json` 不含明文 Token）。
+- 插件安装后初始化（`setup`）与授权（`auth`）通过插件中心/详情页完成：`secret` 字段只写入、不回显明文（仅显示已配置/掩码）；非敏感配置存 `nm_plugin_instance.config_json`，密钥/Token 加密存框架 SecretStore（或加密列），`nm_plugin_instance` 仅存引用/元数据（`auth_json` 不含明文 Token）。
 - OAuth2 授权码流程必须使用 `state`（一次性、绑会话/实例、过期校验）+ PKCE（推荐 S256）+ 固定回调路由白名单（防开放重定向）；设备码流程限制轮询频率/超时；Token 刷新/吊销/过期状态由 SDK/受控服务处理，插件业务代码只拿到受控令牌句柄，不能读取明文刷新令牌。
 - 授权/配置变更、授权失败、断开授权写框架审计；配置/密钥不进入日志、Trace、错误响应、监控标签；插件页面/插槽组件受资源码（`nexmux.plugin.<id>:view/invoke/manage`）与错误边界约束，不能读取其他插件/宿主秘密。
 - 插件安装来源（npm/git/tgz）需管理员权限；生产开启签名/lock 校验；私有 registry/git 凭据不落插件配置；插件配置 schema 校验失败/授权失败时保持 `ERROR/NEEDS_*` 状态并显示脱敏诊断，不静默启用。
@@ -112,7 +112,7 @@
 | 公开 | 登录页品牌、公开模型列表（按网关 allowModelList） | 仅对外允许的模型别名，不暴露内部供应商/模型路径 |
 
 - 日志/审计脱敏：统一 redact 清单 + 审计 before/after 敏感字段替换（`***`/hash）；Prompt/Response 页面按权限展示，默认脱敏显示（当前 Mock 已标注“敏感数据脱敏显示”）；详情访问记录审计（可选）。
-- 保留与删除：`log_content_policy`/`log_retention_days` 控制正文与日志生命周期；`NM_request_payload` 到期物理删除；审计按合规保留；导出/备份同样受控。
+- 保留与删除：`log_content_policy`/`log_retention_days` 控制正文与日志生命周期；`nm_request_payload` 到期物理删除；审计按合规保留；导出/备份同样受控。
 - 备份与恢复：数据库备份加密存储；恢复演练；密钥/凭证备份策略（KMS/secret manager）。
 - 传输：生产全链路 TLS（客户端→网关、网关→上游、Console→DB/Redis）；内部服务 mTLS/网络策略可选；HSTS/CORS 仅允许管理台源。
 
@@ -136,7 +136,7 @@
 | --- | --- | --- |
 | 凭证泄露（Provider Key/AppKey） | 日志/错误/前端/配置导出泄露 | 加密/哈希存储、redact、前端仅一次展示/掩码、响应不返回、最小权限、轮换、审计监控 |
 | 越权管理操作 | 无权限用户调用 API/访问页面 | 四层鉴权、默认拒绝、资源码、API/页面分别校验、权限矩阵测试、session 服务端校验 |
-| 越权调用模型/路由 | AppKey 访问未授权/停用路由 | `NM_client.config_json.routeGrants`、`NM_route` 状态校验、AppKey/client 状态/过期、错误不泄露其他路由 |
+| 越权调用模型/路由 | AppKey 访问未授权/停用路由 | `nm_client.config_json.routeGrants`、`nm_route` 状态校验、AppKey/client 状态/过期、错误不泄露其他路由 |
 | 配额/限流绕过 | 多 AppKey、并发绕过、伪造头 | 按 client（聚合所有 AppKey）与规则维度限流、共享存储（多实例）、幂等与计数一致性 |
 | 上游 SSRF/恶意 URL | 自定义 Base URL/备用地址/图标拉取 | 协议/内网地址/重定向/DNS 校验，出站网络策略与 allowlist（生产可选） |
 | 提示/响应数据泄露 | 完整日志被越权查看/导出/日志平台暴露 | 默认仅元数据、完整保存需确认审计、字段级权限/脱敏、日志平台访问控制与加密 |

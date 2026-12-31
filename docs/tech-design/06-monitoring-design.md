@@ -37,7 +37,7 @@
                 ┌──────────────────────────────────────┼────────────────────────────┐
                 ▼                                      ▼                            ▼
           概览看板 / 用量页                      路由监控实时看板              调用日志 / 可用性
-       （NM_metric_aggregate 历史）           （LiveSnapshot / SSE 或轮询）        （NM_request_log / decision）
+       （nm_metric_aggregate 历史）           （LiveSnapshot / SSE 或轮询）        （nm_request_log / decision）
 ```
 
 ### 2.1 组件职责
@@ -56,7 +56,7 @@
 ### 3.1 命名与标签规范
 
 - 前缀：`nexmux_`；单位后缀：`_total`（Counter）、`_seconds`（Histogram/Gauge 时间）、`_bytes`；标签小写 snake_case。
-- **标签基数约束**：禁止把 `request_id`、`trace_id`、`prompt`、`api_key`、完整 URL、IP、用户输入放入标签；只允许受控枚举与业务编码（`NM_route`、`model`（统一取 `model_family`，跨供应商型号聚合）、`NM_provider`、`NM_client`、`status`、`http_status`、`error_code`、`protocol`、`stream`、`currency`）。
+- **标签基数约束**：禁止把 `request_id`、`trace_id`、`prompt`、`api_key`、完整 URL、IP、用户输入放入标签；只允许受控枚举与业务编码（`nm_route`、`model`（统一取 `model_family`，跨供应商型号聚合）、`nm_provider`、`nm_client`、`status`、`http_status`、`error_code`、`protocol`、`stream`、`currency`）。
 - 对可空维度使用固定值 `unknown`（不要空字符串），保证时间序列稳定。
 - 指标注册在 `nm-runtime/.../metrics.ts` 唯一位置（或按 feature 文件导出后统一注册到同一 Registry），避免重复注册。
 
@@ -65,18 +65,18 @@
 | 指标 | 类型 | 标签 | 说明 |
 | --- | --- | --- | --- |
 | `nexmux_gateway_requests_total` | Counter | `route, model, provider, client, protocol, stream, status, http_status, error_code` | 请求计数；`status`∈success/error/unfinished/cancelled；失败原因在 `error_code`（基数受控枚举） |
-| `nexmux_gateway_active_requests` | Gauge | `route, model, provider`（可选仅 `NM_route` 降基数） | 当前在途请求数（含流式） |
+| `nexmux_gateway_active_requests` | Gauge | `route, model, provider`（可选仅 `nm_route` 降基数） | 当前在途请求数（含流式） |
 | `nexmux_gateway_request_duration_seconds` | Histogram | `route, model, provider, status` | 端到端耗时直方图（buckets：0.05~120s 对数分布） |
 | `nexmux_gateway_ttft_seconds` | Histogram | `route, model, provider` | 流式首 token 时间（无流式不记录） |
 | `nexmux_gateway_upstream_duration_seconds` | Histogram | `provider, model, credential, status` | 单次上游尝试耗时 |
 | `nexmux_gateway_attempts_total` | Counter | `provider, model, status, retryable` | 上游尝试次数（区分重试/首次） |
 | `nexmux_gateway_failover_total` | Counter | `route, from_provider, to_provider, reason` | Failover 次数（reason∈timeout/5xx/429/connect/health 等） |
 | `nexmux_gateway_tokens_total` | Counter | `route, model, provider, client, type`（input/output/cache_read/cache_write） | Token 用量（估算/上游来源可由 `usage_source` 另计） |
-| `nexmux_gateway_cost_total` | Counter | `route, model, provider, client, currency` | 成本（Decimal 计算后转浮点/字符串 exposed；浮点精度用于监控，账务以 `NM_request_log` 成本标量 + `cost_json` 为准） |
+| `nexmux_gateway_cost_total` | Counter | `route, model, provider, client, currency` | 成本（Decimal 计算后转浮点/字符串 exposed；浮点精度用于监控，账务以 `nm_request_log` 成本标量 + `cost_json` 为准） |
 | `nexmux_gateway_billed_total` | Counter | `route, client, currency` | 对外计费金额 |
 | `nexmux_rate_limit_rejections_total` | Counter | `scope(rate_limit|quota), dimension(client|route|model|provider|ip), rule_type(rpm|tpm|concurrency|quota), client` | 限流/配额拒单 |
 | `nexmux_rate_limit_remaining` | Gauge | `dimension, rule_type, client`（仅当前窗口） | 剩余额度（可选，按规则高基数需裁剪） |
-| `nexmux_circuit_breaker_state` | Gauge | `target_type(provider|NM_provider_model|credential), target, model`（`model` 为 `model_family`） | 0=closed 1=open 2=half_open（或 1=open/0=closed 并在日志描述）；`NM_provider_model` 熔断 target 为 `providerModelId` |
+| `nexmux_circuit_breaker_state` | Gauge | `target_type(provider|nm_provider_model|credential), target, model`（`model` 为 `model_family`） | 0=closed 1=open 2=half_open（或 1=open/0=closed 并在日志描述）；`nm_provider_model` 熔断 target 为 `providerModelId` |
 | `nexmux_circuit_breaker_transitions_total` | Counter | `target_type, target, to_state` | 熔断状态切换 |
 | `nexmux_queue_depth` | Gauge | `queue(global|provider|route), provider` | P-Queue 等待队列长度 |
 | `nexmux_queue_rejected_total` | Counter | `queue, reason(queue_full|timeout)` | 队列拒绝 |
@@ -92,7 +92,7 @@
 | `nexmux_system_cpu_usage_percent`、`nexmux_system_memory_used_bytes`、`nexmux_system_network_rx_bytes_total` / `_tx_bytes_total` | Gauge/Counter | `instance`（由 Prometheus 采集标签提供，不写入业务标签） | 可选，`systeminformation` 周期采样 |
 | `nexmux_http_requests_total`、`nexmux_http_request_duration_seconds`（Console API） | Counter/Histogram | `method, route, status`（路由模板，不含动态 id） | 管理面 API 基础监控（可由 Fastify/Comlino 中间件记录） |
 
-> 业务日志/错误事件中携带 `requestId` 关联；Prometheus 指标不包含请求级 id。成本监控指标仅用于趋势告警，对账/账单以 `NM_request_log` 成本标量 + `cost_json` 为准。
+> 业务日志/错误事件中携带 `requestId` 关联；Prometheus 指标不包含请求级 id。成本监控指标仅用于趋势告警，对账/账单以 `nm_request_log` 成本标量 + `cost_json` 为准。
 
 ### 3.3 HdrHistogramJS 滚动窗口
 
@@ -146,7 +146,7 @@ interface LiveSnapshot {
   - 推入事件环（最近 N=200，按时间倒序；包含请求 ID、路由、模型、供应商、结果、延迟、TTFT、规则字段、步骤等）。
 - 决策事件（`RouteDecisionEvent`）：包含策略/规则信息（ruleCode/ruleName/ruleSummary/ruleDetail/steps、fallbackLabel、summary），供实时流水展示与决策回溯。
 - 定期清理：Croner/定时器每秒淘汰过期桶与事件（或查询时按时间过滤 + 环容量覆盖）。
-- 历史日期范围：`streamRanges` 的今天/昨天/日期桶计数与事件从 `NM_request_log`（按 `requested_at` 日期过滤/计数；事件规则与步骤取自 `trace_json.decision`，倒序限制 N 条）查询；目标由 `NM_metric_aggregate(DAY)` 提供计数。第一阶段 Mock 生成确定性数据。
+- 历史日期范围：`streamRanges` 的今天/昨天/日期桶计数与事件从 `nm_request_log`（按 `requested_at` 日期过滤/计数；事件规则与步骤取自 `trace_json.decision`，倒序限制 N 条）查询；目标由 `nm_metric_aggregate(DAY)` 提供计数。第一阶段 Mock 生成确定性数据。
 
 ### 4.3 查询服务（Console 侧）
 
@@ -174,12 +174,12 @@ interface LiveSnapshot {
 
 ### 4.5 与历史指标的关系
 
-- 实时看板仅反映最近 60s（或实时窗口），不随页面历史筛选变化；历史日期流水通过 `streamRange` 查询日志/聚合表，计数来自 `NM_metric_aggregate` 或 `NM_request_log`。
+- 实时看板仅反映最近 60s（或实时窗口），不随页面历史筛选变化；历史日期流水通过 `streamRange` 查询日志/聚合表，计数来自 `nm_metric_aggregate` 或 `nm_request_log`。
 - 路由监控不再提供页面级全局历史日期区间（已移除），历史分析由用量页/调用日志承担；`route-monitor-live` 的 `streamRanges` 只用于实时流水时间胶囊。
 
 ### 4.6 插件监控扩展（Monitor 类型）
 
-- 插件 `monitor` 类型通过统一 registry 注册 `Observer`、prom-client 指标、导出器、告警评估与健康检查（接口见 [05](./05-extension-and-plugin-system.md)），消费同一 `UsageRow`/`RequestLog` 事件；不另建插件私有监控表，指标写入统一 Registry/`NM_metric_aggregate`，标签遵守第 3.1 节基数规范。
+- 插件 `monitor` 类型通过统一 registry 注册 `Observer`、prom-client 指标、导出器、告警评估与健康检查（接口见 [05](./05-extension-and-plugin-system.md)），消费同一 `UsageRow`/`RequestLog` 事件；不另建插件私有监控表，指标写入统一 Registry/`nm_metric_aggregate`，标签遵守第 3.1 节基数规范。
 - 插件监控页面通过 `dashboard.widgets` / `monitor.route.widgets` 等插槽呈现（页面扩展机制），数据来源于标准监控 API 或插件 API；错误边界/权限资源隔离；插件监控失败不影响核心监控与请求链路。
 
 ## 5. 概览与用量页面指标口径
@@ -188,31 +188,31 @@ interface LiveSnapshot {
 
 | 指标 | 口径 |
 | --- | --- |
-| 请求量 | 所选周期内 `NM_request_log`（成功+失败+取消/未完成，或按产品定义全部请求）计数；当前 mock 与模型用量汇总一致（如 7 天 1,284） |
+| 请求量 | 所选周期内 `nm_request_log`（成功+失败+取消/未完成，或按产品定义全部请求）计数；当前 mock 与模型用量汇总一致（如 7 天 1,284） |
 | 成功率 | `1 - failures / requests`（或聚合加权）；页面展示 1 位小数 |
 | 错误率 | `failures / requests * 100%`（2 位小数） |
 | 平均延迟 | 请求 `latency_ms` 的加权均值（按请求数加权）；P95 从直方图/聚合 |
-| 计费金额 | `sum(NM_request_log.billed)`（仅 `priced=true`）；默认展示 `currency` 对应的金额，跨币种需换算策略（第一版单一币种） |
+| 计费金额 | `sum(nm_request_log.billed)`（仅 `priced=true`）；默认展示 `currency` 对应的金额，跨币种需换算策略（第一版单一币种） |
 | Token | 输入 + 输出（+ cache？口径与用量页一致：产品展示 total=input+output，cache 单列） |
 | 活跃网关 | 所选周期内有请求的不同 `client_id` 数（或启用且可用的 gateway 数，按产品口径固定并文档化） |
 | 较上期 | 与紧邻的等长上一周期比较（如近 7 天对比前 7 天）：请求量/费用为百分比，成功率为百分点（pp），延迟为百分比（下降为正向） |
-| 趋势与摘要 | 按日聚合（`NM_metric_aggregate(DAY)`）；区间合计/日均/峰值日期/最低值；日期严格对齐所选起止日 |
+| 趋势与摘要 | 按日聚合（`nm_metric_aggregate(DAY)`）；区间合计/日均/峰值日期/最低值；日期严格对齐所选起止日 |
 
-- 当前第一阶段 `readDashboard` 由模型用量/可用性夹具计算以保持口径一致；目标阶段改为 `NM_metric_aggregate` + `NM_request_log` 查询（成本取自成本标量与 `cost_json`），并缓存（短 TTL）供频繁刷新。
+- 当前第一阶段 `readDashboard` 由模型用量/可用性夹具计算以保持口径一致；目标阶段改为 `nm_metric_aggregate` + `nm_request_log` 查询（成本取自成本标量与 `cost_json`），并缓存（短 TTL）供频繁刷新。
 - 榜单：模型（按 `model_family` 聚合）/供应商/网关按请求量降序；展示占比（相对周期总请求），Token/费用/成功率/延迟来自对应维度聚合；未定价记录单列或在成本指标中排除并标注。
 
 ### 5.2 用量与可用性
 
-- 用量页（模型/供应商/网关/会话）：请求数、Token（输入/输出、紧凑/完整切换）、缓存命中率（cache_read 相关口径）、成本/计费/标准/均价、成功率、平均/TTFT/上游延迟、Failover/重试/平均尝试、TPS 均由 `NM_request_log`（标量 + `cost_json`/`usage_json`）聚合；`trendSeries` 按实体分组；`distribution` 按请求量或 Token（会话页为 Token/会话）占比。
-- 会话用量：`session_id`、`agent`、`project` 来自请求上下文/客户端头，落 `NM_request_log` 维度后聚合（会话数、Token、费用、缓存、平均时长、项目数、模型/Agent/项目/工具分布）；工具调用次数可由解析事件/响应 usage 元数据统计（第一阶段 mock）。
-- 可用性：`NM_request_log`（含 `trace_json.attempts` 的尝试次数/上游延迟）按 provider、`model_family`（以及 `provider_model_id` 细查）维度聚合请求数、错误数、成功率、平均/上游延迟、Failover 率、平均尝试次数；近期错误来自 `NM_request_log(status=ERROR)` 最近记录；错误码来自网关错误映射。
-- 慢查询优化：聚合优先读取 `NM_metric_aggregate`；大范围/自定义区间查询受最大范围限制（如 ≤90 天），超出提示缩小范围或走离线导出。
+- 用量页（模型/供应商/网关/会话）：请求数、Token（输入/输出、紧凑/完整切换）、缓存命中率（cache_read 相关口径）、成本/计费/标准/均价、成功率、平均/TTFT/上游延迟、Failover/重试/平均尝试、TPS 均由 `nm_request_log`（标量 + `cost_json`/`usage_json`）聚合；`trendSeries` 按实体分组；`distribution` 按请求量或 Token（会话页为 Token/会话）占比。
+- 会话用量：`session_id`、`agent`、`project` 来自请求上下文/客户端头，落 `nm_request_log` 维度后聚合（会话数、Token、费用、缓存、平均时长、项目数、模型/Agent/项目/工具分布）；工具调用次数可由解析事件/响应 usage 元数据统计（第一阶段 mock）。
+- 可用性：`nm_request_log`（含 `trace_json.attempts` 的尝试次数/上游延迟）按 provider、`model_family`（以及 `provider_model_id` 细查）维度聚合请求数、错误数、成功率、平均/上游延迟、Failover 率、平均尝试次数；近期错误来自 `nm_request_log(status=ERROR)` 最近记录；错误码来自网关错误映射。
+- 慢查询优化：聚合优先读取 `nm_metric_aggregate`；大范围/自定义区间查询受最大范围限制（如 ≤90 天），超出提示缩小范围或走离线导出。
 
 ## 6. 告警与健康检查
 
 ### 6.1 告警
 
-- 规则来源：`NM_alert_rule`（或配置中心）；评估由 Croner 周期任务（如每 30s/1m）在 `nm-runtime`/后台服务执行（多实例用数据库锁/leader 选主避免重复）。
+- 规则来源：`nm_alert_rule`（或配置中心）；评估由 Croner 周期任务（如每 30s/1m）在 `nm-runtime`/后台服务执行（多实例用数据库锁/leader 选主避免重复）。
 - 典型规则：
   - 路由错误率 5 分钟 > 5%（severity critical）；
   - 网关 P95 5 分钟 > 5000ms（warning）；
@@ -221,7 +221,7 @@ interface LiveSnapshot {
   - 配置快照过期/刷新失败：`nexmux_config_snapshot_generated_timestamp_seconds` 长时间未更新、`nexmux_config_snapshot_refresh_failures_total` 增长；或 `/api/d/monitor/health` 显示 Gateway 已加载 `snapshotHash` 与 Console 当前构建 hash 不一致；
   - Observer 丢弃率 > 阈值；
   - Provider 健康探测失败/未知密钥。
-- 事件去重：`fingerprint = hash(alert_rule_id + dimension_json)`；触发写 `NM_alert_event`（FIRING），恢复写 `RESOLVED`；通知通过 `Notifier` 插件（Webhook/IM/邮件）异步发送，带超时/重试/脱敏。
+- 事件去重：`fingerprint = hash(alert_rule_id + dimension_json)`；触发写 `nm_alert_event`（FIRING），恢复写 `RESOLVED`；通知通过 `Notifier` 插件（Webhook/IM/邮件）异步发送，带超时/重试/脱敏。
 - 当前阶段：告警仅设计，页面「可用性监控」已有近期错误列表；后续增加告警页面/通知配置。
 
 ### 6.2 健康检查
@@ -249,7 +249,7 @@ interface LiveSnapshot {
 | --- | --- |
 | 第一阶段（当前） | Mock `/api/d/route-monitor-live`、`/api/d/stats-*`、`/api/d/route-monitor` 提供页面数据；无真实 prom-client/HdrHistogram；页面已定型（实时看板/执行状态/流水/规则） |
 | 第二阶段 | `nm-runtime` 接入 prom-client/HdrHistogramJS/Pino/OTel API；`/metrics`、`/healthz`、`/readyz`；请求完成事件与基础计数器 |
-| 第三阶段 | 实时 LiveBuffer + `route-monitor-live` 真实数据；`NM_metric_aggregate` 聚合任务；Dashboard/用量/可用性改用聚合表；告警规则与通知；清理任务 |
+| 第三阶段 | 实时 LiveBuffer + `route-monitor-live` 真实数据；`nm_metric_aggregate` 聚合任务；Dashboard/用量/可用性改用聚合表；告警规则与通知；清理任务 |
 | 第四/五阶段 | 插件 Observer/Pricing 指标；多实例 Redis 聚合/SSE；Prometheus/Grafana 仪表与告警；基数/性能压测 |
 
 ## 9. 关联文档

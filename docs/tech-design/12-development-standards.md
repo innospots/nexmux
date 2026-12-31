@@ -11,10 +11,10 @@
 - **先查基础框架已有能力，不重复建设**：登录日志、操作审计（访问日志）、用户/角色/权限、会话认证由 Comlino（Identity/IAM/Resource/Audit/LoginAudit）提供；Nexmux 不建重复表/实体/端点/页面后端逻辑，只在产品页面/端点中复用，并通过框架审计服务记录业务操作。当前第一阶段 Mock 的 `/api/d/iam-*`、`audit-*`、`login-*` 仅作页面原型，目标实现移除。
 - **表设计原则（不唯范式论）**：
   - 表数量不多、单表不过宽：无独立查询需求的值对象/快照/子项（定价档位与时段、路由规则/意图/策略参数、请求尝试/决策/成本快照、配额/限流规则参数）内聚为 JSON 列，不为"范式正确"拆成一堆小表；
-  - 安全凭证/大字段/独立生命周期数据独立成表（如 `provider_credential`、`client_app_key`、`request_payload`）；路由成员/客户端规则等聚合内配置进所属主表 `config_json`，不单独拆关联表/规则表；
-  - 大字段与生命周期不同（Prompt/Response 正文）独立表（`request_payload`），避免主表膨胀；
+  - 安全凭证/大字段/独立生命周期数据独立成表（如 `NM_provider_credential`、`NM_client_app_key`、`NM_request_payload`）；路由成员/客户端规则等聚合内配置进所属主表 `config_json`，不单独拆关联表/规则表；
+  - 大字段与生命周期不同（Prompt/Response 正文）独立表（`NM_request_payload`），避免主表膨胀；
   - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 15 张表清单为基线，新增需说明理由。
-  - 模型相关不得新增 `model`/`model_catalog` 逻辑资产表：`provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 按 `model_family` 只读聚合；路由成员直接引用 `providerModelId`；成本/售价用 `price_book`（COST/SELL）版本化，不建 `model_price`。
+  - 模型相关不得新增 `model`/`model_catalog` 逻辑资产表：`NM_provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 按 `model_family` 只读聚合；路由成员直接引用 `providerModelId`；成本/售价用 `NM_price_book`（COST/SELL）版本化，不建 `model_price`。
 - **务实分层**：领域服务/实体/Mapper 等遵循 Comlino 规范，但不为形式过度设计模式（无独立行为的类/包装/接口不加；一个能力保持单一清晰边界即可）。
 
 ## 1. 规范来源与优先级
@@ -52,7 +52,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 ## 3. 仓库与目录规范
 
-- **feature-first**：`provider`、`model`（只读模型目录聚合，无实体/表）、`pricing`、`route`、`access`、`ops`、`monitor`、`stats`、`audit`、`settings`、`debug`、`plugin` 等；禁止全局 `components/`、`endpoints/`、`services/`、`pages/` 大桶（当前 `nm-console/src/client/shared` 为第一阶段共享目录，新增优先按 feature 分目录）。
+- **feature-first**：`NM_provider`、`model`（只读模型目录聚合，无实体/表）、`pricing`、`NM_route`、`access`、`ops`、`monitor`、`stats`、`audit`、`settings`、`debug`、`plugin` 等；禁止全局 `components/`、`endpoints/`、`services/`、`pages/` 大桶（当前 `nm-console/src/client/shared` 为第一阶段共享目录，新增优先按 feature 分目录）。
 - 文件/目录命名 kebab-case；类/类型 PascalCase；函数/变量 camelCase；常量 UPPER_SNAKE_CASE。
 - 命名模板（详见 AGENTS）：
   - 实体 `<Feature>Entity`、模型 `<Feature>Model`、请求 `<Action><Feature>Request`、VO `<Feature>Vo`；
@@ -96,7 +96,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 ### 4.4 数据与迁移
 
-- 实体位于 `nm-core`；表名/列名 snake_case；**遵循 Comlino 库表结构规范**：业务命名主键 `<entity>_id`（禁止裸 `id`），`varchar(32)`（`FIELD_LENGTH.id`），值为 `<3 位 prefix>_<12 位 Base36 Snowflake>`（总长 16，每个实体唯一 3 位 `static idPrefix()`）；字符串长度仅 2 的幂（`8/16/32/64/128/256/512/1024`）；外键/引用列 `<entity>_id` + 逻辑关联（无物理 FK）；审计列、状态字段、JSON 类型按 [02 文档](./02-data-model-and-entity-design.md)。
+- 实体位于 `nm-core`；表名/列名 snake_case，**所有业务表统一 `NM_` 前缀**（如 `NM_provider`、`NM_request_log`）；**遵循 Comlino 库表结构规范**：业务命名主键 `<entity>_id`（禁止裸 `id`），`varchar(32)`（`FIELD_LENGTH.id`），值为 `<3 位 prefix>_<12 位 Base36 Snowflake>`（总长 16，每个实体唯一 3 位 `static idPrefix()`）；字符串长度仅 2 的幂（`8/16/32/64/128/256/512/1024`）；外键/引用列 `<entity>_id` + 逻辑关联（无物理 FK）；审计列、状态字段、JSON 类型按 [02 文档](./02-data-model-and-entity-design.md)。
 - 迁移位于 `nm-core/migrations/{sqlite,mysql}/`；**开发/测试环境使用嵌入式 SQLite，正式环境使用 MySQL**；双引擎迁移同步并保持语义一致；禁止修改已发布迁移；命名/执行遵循 Comlino 数据库迁移规范；迁移独立部署执行（生产禁止启动自动建表/迁移）。不在本项目引入 PostgreSQL。
 - 索引/约束：唯一索引覆盖业务唯一键；外键关联尽量用应用层 + 查询索引（或按框架规范）；大表时间索引/分区；新增查询必须评估执行计划/索引。
 - repository 单元测试使用 SQLite 内存/临时文件库；CI 使用 MySQL 容器验证 MySQL 迁移与关键查询；测试数据隔离/回滚；同一查询/约束在 SQLite 与 MySQL 双引擎测试通过。
@@ -123,7 +123,7 @@ pnpm exec comlino extension explain packages/nm-console
 - 扩展开发按 `comlino generate extension` / `pactor-module` 完整骨架：四配置文件、`contributions.ts`/`component.ts`、`resource-catalog.yaml`、`resources/i18n`、页面/客户端/测试；不得只丢几个文件。
 - 内置官方插件统一放仓库根目录 `plugin/<type>/<name>/`：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能，可按需附带页面/插槽）、`monitors/`（监控）、`middleware/`（中间件）；页面不是独立插件类型（任何插件可按需声明页面/插槽）；每个插件独立扩展包（package.json/nexmux.plugin.ts/源码/test），纳入 pnpm workspace `plugin/*/*`，经 SDK 构建/校验/打包，不享受绕过权限/审计的特权。
 - 插件开发：优先使用 `@nexmux/plugin-sdk` 的 `defineNexmuxPlugin` 与声明式定义（`defineProviderAdapter` / `defineTool` / `definePromptSkill` / `defineMonitor` / `defineMiddleware` / `defineRoutingStrategy` / `definePricingRule` / `defineNotifier`；任何插件可按需附加 `definePage` / `defineToolPage` / `defineSlot` 页面贡献）——SDK 负责封装 Cordis registry 注册/清理、Zod 配置校验、`setup` 设置字段与 `auth` 授权定义、资源码/四文件生成与页面组件导出；也可按底层契约手写 Cordis 组件，但仍须依赖 `nm-core` 契约接口。
-- 安装后初始化：需要配置/授权的插件必须声明 `setup` 字段（text/password/select/switch/number/url 等，secret 用 secret 字段只存密文/引用）与/或 `auth`（api_key 校验、oauth2 授权码+PKCE 回调、device_code、custom）；状态机落 `plugin_instance`（INSTALLED/NEEDS_CONFIG/NEEDS_AUTH/AUTHORIZING/READY/ERROR），密钥/Token 存框架 SecretStore 或加密列，页面/日志/响应不回显明文；OAuth 必须校验 state、限制 redirect 白名单、使用 PKCE；授权/配置变更写框架审计。
+- 安装后初始化：需要配置/授权的插件必须声明 `setup` 字段（text/password/select/switch/number/url 等，secret 用 secret 字段只存密文/引用）与/或 `auth`（api_key 校验、oauth2 授权码+PKCE 回调、device_code、custom）；状态机落 `NM_plugin_instance`（INSTALLED/NEEDS_CONFIG/NEEDS_AUTH/AUTHORIZING/READY/ERROR），密钥/Token 存框架 SecretStore 或加密列，页面/日志/响应不回显明文；OAuth 必须校验 state、限制 redirect 白名单、使用 PKCE；授权/配置变更写框架审计。
 - 插件能力可同时覆盖**后端功能扩展**（供应商适配、工具/提示词技能、监控采集、中间件等）与**页面展示扩展**（独立页面、插槽组件/页签/工具页）；页面插槽组件仅通过 SDK client/标准 API 取数，不直接访问宿主内部。
 - 插件交付与安装：必须按 Comlino 扩展规范输出四文件与不可变制品；支持 NPM 包/代码仓库（Git tag/commit）/本地 tgz 安装（经 `nexmux-plugin add/pack` 封装，默认走扩展生命周期，不在线热装）；插件配置走 `extension.yaml.configuration`（Zod/JSON Schema）+ 环境 secret 引用；生产签名/lock 校验；版本兼容（`compatibility`）与依赖声明正确。
 - 插件执行约束：失败/超时隔离、有界队列/Observer 丢弃计数、工具输入/输出校验与权限、超时/取消、指标/日志脱敏与诊断按 [05 文档](./05-extension-and-plugin-system.md)；插件不得绕过鉴权/限流/计费/审计。
@@ -135,7 +135,7 @@ pnpm exec comlino extension explain packages/nm-console
 - 凭证/密钥（Provider API Key、AppKey Secret、密码、Token）：不落日志/事件/监控标签/Trace；不以明文入库；响应只展示一次或掩码；`redact` 清单与脱敏工具统一使用；代码评审必查。
 - 权限：每个新端点/页面必须同时声明并测试 access/资源码；禁止用菜单/前端隐藏代替服务端授权；权限矩阵测试覆盖未登录/无权限/有权限。
 - 审计：所有管理写操作（创建/更新/启停/删除/发布/设置/插件变更、AppKey 轮换等）通过 Comlino Audit 服务记录（脱敏 before/after、diff、context、requestId/IP/UA）；敏感操作确认弹窗与提示；Nexmux 不建审计表/审计接口，登录日志/用户/角色/权限同样复用基础框架。
-- 输入与输出：校验 schema/Zod；限制 body 大小/字符串长度/数值范围；日志/错误脱敏；避免在日志记录完整 prompt/response（业务留存在 `request_payload` 受策略控制）。
+- 输入与输出：校验 schema/Zod；限制 body 大小/字符串长度/数值范围；日志/错误脱敏；避免在日志记录完整 prompt/response（业务留存在 `NM_request_payload` 受策略控制）。
 - SSRF/外链：Provider URL/图标/模型拉取/Webhook 等外部请求做 URL 校验（协议/内网拒绝/重定向限制）；出站代理/超时/取消。
 - 依赖安全：lockfile 固定版本；新增依赖评估/审计；生产扩展签名/lock 校验，`allowUnsigned` 仅限本地/非生产。
 

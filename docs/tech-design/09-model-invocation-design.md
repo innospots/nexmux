@@ -32,7 +32,7 @@ POST /v1/chat/completions | /v1/responses | /v1/embeddings
   │      8.3 首包/首 token 监控；成功则流转换返回；失败可重试/切换下一候选
   ├─ 9. 响应转换：协议适配（IR → 下游协议）；流式逐事件 SSE；非流式聚合
   ├─ 10. 用量/计费：usage 提取/估算 → 成本方案（providerModel）+ 售价方案（route/member）快照 → Decimal 计算 → 事件入队（Observer/Live/Prometheus）
-  └─ 11. 收尾：request_log/attempt/decision/billing 事件、访问日志、释放资源（AbortController、并发名额、SSE）
+  └─ 11. 收尾：`NM_request_log` 与 attempt/decision/billing 事件、访问日志、释放资源（AbortController、并发名额、SSE）
 ```
 
 顺序设计说明：
@@ -96,7 +96,7 @@ type StreamEventIR =
 
 ### 4.1 模型解析与校验
 
-- `model` 字段解析顺序：`alias` 精确匹配 → `route.code` 精确匹配 → 不匹配返回 404（开放错误格式）。大小写/空白规则：trim，区分大小写（与 OpenAI 一致或按下发规范）。
+- `model` 字段解析顺序：`alias` 精确匹配 → `NM_route.code` 精确匹配 → 不匹配返回 404（开放错误格式）。大小写/空白规则：trim，区分大小写（与 OpenAI 一致或按下发规范）。
 - `model` 映射到 RouteSnapshot 后（路由成员直接引用 `providerModelId`，不经过逻辑模型/ModelCatalog 选路）：
   - 状态必须 `ENABLED`（草稿/停用不可用于网关）；
   - 客户端 `route_grants` 必须包含该 route 且启用；
@@ -121,20 +121,20 @@ type StreamEventIR =
 
 ### 4.3 意图判断模型（可选）
 
-- 路由可在 `route.config_json.intentModels[]` / 路由配置中配置意图判断模型；当请求命中需要意图分类的场景/规则时，调用轻量分类模型判断意图，将结果用于候选选择/规则路由（具体策略由路由配置决定）。
+- 路由可在 `NM_route.config_json.intentModels[]` / 路由配置中配置意图判断模型；当请求命中需要意图分类的场景/规则时，调用轻量分类模型判断意图，将结果用于候选选择/规则路由（具体策略由路由配置决定）。
 - 约束：意图模型调用走同一 Provider/适配器/熔断/超时体系；有独立小超时（如 2s）与失败回退（意图判断失败时按默认策略继续，不阻断主请求）；结果缓存可选（按请求摘要哈希，注意隐私）；意图判断调用计入用量/成本并记录 attempt（`source` 可标记内部/分类，需在计费报表区分）；不递归调用路由/网关（防循环）。
 
 ### 4.4 候选过滤与策略排序
 
-1. **候选集**：命中的规则目标集合（或 route.members 全部）。每个成员本身就是对一个 `provider_model` 实例的引用；仅取成员 `status=ENABLED` 且 `provider_model.enabled=1`、供应商启用、凭证可用且存在有效凭证材料的候选。
+1. **候选集**：命中的规则目标集合（或 route.members 全部）。每个成员本身就是对一个 `NM_provider_model` 实例的引用；仅取成员 `status=ENABLED` 且 `NM_provider_model.enabled=1`、供应商启用、凭证可用且存在有效凭证材料的候选。
 2. **过滤**：
    - 健康状态（route.health_filter）：跳过供应商/模型/凭证处于熔断 OPEN 或健康 down 的候选（可配置是否允许 half-open 探测）；
-   - 能力匹配：按 `provider_model.config_json`（默认参数/能力/上下文/模态）与路由成员 override 校验协议/流式/工具/视觉/上下文窗口/参数约束；
+   - 能力匹配：按 `NM_provider_model.config_json`（默认参数/能力/上下文/模态）与路由成员 override 校验协议/流式/工具/视觉/上下文窗口/参数约束；
    - 配额/限流：该候选/供应商/凭证有可用额度（若规则按该维度）；模型可用（Provider key 已配置/有效）；
    - 动态匹配模式：`route.dynamic_match_pattern` 可动态纳入匹配的 provider model（按快照中 `providerModels` 的 `modelFamily/upstreamModelId`，正则/通配符，限制结果上限避免爆炸）。
 3. **策略排序**（内置，snapshot 中确定；插件策略扩展）：
    - `FIXED`：仅/优先首个主成员（固定模型）；后续失败可回退（按实现）；
-   - `PRIORITY`：按 `route.config_json.members[]` 的 `order/priority` 升序；
+   - `PRIORITY`：按 `NM_route.config_json.members[]` 的 `order/priority` 升序；
    - `WEIGHTED` / `BALANCED`：按权重加权选择（会话粘性开启时按会话哈希保持同一成员）；失败按权重/优先级回退；
    - `FAILOVER`：主备顺序（primary → fallback），主不可用/失败切换；
    - `CHEAPEST`：按定价快照成本（计费单价 × 预估 token）从低到高；
@@ -150,7 +150,7 @@ type StreamEventIR =
 - `ruleCode`（策略编码）、`ruleName`（如 `优先级策略` / `故障切换` / `无可用成员`）、`ruleSummary`（如 `按优先级规则命中 o4-mini`）、`ruleDetail`（策略/规则详情，可由配置生成）；
 - `steps[]`：`鉴权通过 · 入口网关 {gateway}` → `命中路由组 {group} · 策略 {strategyLabel}` → `{ruleSummary}` → `上游 {provider} · {model} 返回 HTTP {status}`；
 - `fallbackChain[]`（尝试序列与切换原因）。
-这些信息直接写入 `request_log.trace_json.decision` 并填充实时流水事件（与第一阶段 Mock 接口字段一致）。
+这些信息直接写入 `NM_request_log.trace_json.decision` 并填充实时流水事件（与第一阶段 Mock 接口字段一致）。
 
 ### 4.6 工具与技能扩展（ToolRegistry）
 
@@ -256,14 +256,14 @@ type StreamEventIR =
   - 输出 token：流式累计文本近似；非流式从响应文本估算。
   - 标记 `usage_source=ESTIMATED`；误差不影响请求，但报表可见并在计费中按规则处理（仍计费但注明）。
 - 使用上游返回的 usage 作为优先事实来源；缓存读写 token 单列；embedding/图片等按协议/模型计费单位扩展（PricingRule 插件可处理特殊计费）。
-- 用量字段进入 `request_log`（标量 + `usage_json` + `cost_json`）/ `UsageEvent`，流式在结束/中断时也尽量落库已产生 usage（无法获取则估算）。
+- 用量字段进入 `NM_request_log`（标量 + `usage_json` + `cost_json`）/ `UsageEvent`，流式在结束/中断时也尽量落库已产生 usage（无法获取则估算）。
 
 ## 8. 调试与模型测试调用
 
 - 产品页面「模型测试（供应商）」「模型调用测试（模型详情）」「网关对话」：真实阶段分别走：
-  - 供应商模型测试：Runtime 内部调试调用（不经过外部 AppKey；权限 `debug:invoke`/对应模型管理权限），选择供应商/模型/协议/系统提示词，流式返回；记录 source=DEBUG 的 request_log（不占外部网关配额，但有调试日配额与开关）；
+  - 供应商模型测试：Runtime 内部调试调用（不经过外部 AppKey；权限 `debug:invoke`/对应模型管理权限），选择供应商/模型/协议/系统提示词，流式返回；记录 source=DEBUG 的 NM_request_log（不占外部网关配额，但有调试日配额与开关）；
   - 模型调用测试：对指定 `providerModelId` 发测试请求，校验该供应商模型实例（启用/供应商凭证/协议）可用性，返回结果摘要（弹窗展示成功/失败/延迟/用量）；
-  - 网关对话：使用选定网关的 AppKey + 授权路由，按真实 `/v1/**`（或内部等价管线）发起流式对话，记录正常 request_log（可按 source/标记区分）；
+  - 网关对话：使用选定网关的 AppKey + 授权路由，按真实 `/v1/**`（或内部等价管线）发起流式对话，记录正常 NM_request_log（可按 source/标记区分）；
   - 调试调用受框架 Settings `nexmux.service.debugEnabled` 与 `debugDailyQuota` 限制（关闭时 403，日配额用尽 429）。
 - 调试/测试请求同样经过协议适配、路由执行、熔断/限流、计费核算（DEBUG source 记入用量但可在报表单列；按产品口径）。
 
@@ -293,7 +293,7 @@ type StreamEventIR =
 | 阶段 | 模型调用实现 |
 | --- | --- |
 | 第一阶段（当前） | 无真实 `/v1/**`；Mock 页面 + 客户端调试模拟（DebugActions 模拟 SSE）；协议/字段/页面交互已验证 |
-| 第二阶段 | `nm-runtime` 网关管线骨架、ConfigSnapshot Runtime、AppKey 鉴权、模型解析、基础协议适配（OpenAI Chat/Responses 非流式+流式）、Undici 上游、usage 提取、request_log 基础事件；`/v1/models`、健康检查 |
+| 第二阶段 | `nm-runtime` 网关管线骨架、ConfigSnapshot Runtime、AppKey 鉴权、模型解析、基础协议适配（OpenAI Chat/Responses 非流式+流式）、Undici 上游、usage 提取、NM_request_log 基础事件；`/v1/models`、健康检查 |
 | 第三阶段 | 路由规则/策略全量、Anthropic 等适配、Failover/重试/超时/熔断/限流配额、计费 Decimal、成本快照、流式错误/取消处理、调试通道、Prometheus/日志完整接入 |
 | 第四阶段 | ProviderAdapter/RoutingStrategy/Middleware/PricingRule/Observer 插件化，第三方协议适配；意图模型；多模态/工具调用/推理事件完善 |
 | 第五阶段 | 多实例 HTTP 网关扩展、性能优化与压测、协议兼容性认证/回归、故障演练、线上灰度/回滚 |

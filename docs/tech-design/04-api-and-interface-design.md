@@ -73,7 +73,7 @@
 
 ### 2.2 供应商、供应商模型与模型目录（Provider / ProviderModel / ModelCatalog / Pricing）
 
-> **模型目录口径**：`provider_model` 即供应商的模型目录条目（实际可调用实例），不建 `model`/`model_catalog` 表。路由成员直接引用 `providerModelId`。ModelCatalog 是按 `model_family` 聚合 `provider_model` 的**只读视图**，不提供模型资产 CRUD/供应商绑定接口。
+> **模型目录口径**：`NM_provider_model` 即供应商的模型目录条目（实际可调用实例），不建 `model`/`model_catalog` 表。路由成员直接引用 `providerModelId`。ModelCatalog 是按 `model_family` 聚合 `NM_provider_model` 的**只读视图**，不提供模型资产 CRUD/供应商绑定接口。
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
@@ -85,19 +85,19 @@
 | GET | `/api/d/providers/:code` | 供应商详情 | 返回 `detail`（含凭证掩码/key_status、模型数量、`advanced` 各分组配置）；敏感字段仅掩码 |
 | PUT | `/api/d/providers/:code` | 编辑供应商 | 更新基础/连接/高级配置；提交框架审计并触发配置快照刷新 |
 | DELETE | `/api/d/providers/:code` | 删除供应商 | 存在关联模型时 422 `BUSINESS.RULE_VIOLATION` |
-| POST | `/api/d/providers/:code/pull-models` | 拉取上游模型目录 | 调用 ProviderAdapter.listModels，写入/刷新 `provider_model`（`model_family` 按约定归一）；失败保留旧目录；返回目录/缓存时间；`provider:manage` |
-| GET | `/api/d/providers/:code/models` | 供应商模型目录条目列表 | 返回 `provider_model` 条目（目录元数据、成本方案 code、启用状态）；`provider:view` |
+| POST | `/api/d/providers/:code/pull-models` | 拉取上游模型目录 | 调用 ProviderAdapter.listModels，写入/刷新 `NM_provider_model`（`model_family` 按约定归一）；失败保留旧目录；返回目录/缓存时间；`provider:manage` |
+| GET | `/api/d/providers/:code/models` | 供应商模型目录条目列表 | 返回 `NM_provider_model` 条目（目录元数据、成本方案 code、启用状态）；`provider:view` |
 | POST | `/api/d/providers/:code/models` | 手动添加供应商模型 | 自定义模型；`upstreamModelId`、`modelFamily`、展示/上下文/能力/默认参数、成本方案 code/倍率；`provider:manage`；提交审计并触发快照刷新 |
 | PUT | `/api/d/providers/:code/models/:modelId` | 编辑供应商模型条目 | 目录元数据、默认参数/能力、成本价格方案 code、`costRate`、`modelFamily`；`provider:manage`；提交审计并触发快照刷新 |
-| POST | `/api/d/providers/:code/models/:modelId/enable` / `disable` | 模型目录条目启用/停用 | 与 `provider_model.enabled` 对应；被路由引用时停用提示/校验引用；提交审计并触发快照刷新 |
+| POST | `/api/d/providers/:code/models/:modelId/enable` / `disable` | 模型目录条目启用/停用 | 与 `NM_provider_model.enabled` 对应；被路由引用时停用提示/校验引用；提交审计并触发快照刷新 |
 | POST | `/api/d/providers/:code/models/:modelId/invoke-test` | 供应商模型调用测试 | 发送测试请求（Mock 阶段模拟；真实阶段走 Runtime 内部调试通道），返回状态与回复摘要，不暴露凭证 |
 | POST | `/api/d/providers/:code/connection-test` | 连接测试/校验密钥 | 不返回密钥；超时/错误脱敏摘要 |
-| GET | `/api/d/model-catalog` | 模型目录（只读聚合） | 按 `model_family` 聚合 `provider_model`；`keyword,typeChip,provChips,pageNo,pageSize`；返回分页+筛选项（型号、供应商实例数、能力、路由引用摘要） |
-| GET | `/api/d/model-catalog/:family` | 型号目录详情（只读） | 列出各供应商的 `provider_model` 实例、默认参数/能力、成本方案引用、被哪些路由/成员引用；不提供写操作 |
+| GET | `/api/d/model-catalog` | 模型目录（只读聚合） | 按 `model_family` 聚合 `NM_provider_model`；`keyword,typeChip,provChips,pageNo,pageSize`；返回分页+筛选项（型号、供应商实例数、能力、路由引用摘要） |
+| GET | `/api/d/model-catalog/:family` | 型号目录详情（只读） | 列出各供应商的 `NM_provider_model` 实例、默认参数/能力、成本方案引用、被哪些路由/成员引用；不提供写操作 |
 | GET/POST | `/api/d/price-books` | 价格方案列表/新建 | 按 `priceDomain`（当前 `MODEL_GATEWAY`，预留 `TOOL_INVOKE`/`PLUGIN_SERVICE`）+ `purpose=COST|SELL` 筛选；新建必须指定 `priceDomain/purpose/code` 并生成初始 DRAFT 版本；`code` 全局唯一；资源 `pricing:view` / `pricing:manage` |
 | GET | `/api/d/price-books/:code` | 价格方案详情/版本历史 | 返回 `priceDomain`、`purpose`、各版本档位/时段/状态/生效时间与当前 ACTIVE 版本 |
 | POST | `/api/d/price-books/:code/versions` | 新建价格版本 | 已发布版本不可修改；创建 DRAFT；提交审计 |
-| POST | `/api/d/price-books/:code/versions/:version/activate` | 激活价格版本 | 校验 `priceDomain + purpose` 与引用方兼容（provider_model 仅 `MODEL_GATEWAY/COST`、路由/成员仅 `MODEL_GATEWAY/SELL`）；旧 ACTIVE → ARCHIVED；写框架审计并触发配置快照刷新；`pricing:manage` |
+| POST | `/api/d/price-books/:code/versions/:version/activate` | 激活价格版本 | 校验 `priceDomain + purpose` 与引用方兼容（NM_provider_model 仅 `MODEL_GATEWAY/COST`、路由/成员仅 `MODEL_GATEWAY/SELL`）；旧 ACTIVE → ARCHIVED；写框架审计并触发配置快照刷新；`pricing:manage` |
 | POST | `/api/d/price-books/:code/versions/:version/archive` | 归档版本 | 不可归档唯一 ACTIVE（需先激活新版本）；写审计 |
 | GET | `/api/d/provider-options`、`/api/d/route-member-options` | 选项数据源 | `route-member-options` 直接返回供应商模型实例（`providerModelId`、provider、`modelFamily`、`upstreamModelId`、启用状态、可选售价方案），不经过逻辑模型 |
 
@@ -111,12 +111,12 @@
 | GET | `/api/d/routes/:code` | 路由详情 | 元信息、成员（含 `providerModelId/modelFamily`）、售价方案引用、规则、意图模型、策略/调度/上下文/内容处理完整配置、版本摘要 |
 | POST | `/api/d/routes` | 新建路由 | 支持模板/智能创建后保存草稿；`route:manage` |
 | PUT | `/api/d/routes/:code` | 更新路由 | 保存草稿（版本递增或新 draft）；校验 `providerModelId` 成员引用存在/启用、售价方案引用与规则结构 |
-| POST | `/api/d/routes/:code/publish` | 发布路由 | 生成新 `route_version`、更新状态 `ENABLED`，提交框架审计并触发配置快照刷新；`route:publish` |
+| POST | `/api/d/routes/:code/publish` | 发布路由 | 生成新 `NM_route_version`、更新状态 `ENABLED`，提交框架审计并触发配置快照刷新；`route:publish` |
 | POST | `/api/d/routes/:code/enable` / `disable` | 启停路由 | 停用后 Runtime 不再匹配；提交框架审计并触发快照刷新 |
-| POST | `/api/d/routes/:code/rollback` | 回滚到历史版本 | 复制历史版本为新的 `route_version`，保留历史；提交审计并触发快照刷新；`route:publish` |
+| POST | `/api/d/routes/:code/rollback` | 回滚到历史版本 | 复制历史版本为新的 `NM_route_version`，保留历史；提交审计并触发快照刷新；`route:publish` |
 | POST | `/api/d/routes/:code/simulate` | 模拟路由/决策 | 输入样例请求摘要，返回匹配规则/候选/策略/预计命中的供应商模型（不实际调用上游） |
 | GET | `/api/d/routes/:code/versions` | 路由版本列表/详情 | 版本、状态、变更摘要、时间 |
-| GET | `/api/d/routes/:code/decisions` 或 `/api/d/route-monitor` | 路由决策/监控数据 | 实时数据见 2.5；历史决策读取 `request_log.trace_json.decision` / 内存事件环 |
+| GET | `/api/d/routes/:code/decisions` 或 `/api/d/route-monitor` | 路由决策/监控数据 | 实时数据见 2.5；历史决策读取 `NM_request_log.trace_json.decision` / 内存事件环 |
 | GET | `/api/d/route-templates`、`/api/d/route-smart-create`（POST `/api/d/ops/route-smart-create`） | 模板/智能创建 | 智能创建入参 `{ prompt, modelFamily, providerModelId? }`，返回草稿；需校验模型/供应商模型可用 |
 
 ### 2.4 网关（Client / Gateway）
@@ -142,7 +142,7 @@
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET | `/api/d/route-monitor` | 路由执行状态/历史汇总（保留第一阶段契约） | `start,end,route`；返回 `summary,groups,routes,focusRoute,focusDecisions,routeOptions,decisions`；目标由 `request_log`/`metric_aggregate` 聚合；历史决策读取 `request_log.trace_json.decision` |
+| GET | `/api/d/route-monitor` | 路由执行状态/历史汇总（保留第一阶段契约） | `start,end,route`；返回 `summary,groups,routes,focusRoute,focusDecisions,routeOptions,decisions`；目标由 `NM_request_log`/`NM_metric_aggregate` 聚合；历史决策读取 `NM_request_log.trace_json.decision` |
 | GET | `/api/d/route-monitor-live` | 实时路由监控快照 | query `streamRange=live|YYYY-MM-DD`；返回 `generatedAt,windowSeconds,streamRange,streamRanges,summary,buckets(12×5s),routes(实时状态+规则+模型权重),events(带规则/步骤)`；数据来自 Runtime LiveTelemetry + 历史 buckets；详见 06/08 |
 | GET | `/api/d/route-monitor/stream`（目标） | 实时 SSE 推送（可选替代轮询） | `text/event-stream`；事件 `snapshot`/`event`/`heartbeat`；与轮询接口共享快照 schema |
 | GET | `/api/d/route-monitor/:routeCode/rules`（或直接随 live 返回） | 路由决策规则 | `strategy/strategySummary/decisionRules/models`；从快照读取 |
@@ -182,7 +182,7 @@
 | --- | --- | --- | --- |
 | GET | `/api/d/plugins` | 插件列表 | 按类型（provider/tool-skill/monitor/middleware；页面能力作为标签）/状态（READY/NEEDS_CONFIG/NEEDS_AUTH/ERROR/DISABLED）/内置或第三方筛选；返回名称、版本、状态、摘要、能力摘要；资源 `nexmux.console.plugins:view` |
 | GET | `/api/d/plugins/:id` | 插件详情/设置元数据 | 返回 `setup` 表单 schema（字段/类型/校验，secret 字段不返回值）、`auth` 定义与授权状态、实例列表、能力注册摘要、页面/插槽贡献、资源码；secret 只返回是否已配置与掩码 |
-| GET/POST/PUT | `/api/d/plugins/:id/instances[/:instanceKey]` | 插件实例配置读写/创建 | 非敏感配置写入 `plugin_instance.config_json`；secret 字段加密/存引用（响应不回显明文）；Zod 校验 setup/config；状态更新（NEEDS_CONFIG/READY）；写框架审计；写后按插件机制刷新配置/提示重启（不热装扩展） |
+| GET/POST/PUT | `/api/d/plugins/:id/instances[/:instanceKey]` | 插件实例配置读写/创建 | 非敏感配置写入 `NM_plugin_instance.config_json`；secret 字段加密/存引用（响应不回显明文）；Zod 校验 setup/config；状态更新（NEEDS_CONFIG/READY）；写框架审计；写后按插件机制刷新配置/提示重启（不热装扩展） |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/test` | 配置/连接校验 | 调用插件 `verify`/`testConnection`；超时限制；返回成功/失败摘要（不泄露密钥/内部敏感信息） |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/authorize` | 发起授权 | 按 `auth.type` 返回 `{ kind:'redirect', url }` / `{ kind:'device_code', userCode, verificationUri, interval }` / 本地校验结果；生成一次性 `state`（服务端存储防 CSRF）；状态置 `AUTHORIZING`；资源 `plugins:manage` |
 | GET | `/api/d/plugins/:id/auth/callback` | OAuth2 授权回调（浏览器跳转） | 校验 state/错误参数；调用插件 `exchange` 换取 Token（加密保存）；失败记录脱敏错误；重定向回插件详情页（带状态）；写框架审计 |
@@ -191,11 +191,11 @@
 | POST | `/api/d/plugins/:id/instances/:instanceKey/revoke` | 断开授权/吊销 | 调用插件 `revoke`（尽力）、清除/失效 Token、状态回 `NEEDS_AUTH`；写框架审计 |
 | GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token |
 | GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、关联页面、所属插件/内置；只读 |
-| POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/插件页面/模型调试） | 输入/输出 Zod 校验、资源 `invoke`（默认 `nexmux.plugin.<id>:invoke`）、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `request_log`（source=DEBUG/PLUGIN 或按工具定义）与框架审计（敏感操作） |
+| POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/插件页面/模型调试） | 输入/输出 Zod 校验、资源 `invoke`（默认 `nexmux.plugin.<id>:invoke`）、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `NM_request_log`（source=DEBUG/PLUGIN 或按工具定义）与框架审计（敏感操作） |
 | GET | `/api/sitemap`、`/api/pages/:id` | 页面与导航（含插件页面/插槽） | Console 壳合并内置页面 + 已启用插件页面贡献（按访问权限/资源裁剪菜单）；DSL 页面服务端存储；组件页面引用插件前端模块组件；插件页面/插槽资源校验 |
 | — | 插件插槽组件渲染 | 宿主 `SlotOutlet` + 插件前端模块 | 组件随扩展前端模块装载（Pactor ComponentRegistry）；`SlotRegistry` 元数据由插件贡献提供；错误边界/降级；不提供任意 iframe/HTML 注入 |
 
-> 插件运行配置/授权状态落 `plugin_instance`（非敏感配置、secret 引用/密文、auth 元数据、状态），Token/密钥明文存框架 SecretStore（或加密列）；不新建各插件独立配置/授权表。运行时工具/中间件执行入口还包括数据面内置工具调用通道（按插件定义与鉴权，不直接暴露管理 API）。
+> 插件运行配置/授权状态落 `NM_plugin_instance`（非敏感配置、secret 引用/密文、auth 元数据、状态），Token/密钥明文存框架 SecretStore（或加密列）；不新建各插件独立配置/授权表。运行时工具/中间件执行入口还包括数据面内置工具调用通道（按插件定义与鉴权，不直接暴露管理 API）。
 
 ### 2.8 页面数据源契约
 
@@ -216,8 +216,8 @@
 
 ### 3.1 鉴权与请求头
 
-- `Authorization: Bearer <AppKeySecret>` 或 `x-api-key: <AppKeySecret>`；服务端从 `client_app_key` 定位 AppKey（哈希校验 + 状态/过期校验）→ 绑定 `client`。
-- 其余协议头透传/按 OpenAI 规范；`X-Session-Id` / `X-Agent`（可选，写入 request_log 的 session/agent 维度，用于会话用量）。
+- `Authorization: Bearer <AppKeySecret>` 或 `x-api-key: <AppKeySecret>`；服务端从 `NM_client_app_key` 定位 AppKey（哈希校验 + 状态/过期校验）→ 绑定 `NM_client`。
+- 其余协议头透传/按 OpenAI 规范；`X-Session-Id` / `X-Agent`（可选，写入 NM_request_log 的 session/agent 维度，用于会话用量）。
 - 请求 ID：优先 `X-Request-Id`（校验安全字符与长度 ≤64），否则服务端生成 `req_<ULID>`；响应头必回。
 - 错误统一 OpenAI 兼容格式：
 
@@ -259,7 +259,7 @@
 ### 3.4 响应头与可观测
 
 - 可选用量头（非流式响应末尾/流式 `[DONE]` 前由上游 usage 汇总）：`x-nexmux-usage-input-tokens`、`x-nexmux-usage-output-tokens`、`x-nexmux-usage-total-tokens`、`x-nexmux-cost`（受安全策略限制是否暴露给客户端；默认仅内部日志/未定价时省略）。
-- 每次请求生成 `request_log` 记录（标量 + `subject_json`/`usage_json`/`cost_json`/`trace_json`）及可选 `request_payload`（按策略），异步写入与观测（见 06/07/08）；不另有 `request_attempt`/`route_decision`/`billing_record` 表。
+- 每次请求生成 `NM_request_log` 记录（标量 + `subject_json`/`usage_json`/`cost_json`/`trace_json`）及可选 `NM_request_payload`（按策略），异步写入与观测（见 06/07/08）；不另有 `request_attempt`/`route_decision`/`billing_record` 表。
 
 ## 4. 请求/响应 Schema 与共享契约
 

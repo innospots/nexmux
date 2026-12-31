@@ -80,7 +80,7 @@ packages/nm-core/
 │   │   ├── service/                      # ProviderService、ProviderModelSyncService（同步即刷新供应商模型目录）、CredentialService
 │   │   ├── mock/                         # 第一阶段 mock fixtures/mapper（仅 nm-console 用，后续可移除）
 │   │   └── index.ts
-│   ├── model/                            # 只读 ModelCatalog 聚合（无实体/表/仓储）：按 model_family 汇总 provider_model
+│   ├── model/                            # 只读 ModelCatalog 聚合（无实体/表/仓储）：按 model_family 汇总 NM_provider_model
 │   │   └── ...                           # ModelCatalogService、ModelFamilyVo、跨供应商实例/路由引用查询、默认参数模板查询
 │   ├── pricing/                          # PriceBookEntity（唯一实体）、版本/激活服务、PricingResolver（COST/SELL 解析）
 │   ├── route/                            # Route（成员/规则等值对象内聚 config_json，成员直接引用 providerModelId）、RouteVersion
@@ -100,7 +100,7 @@ packages/nm-core/
 - `nm-core` **不依赖** `nm-console` / `nm-runtime` / Fastify / Pactor / React / REST DTO 框架；只依赖 `@comlino/base` 等公共库和 MikroORM（实体/迁移）。
 - **不包含**用户/角色/登录日志/操作审计实体与服务：复用 Comlino Admin IAM/Identity/Audit/LoginAudit；`nm-core` 只定义 Nexmux 业务领域（Provider/Model/Route/Access/Ops/Monitor/Settings/Plugin 契约）。
 - 只导出真实需要的服务接口、模型与契约（保持 API 最小）；内部 repository 实现不导出给消费者，由 Service 封装。
-- **模型目录与定价边界**：`provider_model` 即供应商模型目录条目（模型实例），`provider`/`provider_model` 归属 Provider feature；`model` feature 只做按 `model_family` 的只读目录聚合，无实体、无表、无仓储；`pricing` feature 拥有 `PriceBook` 与 `PricingResolver`。路由成员直接引用 `providerModelId`，不经过逻辑模型。
+- **模型目录与定价边界**：`NM_provider_model` 即供应商模型目录条目（模型实例），`NM_provider`/`NM_provider_model` 归属 Provider feature；`model` feature 只做按 `model_family` 的只读目录聚合，无实体、无表、无仓储；`pricing` feature 拥有 `PriceBook` 与 `PricingResolver`。路由成员直接引用 `providerModelId`，不经过逻辑模型。
 - `migrations` 位于 `nm-core`，由部署流程执行；`nm-console`/`nm-runtime` 启动不建表。
 
 ## 4. `nm-console` 包结构

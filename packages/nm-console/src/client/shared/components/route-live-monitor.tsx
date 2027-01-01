@@ -36,7 +36,9 @@ interface LiveRoute {
   sharePercent: number
   successRateText: string
   avgLatencyText: string
+  p50LatencyText?: string
   p95LatencyText: string
+  p99LatencyText?: string
   primaryModel: string
   primaryProvider: string
   failoverCount: number
@@ -75,7 +77,9 @@ interface LiveSummary {
   successRateText: string
   errorRateText: string
   avgLatencyText: string
+  p50LatencyText?: string
   p95LatencyText: string
+  p99LatencyText?: string
   failoverCount: number
   activeRoutes: number
   totalRoutes: number
@@ -313,8 +317,16 @@ export function RouteLiveMonitor({
                 <strong>{summary.successRateText}</strong>
               </div>
               <div className="rlb-fact">
+                <span>P50 延迟</span>
+                <strong>{summary.p50LatencyText ?? '—'}</strong>
+              </div>
+              <div className="rlb-fact">
                 <span>P95 延迟</span>
                 <strong>{summary.p95LatencyText}</strong>
+              </div>
+              <div className="rlb-fact">
+                <span>P99 延迟</span>
+                <strong>{summary.p99LatencyText ?? '—'}</strong>
               </div>
             </div>
           </div>
@@ -452,6 +464,7 @@ export function RouteLiveMonitor({
                     </td>
                     <td className="is-right">
                       <div className="rlm-cell-main is-num">{route.p95LatencyText}</div>
+                      <div className="rlm-cell-sub">P50 {route.p50LatencyText ?? '—'} · P99 {route.p99LatencyText ?? '—'}</div>
                     </td>
                     <td className="is-right">
                       <div className="rlm-cell-main is-num">{route.failoverCount}</div>

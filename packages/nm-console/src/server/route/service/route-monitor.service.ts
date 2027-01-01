@@ -1,4 +1,4 @@
-import type { RequestLogModel } from '@nexmux/nm-core'
+import { LatencyHistogram, type LatencyPercentiles, type RequestLogModel } from '@nexmux/nm-core'
 import type { ConsoleRuntime, ConsoleServices } from '../../runtime/console-runtime.js'
 import { asRecord, str } from '../../shared/query.js'
 import { compactTokens, decisionOf, logClientName, logModelName, logProviderName } from '../../ops/mapper/ops.mapper.js'
@@ -25,10 +25,48 @@ function formatTime(ms: number): string {
   return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}`
 }
 
-function p95(values: number[]): number {
-  if (values.length === 0) return 0
-  const sorted = [...values].sort((a, b) => a - b)
-  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)] ?? 0
+function latencyStatsOf(logs: RequestLogModel[]): LatencyPercentiles {
+  const histogram = new LatencyHistogram()
+  for (const log of logs) histogram.record(log.latencyMs ?? 0)
+  return histogram.summary()
+}
+
+function latencyMsText(stats: LatencyPercentiles, key: 'p50Ms' | 'p95Ms' | 'p99Ms'): string {
+  return stats.count === 0 ? '—' : `${stats[key]}ms`
+}
+
+function minuteHistogramOf(logs: RequestLogModel[], now: number) {
+  const byMinute = new Map<number, LatencyHistogram>()
+  for (const log of logs) {
+    const at = Date.parse(log.requestedAt)
+    if (!Number.isFinite(at)) continue
+    const minute = Math.floor(at / 60_000)
+    const histogram = byMinute.get(minute) ?? new LatencyHistogram()
+    histogram.record(log.latencyMs ?? 0)
+    byMinute.set(minute, histogram)
+  }
+  const stats = latencyStatsOf(logs)
+  const currentMinute = Math.floor(now / 60_000)
+  const minutes = [currentMinute - 1, currentMinute].map((minute) => {
+    const minuteStats = byMinute.get(minute)?.summary() ?? { count: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0, avgMs: 0 }
+    return {
+      minute: new Date(minute * 60_000).toISOString(),
+      samples: minuteStats.count,
+      p50Ms: minuteStats.p50Ms,
+      p95Ms: minuteStats.p95Ms,
+      p99Ms: minuteStats.p99Ms,
+      avgMs: minuteStats.avgMs
+    }
+  })
+  return {
+    windowSeconds: 60,
+    samples: stats.count,
+    p50Ms: stats.p50Ms,
+    p95Ms: stats.p95Ms,
+    p99Ms: stats.p99Ms,
+    avgMs: stats.avgMs,
+    minutes
+  }
 }
 
 function healthOf(successRate: number, requests: number): RouteGroupHealth {
@@ -53,14 +91,22 @@ export class RouteMonitorService {
     this.compat = new RouteCompatService(runtime, services)
   }
 
+  private cached<T>(key: string, loader: () => Promise<T>): Promise<T> {
+    const cache = this.services.cache
+    if (cache === undefined) return loader()
+    return cache.getOrSet(key, 3_000, loader)
+  }
+
   async live(query: Record<string, unknown>): Promise<RouteMonitorLiveResult> {
     const mode = str(await this.runtime.settings.get('nexmux.service.liveMonitorMode')) || 'MEMORY_FIRST'
     const streamRange = str(query.streamRange) || 'live'
     if (streamRange !== 'live') {
-      const logs = await this.logsForDay(streamRange)
-      const routes = await this.compat.list({ page: 1, pageSize: 200 })
-      const index = await this.compat.modelIndex()
-      return this.fromLogs(logs, routes.items, index, streamRange, 'DATABASE', false)
+      return this.cached(`route-monitor-live:day:${streamRange}`, async () => {
+        const logs = await this.logsForDay(streamRange)
+        const routes = await this.compat.list({ page: 1, pageSize: 200 })
+        const index = await this.compat.modelIndex()
+        return this.fromLogs(logs, routes.items, index, streamRange, 'DATABASE', false)
+      })
     }
     if (mode === 'MEMORY_FIRST') {
       const reader = this.runtime.liveReader()
@@ -75,15 +121,19 @@ export class RouteMonitorService {
           // fall through to DB
         }
       }
+      return this.cached(`route-monitor-live:${mode}:live`, async () => {
+        const logs = await this.logsWindow(60)
+        const routes = await this.compat.list({ page: 1, pageSize: 200 })
+        const index = await this.compat.modelIndex()
+        return this.fromLogs(logs, routes.items, index, 'live', 'DATABASE', true)
+      })
+    }
+    return this.cached(`route-monitor-live:${mode}:live`, async () => {
       const logs = await this.logsWindow(60)
       const routes = await this.compat.list({ page: 1, pageSize: 200 })
       const index = await this.compat.modelIndex()
-      return this.fromLogs(logs, routes.items, index, 'live', 'DATABASE', true)
-    }
-    const logs = await this.logsWindow(60)
-    const routes = await this.compat.list({ page: 1, pageSize: 200 })
-    const index = await this.compat.modelIndex()
-    return this.fromLogs(logs, routes.items, index, 'live', 'DATABASE', false)
+      return this.fromLogs(logs, routes.items, index, 'live', 'DATABASE', false)
+    })
   }
 
   async overview(query: Record<string, unknown>): Promise<RouteMonitorResult> {
@@ -271,6 +321,7 @@ export class RouteMonitorService {
     fallback: boolean
   ): RouteMonitorLiveResult {
     const now = Date.now()
+    const summaryStats = latencyStatsOf(logs)
     const bucketCount = 12
     const bucketSeconds = 5
     const buckets: RouteLiveBucketVo[] = []
@@ -297,6 +348,7 @@ export class RouteMonitorService {
       .map((route) => {
         const routeLogs = logs.filter((log) => log.routeCode === route.code)
         const latencies = routeLogs.map((log) => (log.latencyMs ?? 0))
+        const routeStats = latencyStatsOf(routeLogs)
         const models: RouteLiveModelRuleVo[] = route.models.map((model) => {
           const meta = index.get(model.providerModelId ?? '') ?? [...index.values()].find((item) => `${item.providerCode}~${item.upstreamModelId}` === model.modelCode)
           return {
@@ -327,7 +379,9 @@ export class RouteMonitorService {
           sharePercent: totalRequests === 0 ? 0 : Math.round((routeLogs.length / totalRequests) * 1000) / 10,
           successRateText: successRateText(routeLogs),
           avgLatencyText: `${avg}ms`,
-          p95LatencyText: p95LatencyText(routeLogs),
+          p50LatencyText: latencyMsText(routeStats, 'p50Ms'),
+          p95LatencyText: latencyMsText(routeStats, 'p95Ms'),
+          p99LatencyText: latencyMsText(routeStats, 'p99Ms'),
           primaryModel: route.models[0]?.modelName ?? '—',
           primaryProvider: models[0]?.providerName ?? '—',
           failoverCount: routeLogs.filter((log) => log.failover).length,
@@ -381,7 +435,9 @@ export class RouteMonitorService {
         successRateText: successRateText(logs),
         errorRateText: errorRateText(logs),
         avgLatencyText: `${avgLatency}ms`,
-        p95LatencyText: p95LatencyText(logs),
+        p50LatencyText: latencyMsText(summaryStats, 'p50Ms'),
+        p95LatencyText: latencyMsText(summaryStats, 'p95Ms'),
+        p99LatencyText: latencyMsText(summaryStats, 'p99Ms'),
         failoverCount: logs.filter((log) => log.failover).length,
         activeRoutes: liveRoutes.filter((route) => route.requests60s > 0).length,
         totalRoutes: routes.length,
@@ -389,6 +445,7 @@ export class RouteMonitorService {
         healthLabel: health === 'healthy' ? '健康' : health === 'degraded' ? '降级' : '异常'
       },
       buckets,
+      histogram: minuteHistogramOf(logs, now),
       routes: liveRoutes,
       events,
       source,
@@ -426,7 +483,7 @@ function avgLatencyText(logs: RequestLogModel[]): string {
 }
 
 function p95LatencyText(logs: RequestLogModel[]): string {
-  return logs.length === 0 ? '—' : `${p95(latenciesOf(logs))}ms`
+  return latencyMsText(latencyStatsOf(logs), 'p95Ms')
 }
 
 function failoverText(logs: RequestLogModel[]): string {

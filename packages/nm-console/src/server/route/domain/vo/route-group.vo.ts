@@ -276,12 +276,33 @@ export interface RouteLiveRouteVo {
   sharePercent: number
   successRateText: string
   avgLatencyText: string
+  p50LatencyText: string
   p95LatencyText: string
+  p99LatencyText: string
   primaryModel: string
   primaryProvider: string
   failoverCount: number
   spark: number[]
   models: RouteLiveModelRuleVo[]
+}
+
+export interface RouteLiveMinuteHistogramBucketVo {
+  minute: string
+  samples: number
+  p50Ms: number
+  p95Ms: number
+  p99Ms: number
+  avgMs: number
+}
+
+export interface RouteLiveLatencyHistogramVo {
+  windowSeconds: number
+  samples: number
+  p50Ms: number
+  p95Ms: number
+  p99Ms: number
+  avgMs: number
+  minutes: RouteLiveMinuteHistogramBucketVo[]
 }
 
 export interface RouteLiveEventVo {
@@ -327,7 +348,9 @@ export interface RouteMonitorLiveResult {
     successRateText: string
     errorRateText: string
     avgLatencyText: string
+    p50LatencyText: string
     p95LatencyText: string
+    p99LatencyText: string
     failoverCount: number
     activeRoutes: number
     totalRoutes: number
@@ -335,6 +358,7 @@ export interface RouteMonitorLiveResult {
     healthLabel: string
   }
   buckets: RouteLiveBucketVo[]
+  histogram: RouteLiveLatencyHistogramVo
   routes: RouteLiveRouteVo[]
   events: RouteLiveEventVo[]
   source?: 'MEMORY' | 'DATABASE'

@@ -1,5 +1,5 @@
 import { Counter, Gauge, Histogram, Registry } from 'prom-client'
-import { build as buildHdrHistogram } from 'hdr-histogram-js'
+import { LatencyHistogram } from '@nexmux/nm-core'
 import type { PolicyMetricsSink } from '../policy/types.js'
 
 export interface GatewayTelemetryEvent {
@@ -39,10 +39,8 @@ function round(value: number): number {
   return Math.round(value * 1000) / 1000
 }
 
-function percentile(values: number[], ratio: number): number {
-  if (values.length === 0) return 0
-  const sorted = [...values].sort((a, b) => a - b)
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * ratio) - 1))] ?? 0
+function latencyText(value: number, count: number): string {
+  return count === 0 ? '—' : `${value}ms`
 }
 
 /** Prometheus + live in-memory telemetry for the runtime gateway. */
@@ -50,8 +48,9 @@ export class RuntimeTelemetry {
   readonly registry = new Registry()
   private readonly events: GatewayTelemetryEvent[] = []
   private readonly maxEvents = 5000
-  private readonly histogramWindowMs = 5 * 60_000
-  private readonly routeHistograms = new Map<string, ReturnType<typeof buildHdrHistogram>>()
+  /** Per-UTC-minute HdrHistograms (total + per route) retained for the live minute histogram. */
+  private readonly minuteHistograms = new Map<number, LatencyHistogram>()
+  private readonly routeMinuteHistograms = new Map<string, Map<number, LatencyHistogram>>()
   private readonly requestsCounter: Counter<string>
   private readonly tokensCounter: Counter<string>
   private readonly latencyHistogram: Histogram<string>
@@ -207,11 +206,25 @@ export class RuntimeTelemetry {
     }
     this.events.push(event)
     if (this.events.length > this.maxEvents) this.events.splice(0, this.events.length - this.maxEvents)
-    const cutoff = event.at - this.histogramWindowMs
-    while (this.events.length > 0 && this.events[0]!.at < cutoff) this.events.shift()
+    const minute = Math.floor(event.at / 60_000)
+    const totalMinute = this.minuteHistograms.get(minute) ?? new LatencyHistogram()
+    totalMinute.record(event.latencyMs)
+    this.minuteHistograms.set(minute, totalMinute)
+    for (const key of [...this.minuteHistograms.keys()]) {
+      if (key < minute - 2) this.minuteHistograms.delete(key)
+    }
     if (event.routeCode !== '') {
-      const histogram = this.routeHistogram(event.routeCode)
-      histogram.recordValue(Math.max(1, Math.round(event.latencyMs)))
+      let byMinute = this.routeMinuteHistograms.get(event.routeCode)
+      if (byMinute === undefined) {
+        byMinute = new Map()
+        this.routeMinuteHistograms.set(event.routeCode, byMinute)
+      }
+      const routeHistogram = byMinute.get(minute) ?? new LatencyHistogram()
+      routeHistogram.record(event.latencyMs)
+      byMinute.set(minute, routeHistogram)
+      for (const key of [...byMinute.keys()]) {
+        if (key < minute - 2) byMinute.delete(key)
+      }
     }
   }
 
@@ -244,6 +257,9 @@ export class RuntimeTelemetry {
     const success = events.filter((event) => event.status === 'SUCCESS').length
     const successRate = total === 0 ? 100 : (success / total) * 100
     const latencies = events.map((event) => event.latencyMs)
+    const latencyHistogram = new LatencyHistogram()
+    latencyHistogram.recordAll(latencies)
+    const latencyStats = latencyHistogram.summary()
     const errors = total - success
     const failovers = events.filter((event) => event.failover).length
     const routeCodes = [...new Set(events.map((event) => event.routeCode).filter((code) => code !== ''))]
@@ -253,6 +269,9 @@ export class RuntimeTelemetry {
       const routeRate = routeEvents.length === 0 ? 100 : (routeSuccess / routeEvents.length) * 100
       const routeLatencies = routeEvents.map((event) => event.latencyMs)
       const avg = routeLatencies.length === 0 ? 0 : Math.round(routeLatencies.reduce((a, b) => a + b, 0) / routeLatencies.length)
+      const routeHistogram = new LatencyHistogram()
+      routeHistogram.recordAll(routeLatencies)
+      const routeStats = routeHistogram.summary()
       const first = routeEvents[0]!
       const health = routeRate >= 95 ? 'healthy' : routeRate >= 85 ? 'degraded' : 'down'
       return {
@@ -272,7 +291,9 @@ export class RuntimeTelemetry {
         sharePercent: total === 0 ? 0 : Math.round((routeEvents.length / total) * 1000) / 10,
         successRateText: `${routeRate.toFixed(1)}%`,
         avgLatencyText: `${avg}ms`,
-        p95LatencyText: `${Math.round(percentile(routeLatencies, 0.95))}ms`,
+        p50LatencyText: latencyText(routeStats.p50Ms, routeStats.count),
+        p95LatencyText: latencyText(routeStats.p95Ms, routeStats.count),
+        p99LatencyText: latencyText(routeStats.p99Ms, routeStats.count),
         primaryModel: routeEvents.find((event) => event.modelName !== '')?.modelName ?? '—',
         primaryProvider: routeEvents.find((event) => event.providerName !== '')?.providerName ?? '—',
         failoverCount: routeEvents.filter((event) => event.failover).length,
@@ -280,6 +301,28 @@ export class RuntimeTelemetry {
         models: []
       }
     })
+    const currentMinute = Math.floor(now / 60_000)
+    const minuteBuckets = [currentMinute - 1, currentMinute].map((minute) => {
+      const histogram = this.minuteHistograms.get(minute)
+      const stats = histogram?.summary() ?? { count: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0, avgMs: 0 }
+      return {
+        minute: new Date(minute * 60_000).toISOString(),
+        samples: stats.count,
+        p50Ms: stats.p50Ms,
+        p95Ms: stats.p95Ms,
+        p99Ms: stats.p99Ms,
+        avgMs: stats.avgMs
+      }
+    })
+    const minuteHistogram = {
+      windowSeconds: 60,
+      samples: latencyStats.count,
+      p50Ms: latencyStats.p50Ms,
+      p95Ms: latencyStats.p95Ms,
+      p99Ms: latencyStats.p99Ms,
+      avgMs: latencyStats.avgMs,
+      minutes: minuteBuckets
+    }
     const routeEvents = [...events].reverse()
     const liveEvents = routeEvents.slice(0, 50).map((event) => ({
       id: event.requestId,
@@ -319,7 +362,9 @@ export class RuntimeTelemetry {
         successRateText: total === 0 ? '—' : `${successRate.toFixed(1)}%`,
         errorRateText: total === 0 ? '—' : `${(100 - successRate).toFixed(2)}%`,
         avgLatencyText: latencies.length === 0 ? '—' : `${Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)}ms`,
-        p95LatencyText: latencies.length === 0 ? '—' : `${Math.round(percentile(latencies, 0.95))}ms`,
+        p50LatencyText: latencyText(latencyStats.p50Ms, latencyStats.count),
+        p95LatencyText: latencyText(latencyStats.p95Ms, latencyStats.count),
+        p99LatencyText: latencyText(latencyStats.p99Ms, latencyStats.count),
         failoverCount: failovers,
         activeRoutes: routes.length,
         totalRoutes: routes.length,
@@ -327,6 +372,7 @@ export class RuntimeTelemetry {
         healthLabel: successRate >= 95 ? '健康' : successRate >= 85 ? '降级' : '异常'
       },
       buckets,
+      histogram: minuteHistogram,
       routes,
       events: liveEvents
     }
@@ -338,15 +384,9 @@ export class RuntimeTelemetry {
 
   reset(): void {
     this.events.length = 0
+    this.minuteHistograms.clear()
+    this.routeMinuteHistograms.clear()
     this.registry.resetMetrics()
-  }
-
-  private routeHistogram(routeCode: string) {
-    const existing = this.routeHistograms.get(routeCode)
-    if (existing) return existing
-    const histogram = buildHdrHistogram()
-    this.routeHistograms.set(routeCode, histogram)
-    return histogram
   }
 }
 

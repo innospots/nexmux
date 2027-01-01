@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MetricAggregateService, RequestLogService } from '@nexmux/nm-core'
 import { ConsoleRuntime } from '../src/server/runtime/console-runtime.js'
+import { ShortTtlCache } from '../src/server/runtime/short-cache.js'
 import { StatsQueryService } from '../src/server/stats/service/stats-query.service.js'
 import { createHarness, type ConsoleHarness } from './harness.js'
 
@@ -248,5 +249,30 @@ describe('StatsQueryService aggregate read path', () => {
     expect(await rawStats.providerUsage(rangeQuery)).toEqual(providerUsage)
     expect(await rawStats.clientUsage(rangeQuery)).toEqual(clientUsage)
     expect(await rawStats.availability(rangeQuery)).toEqual(availability)
+  })
+
+  it('caches aggregated stats briefly in-process and refreshes after the TTL', async () => {
+    await seedLogs()
+    let clock = 1_000
+    const cache = new ShortTtlCache({ now: () => clock })
+    const runtime = new ConsoleRuntime({
+      db: h.db,
+      settings: h.settings as never,
+      audit: { record: async () => undefined } as never,
+      cache
+    })
+    const services = runtime.forActor('system')
+    const stats = new StatsQueryService(services, { now, cacheTtlMs: 10_000 })
+    const listSpy = vi.spyOn(services.metricAggregate, 'list')
+    const query = { start: '2026-12-30', end: '2026-12-31' }
+    await stats.modelUsage(query)
+    const firstCalls = listSpy.mock.calls.length
+    expect(firstCalls).toBeGreaterThan(0)
+    await stats.modelUsage(query)
+    expect(listSpy.mock.calls.length).toBe(firstCalls)
+    expect(cache.stats().hits).toBeGreaterThanOrEqual(1)
+    clock += 10_001
+    await stats.modelUsage(query)
+    expect(listSpy.mock.calls.length).toBeGreaterThan(firstCalls)
   })
 })

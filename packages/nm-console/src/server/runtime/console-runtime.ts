@@ -23,6 +23,7 @@ import {
   RouteService
 } from '@nexmux/nm-core'
 import { ConfigSnapshotCache } from './config-snapshot.cache.js'
+import { ShortTtlCache } from './short-cache.js'
 import type { RuntimeDebugChannel } from '../debug/service/debug.service.js'
 
 export interface ProviderCatalogCacheEntry {
@@ -85,6 +86,8 @@ export interface ConsoleRuntimeOptions {
   appKeyHasher?: AppKeySecretHasher
   serviceLookup?: (key: string) => unknown
   detailLogDir?: string
+  /** Optional shared short-TTL read cache (tests inject a clocked instance). */
+  cache?: ShortTtlCache
 }
 
 export interface ConsoleServices {
@@ -102,6 +105,7 @@ export interface ConsoleServices {
   requestLog: RequestLogService
   metricAggregate: MetricAggregateService
   rollup: RollupService
+  cache?: ShortTtlCache
 }
 
 function deriveMaterial(reference: string, purpose: string): Buffer {
@@ -133,6 +137,7 @@ export class ConsoleRuntime {
   readonly cipher: CredentialCipher
   readonly appKeyHasher: AppKeySecretHasher
   readonly snapshotCache: ConfigSnapshotCache
+  readonly readCache: ShortTtlCache
   readonly detailStore: DetailLogStore
   readonly detailReader: (ref: Record<string, unknown> | null | undefined) => Promise<Record<string, unknown> | null>
   /** In-memory upstream model catalog cache (TTL 5 minutes), cleared manually. */
@@ -154,6 +159,7 @@ export class ConsoleRuntime {
       serviceSettings: () => this.serviceSettingsMap()
     })
     this.snapshotCache = new ConfigSnapshotCache(builder)
+    this.readCache = options.cache ?? new ShortTtlCache()
   }
 
   forActor(actorId: string): ConsoleServices {
@@ -171,7 +177,8 @@ export class ConsoleRuntime {
       modelCatalog: new ModelCatalogService(this.db, actorId),
       requestLog: new RequestLogService(this.db),
       metricAggregate: new MetricAggregateService(this.db),
-      rollup: new RollupService(this.db)
+      rollup: new RollupService(this.db),
+      cache: this.readCache
     }
   }
 

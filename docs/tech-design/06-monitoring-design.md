@@ -105,11 +105,12 @@
 ### 3.3 HdrHistogramJS 滚动窗口
 
 - 用途：Prometheus Histogram 是累积桶，难以在进程内快速得到最近窗口精确 P95；HdrHistogramJS 为 Runtime 内存实时窗口（`MEMORY_FIRST`）提供最近 60s 的 P50/P95/P99；`DATABASE_ONLY`/DB 回退路径的 P95 由 `nm_request_log` 窗口样本聚合（历史读 `nm_metric_aggregate`）。
-- 实现：
-  - 维护环形时间桶（例如 12 个 5s 桶或 60 个 1s 桶）；每个桶为一个 HdrHistogram（按需创建并定期归零/回收），记录延迟/TTFT/上游耗时样本。
-  - 快照查询：合并最近窗口桶计算 P50/P95/P99；结合 `prom-client` Histogram 供 Prometheus 长期存储与 PromQL 聚合。
-  - 记录发生在请求完成/事件回调，O(1) 写入；高频下限制单桶精度控制内存。
-- 测试固定样本序列验证 P95/直方图与窗口滚动（可控时钟）；DB 回退路径另测 DB 聚合口径。
+- 实现（阶段 3B-2 已落地）：
+  - `nm-core` 提供 `LatencyHistogram`（HdrHistogramJS 3.0.1：`lowestDiscernibleValue=1`、`highestTrackableValue=3_600_000`、`numberOfSignificantValueDigits=3`，值域钳制 `[1, 3_600_000]`ms），提供 `record/recordAll/percentile/summary/add/reset`。
+  - `RuntimeTelemetry` 在请求完成时按 UTC 分钟维护全局与每路由的 HdrHistogram 分钟桶（保留最近 3 分钟自动裁剪）；60s 实时窗口另由窗口内事件构建直方图计算精确 `p50/p95/p99`。快照 `summary` 输出 `p50LatencyText/p95LatencyText/p99LatencyText`，`routes[]` 同样输出三项；新增 `histogram` 字段（`windowSeconds/samples/p50Ms/p95Ms/p99Ms/avgMs` + `minutes[]` 每分钟 `minute/samples/p50Ms/p95Ms/p99Ms/avgMs`）作为分钟直方图。
+  - Console DB 回退/`DATABASE_ONLY`/日期范围路径（`RouteMonitorService.fromLogs`）与历史 `route-monitor` 使用同一 `LatencyHistogram` 计算百分位，保证实时与历史口径一致；同时输出同结构 `histogram`（按日志分钟分组）和 `p50/p95/p99` 文案。
+  - 结合 `prom-client` Histogram 供 Prometheus 长期存储与 PromQL 聚合；请求完成回调 O(1) 记录，不阻塞响应。
+- 测试：`latency-histogram.test.ts` 固定样本 1..100 验证 P50/P95/P99/均值/合并/钳制；`live-telemetry.test.ts` 验证 Runtime 快照 p50/p95/p99 与分钟直方图；Console 测试验证 DB 实时与历史区间 P95/成功率/请求数口径一致，以及 HdrHistogram 与原始延迟对照。
 
 ### 3.4 Trace（OpenTelemetry 兼容）
 
@@ -137,9 +138,10 @@ interface LiveSnapshot {
   windowSeconds: 60
   streamRange: 'live' | string     // YYYY-MM-DD
   streamRanges: Array<{ value: string; label: string; countText: string; live: boolean }>
-  summary: { rpm: number; successRateText: string; p95LatencyText: string; ... }
+  summary: { rpm: number; successRateText: string; p50LatencyText: string; p95LatencyText: string; p99LatencyText: string; ... }
   buckets: Array<{ time: string; label: string; requests: number; errors: number; latencyMs: number }> // 12×5s
-  routes: Array<RouteLiveVo>       // 实时路由执行状态（RPM、成功率、P95、health、strategy/decisionRules、providerModels 权重等）
+  histogram: { windowSeconds: 60; samples: number; p50Ms: number; p95Ms: number; p99Ms: number; avgMs: number; minutes: Array<{ minute: string; samples: number; p50Ms: number; p95Ms: number; p99Ms: number; avgMs: number }> } // HdrHistogram 分钟直方图
+  routes: Array<RouteLiveVo>       // 实时路由执行状态（RPM、成功率、P50/P95/P99、health、strategy/decisionRules、providerModels 权重等）
   events: Array<RouteLiveEventVo>  // 实时流水事件（含 ruleName/ruleSummary/ruleDetail/steps/ttft 等）
   source?: 'MEMORY' | 'DATABASE'  // 当前数据来源（MEMORY_FIRST 回退时 DATABASE；DATABASE_ONLY 恒为 DATABASE）
   fallback?: boolean              // MEMORY_FIRST 下因内存不可用/无数据回退 DB 时为 true
@@ -156,7 +158,7 @@ interface LiveSnapshot {
 - **配置开关**：`nexmux.service.liveMonitorMode`：
   - `MEMORY_FIRST`（默认，单实例/单 Runtime 部署）：实时数据优先读 Runtime 内存快照；Runtime 内存不可用（服务不存在/未初始化/超时/异常）或窗口内无数据时回退查询 `nm_request_log` 最近窗口聚合；响应标注 `source='MEMORY'|'DATABASE'`。
   - `DATABASE_ONLY`（分布式多实例部署必须开启）：Console 始终直接查询 `nm_request_log` 最近窗口/日期流水聚合，不再请求 Runtime 内存；多副本 Gateway 共享中心 MySQL，覆盖全部实例数据。
-- **不使用 Redis**：实时监控数据源/聚合/缓存不使用 Redis；Console 进程内短 TTL 缓存（1~3s，可选）仅作性能优化，回源内存/DB。
+- **不使用 Redis**：实时监控数据源/聚合/缓存不使用 Redis；Console 进程内短 TTL 缓存仅作性能优化，回源内存/DB（阶段 3B-2 实现：`ShortTtlCache` 带 in-flight 去重，`route-monitor-live` DB 路径 TTL 3s、统计聚合读路径 TTL 15s 可配置，key 含模式/streamRange 或范围端点）。
 - 日期范围 `streamRange=YYYY-MM-DD` 始终查询 `nm_request_log`（计数用 `nm_metric_aggregate(DAY)`），不使用内存；清理任务 `retention-cleanup`/`detail-log-cleanup` 见 07/08。
 
 ### 4.3 查询服务（Console 侧）
@@ -174,8 +176,8 @@ interface LiveSnapshot {
 
 | 页面区块 | 数据来源 | 指标/字段 |
 | --- | --- | --- |
-| 实时看板 | `summary`、`buckets` | RPM、成功率、P95 延迟；60s 趋势（5s 桶 requests/errors/latency）、峰值/错误点 |
-| 路由执行状态（实时） | `routes` | 路由名/code、health + healthSummary、routeGroupName + strategySummary、primaryModel/Provider + providerModels 统计（providerModelId/provider/modelFamily/role/weight/priority/status）、rpm + sharePercent、successRateText、p95LatencyText、failoverCount；「查看规则」使用 strategy/summary/decisionRules/providerModels |
+| 实时看板 | `summary`、`buckets`、`histogram` | RPM、成功率、P50/P95/P99 延迟；60s 趋势（5s 桶 requests/errors/latency）、峰值/错误点；HdrHistogram 分钟直方图 |
+| 路由执行状态（实时） | `routes` | 路由名/code、health + healthSummary、routeGroupName + strategySummary、primaryModel/Provider + providerModels 统计（providerModelId/provider/modelFamily/role/weight/priority/status）、rpm + sharePercent、successRateText、p50LatencyText/p95LatencyText/p99LatencyText、failoverCount；「查看规则」使用 strategy/summary/decisionRules/providerModels |
 | 实时流水（胶囊筛选） | `streamRanges` + `events` | 时间范围计数；按结果（全部/成功/Failover/失败）过滤；事件字段 time/outcome/route/gateway/model/provider/http/latency/ttft/rule*/fallbackLabel/summary/steps |
 | 流水详情（侧滑层） | 事件对象 | 基本信息、执行链路 steps、决策规则（ruleName/ruleCode/ruleSummary/ruleDetail），可跳转路由规则 |
 | 规则侧滑层 | route 对象 | 策略适用范围、decisionRules、providerModels（providerModelId/modelFamily/provider/role/weight/priority/status） |

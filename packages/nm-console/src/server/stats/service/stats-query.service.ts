@@ -23,6 +23,8 @@ function previousRange(range: StatsRange): { from: Date; to: Date } {
 
 export interface StatsQueryOptions {
   now?: () => Date
+  /** Process-local short cache TTL for aggregated reads (default 15s, 0 disables). */
+  cacheTtlMs?: number
 }
 
 interface DayBucket {
@@ -44,12 +46,20 @@ interface RangeSources {
  */
 export class StatsQueryService {
   private readonly now: () => Date
+  private readonly cacheTtlMs: number
 
   constructor(
     private readonly services: ConsoleServices,
     options: StatsQueryOptions = {}
   ) {
     this.now = options.now ?? (() => new Date())
+    this.cacheTtlMs = options.cacheTtlMs ?? 15_000
+  }
+
+  private cached<T>(key: string, loader: () => Promise<T>): Promise<T> {
+    const cache = this.services.cache
+    if (cache === undefined || this.cacheTtlMs <= 0) return loader()
+    return cache.getOrSet(key, this.cacheTtlMs, loader)
   }
 
   private dayBucketsOf(range: StatsRange): DayBucket[] {
@@ -150,46 +160,56 @@ export class StatsQueryService {
 
   async dashboard(query: Record<string, unknown>): Promise<DashboardData> {
     const range = parseRange(query, this.now())
-    const previous = previousRange(range)
-    const previousParsed: StatsRange = {
-      ...range,
-      start: previous.from.toISOString().slice(0, 10),
-      end: previous.to.toISOString().slice(0, 10),
-      from: new Date(previous.from.toISOString().slice(0, 10) + 'T00:00:00.000Z'),
-      to: new Date(previous.to.toISOString().slice(0, 10) + 'T23:59:59.999Z')
-    }
-    const [current, previousSources] = await Promise.all([this.safeSources(range), this.safeSources(previousParsed)])
-    return buildDashboardFromDays({
-      range,
-      previousRange: previousParsed,
-      days: current.days,
-      previousDays: previousSources.days,
-      errorLogs: current.errorLogs
+    return this.cached(`stats:dashboard:${range.start}:${range.end}`, async () => {
+      const previous = previousRange(range)
+      const previousParsed: StatsRange = {
+        ...range,
+        start: previous.from.toISOString().slice(0, 10),
+        end: previous.to.toISOString().slice(0, 10),
+        from: new Date(previous.from.toISOString().slice(0, 10) + 'T00:00:00.000Z'),
+        to: new Date(previous.to.toISOString().slice(0, 10) + 'T23:59:59.999Z')
+      }
+      const [current, previousSources] = await Promise.all([this.safeSources(range), this.safeSources(previousParsed)])
+      return buildDashboardFromDays({
+        range,
+        previousRange: previousParsed,
+        days: current.days,
+        previousDays: previousSources.days,
+        errorLogs: current.errorLogs
+      })
     })
   }
 
   async modelUsage(query: Record<string, unknown>): Promise<UsageResult<ModelUsageRow>> {
     const range = parseRange(query, this.now())
-    const sources = await this.safeSources(range)
-    return buildUsageFromDays(sources.days, range, 'model') as unknown as UsageResult<ModelUsageRow>
+    return this.cached(`stats:model:${range.start}:${range.end}`, async () => {
+      const sources = await this.safeSources(range)
+      return buildUsageFromDays(sources.days, range, 'model') as unknown as UsageResult<ModelUsageRow>
+    })
   }
 
   async providerUsage(query: Record<string, unknown>): Promise<UsageResult<ProviderUsageRow>> {
     const range = parseRange(query, this.now())
-    const sources = await this.safeSources(range)
-    return buildUsageFromDays(sources.days, range, 'provider') as unknown as UsageResult<ProviderUsageRow>
+    return this.cached(`stats:provider:${range.start}:${range.end}`, async () => {
+      const sources = await this.safeSources(range)
+      return buildUsageFromDays(sources.days, range, 'provider') as unknown as UsageResult<ProviderUsageRow>
+    })
   }
 
   async clientUsage(query: Record<string, unknown>): Promise<UsageResult<ClientUsageRow>> {
     const range = parseRange(query, this.now())
-    const sources = await this.safeSources(range)
-    return buildUsageFromDays(sources.days, range, 'client') as unknown as UsageResult<ClientUsageRow>
+    return this.cached(`stats:client:${range.start}:${range.end}`, async () => {
+      const sources = await this.safeSources(range)
+      return buildUsageFromDays(sources.days, range, 'client') as unknown as UsageResult<ClientUsageRow>
+    })
   }
 
   async availability(query: Record<string, unknown>): Promise<AvailabilityResult> {
     const range = parseRange(query, this.now())
-    const sources = await this.safeSources(range)
-    return buildAvailabilityFromDays(sources.days, sources.errorLogs)
+    return this.cached(`stats:availability:${range.start}:${range.end}`, async () => {
+      const sources = await this.safeSources(range)
+      return buildAvailabilityFromDays(sources.days, sources.errorLogs)
+    })
   }
 
   async sessionUsage(query: Record<string, unknown>): Promise<SessionUsageResult> {

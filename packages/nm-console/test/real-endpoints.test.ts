@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { RequestLogService } from '@nexmux/nm-core'
+import { LatencyHistogram, RequestLogService } from '@nexmux/nm-core'
 import { createHarness, type ConsoleHarness } from './harness.js'
 
 let h: ConsoleHarness
@@ -439,21 +439,59 @@ describe('settings, snapshot and observability', () => {
     expect(modelUsage.result).toBeTruthy()
 
     const overview = await h.call({ method: 'GET', path: '/api/d/route-monitor' })
-    const overviewBody = overview.result as { summary: { requestsText: string; failoverCount: number }; routes: Array<{ code: string }> }
+    const overviewBody = overview.result as {
+      summary: { requestsText: string; failoverCount: number; p95LatencyText: string; successRateText: string }
+      routes: Array<{ code: string }>
+    }
     expect(overviewBody.summary.requestsText).toBe('3')
     expect(overviewBody.summary.failoverCount).toBe(1)
+    expect(overviewBody.summary.p95LatencyText).not.toBe('—')
     expect(overviewBody.routes.some((route) => route.code === 'general')).toBe(true)
 
+    const expectedHistogram = new LatencyHistogram()
+    for (const latency of [120, 300, 900]) expectedHistogram.record(latency)
+    const expectedStats = expectedHistogram.summary()
+    interface LiveBody {
+      source: string
+      fallback: boolean
+      summary: { requests60s: number; p50LatencyText: string; p95LatencyText: string; p99LatencyText: string; successRateText: string }
+      histogram: { windowSeconds: number; samples: number; p50Ms: number; p95Ms: number; p99Ms: number; minutes: Array<{ samples: number }> }
+      routes: Array<{ code: string; requests60s: number; p50LatencyText: string; p95LatencyText: string; p99LatencyText: string }>
+    }
     const liveFallback = await h.call({ method: 'GET', path: '/api/d/route-monitor-live' })
-    const fallbackBody = liveFallback.result as { source: string; fallback: boolean; routes: Array<{ code: string; requests60s: number }> }
+    const fallbackBody = liveFallback.result as LiveBody
     expect(fallbackBody.source).toBe('DATABASE')
     expect(fallbackBody.fallback).toBe(true)
     expect(fallbackBody.routes.find((route) => route.code === 'general')?.requests60s).toBe(3)
+    expect(fallbackBody.summary).toMatchObject({
+      p50LatencyText: `${expectedStats.p50Ms}ms`,
+      p95LatencyText: `${expectedStats.p95Ms}ms`,
+      p99LatencyText: `${expectedStats.p99Ms}ms`
+    })
+    expect(fallbackBody.histogram).toMatchObject({
+      windowSeconds: 60,
+      samples: 3,
+      p50Ms: expectedStats.p50Ms,
+      p95Ms: expectedStats.p95Ms,
+      p99Ms: expectedStats.p99Ms
+    })
+    expect(fallbackBody.histogram.minutes).toHaveLength(2)
+    expect(fallbackBody.routes.find((route) => route.code === 'general')).toMatchObject({
+      p50LatencyText: `${expectedStats.p50Ms}ms`,
+      p95LatencyText: `${expectedStats.p95Ms}ms`,
+      p99LatencyText: `${expectedStats.p99Ms}ms`
+    })
+    // Live DB fallback and historical route monitor share the same percentile/request rounding.
+    expect(fallbackBody.summary.p95LatencyText).toBe(overviewBody.summary.p95LatencyText)
+    expect(fallbackBody.summary.successRateText).toBe(overviewBody.summary.successRateText)
+    expect(String(fallbackBody.summary.requests60s)).toBe(overviewBody.summary.requestsText)
 
     await h.settings.set({ key: 'nexmux.service.liveMonitorMode', value: 'DATABASE_ONLY' })
     const dbOnly = await h.call({ method: 'GET', path: '/api/d/route-monitor-live' })
-    const dbOnlyBody = dbOnly.result as { source: string; fallback: boolean }
+    const dbOnlyBody = dbOnly.result as LiveBody
     expect(dbOnlyBody).toMatchObject({ source: 'DATABASE', fallback: false })
+    expect(dbOnlyBody.summary).toMatchObject({ p50LatencyText: `${expectedStats.p50Ms}ms`, p95LatencyText: `${expectedStats.p95Ms}ms`, p99LatencyText: `${expectedStats.p99Ms}ms` })
+    expect(dbOnlyBody.histogram.samples).toBe(3)
 
     await h.settings.set({ key: 'nexmux.service.liveMonitorMode', value: 'MEMORY_FIRST' })
     h.hooks.live = {

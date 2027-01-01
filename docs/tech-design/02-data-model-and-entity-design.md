@@ -5,7 +5,7 @@
 | 状态 | 技术设计稿（目标生产架构；数据模型，落地时按 MikroORM 实体 + SQLite/MySQL 双引擎迁移实现） |
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [接口设计](./04-api-and-interface-design.md) · [数据采集与聚合](./08-data-collection-and-aggregation.md) · [安全与权限](./10-security-and-permissions.md) |
-| 数据库 | 开发/测试：嵌入式 SQLite（文件/内存）；正式环境：MySQL；MikroORM 双引擎迁移 |
+| 数据库 | 默认单机/快速启动/开发测试：嵌入式 SQLite 文件（单进程，零外部服务）；多实例/正式生产：MySQL；MikroORM 双引擎迁移 |
 
 ## 1. 设计原则与边界
 
@@ -78,8 +78,9 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 #### Q5：配额用量窗口为什么要单独表？直接放客户端配置里不行吗？
 
 - **不能放客户端配置**：客户端配置是低频修改的配置数据（`nm_client.config_json`，随配置快照发布、需审计），而配额/限流用量窗口是**每请求高频变化的运行时状态**；写入配置 JSON 会导致配置版本频繁变化、并发竞争、审计/快照噪声，且多实例无法共享。
-- **也不需要单独业务表**：窗口计数/限额检查由 `rate-limiter-flexible`（内存/Redis）实时维护；历史用量/对账/报表从 `nm_request_log` 与 `nm_metric_aggregate` 计算；需要恢复时可按 `nm_request_log` 重建窗口或按周期重算。
-- 结论：删除 `quota_window_snapshot` 表；客户端配置只保留规则定义，用量窗口属于运行时/Redis 状态，报表/对账走请求日志与聚合表。
+- **单实例默认不落表**：单实例/单机部署的限流/配额窗口由进程内计数器维护（零额外依赖、快速启动），重启后由 `nm_request_log` 重算/重建近似值；历史用量/对账/报表从 `nm_request_log` 与 `nm_metric_aggregate` 计算。
+- **多实例共享用最小 DB 计数表**：不引入 Redis 等中间件；多实例共享限流/配额时使用单表 `nm_limit_counter` 做原子计数（窗口键 + 过期时间），短生命周期、按 TTL 清理，不存规则定义/历史账单。
+- 结论：不建 `quota_window_snapshot` 历史快照表；客户端配置只保留规则定义；单实例用量窗口在内存，多实例在 `nm_limit_counter`；报表/对账仍走请求日志与聚合表。
 
 #### Q6：客户端数据怎么分？为什么 Key 单独存？
 
@@ -102,7 +103,7 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 | 项 | 约定 |
 | --- | --- |
 | 表名 | 所有业务表统一使用 **`nm_` 前缀** + snake_case（如 `nm_provider`、`nm_provider_model`、`nm_request_log`）；实体 `tableName`、迁移 DDL 与文档保持一致 |
-| 主键 | **业务命名主键**，禁止裸 `id`：每个实体声明 `<entity>_id`（如 `provider_id`、`route_id`、`app_key_id`）；类型 `varchar(32)`（`FIELD_LENGTH.id`）；值为 `<3 位前缀>_<12 位 Base36 Snowflake>`（生成 16 位），每个实体覆写唯一 3 位 `static idPrefix()`（`prv_` provider、`pcr_` provider_credential、`pmd_` provider_model、`pbr_` price_book、`rte_` route、`rts_` route_version、`clt_` client、`cak_` client_app_key、`ctp_` client_template、`rlg_` request_log、`mag_` metric_aggregate、`alr_` alert_rule、`ale_` alert_event、`pin_` plugin_instance） |
+| 主键 | **业务命名主键**，禁止裸 `id`：每个实体声明 `<entity>_id`（如 `provider_id`、`route_id`、`app_key_id`）；类型 `varchar(32)`（`FIELD_LENGTH.id`）；值为 `<3 位前缀>_<12 位 Base36 Snowflake>`（生成 16 位），每个实体覆写唯一 3 位 `static idPrefix()`（`prv_` provider、`pcr_` provider_credential、`pmd_` provider_model、`pbr_` price_book、`rte_` route、`rts_` route_version、`clt_` client、`cak_` client_app_key、`ctp_` client_template、`rlg_` request_log、`mag_` metric_aggregate、`lmc_` limit_counter、`alr_` alert_rule、`ale_` alert_event、`pin_` plugin_instance） |
 | 外键/引用 | 引用列使用 `<entity>_id` 命名，`varchar(32)`，按查询需要建索引；使用应用层逻辑关联（不建物理 FOREIGN KEY），删除/停用前服务层校验引用 |
 | 业务编码 | `nm_provider.code`、`nm_route.code`、`nm_route.alias`、`nm_client.code`、`nm_client_template.code` 唯一索引；`nm_price_book` 以 `(code, version)` 唯一（`code` 全局唯一，版本共享 `price_domain/purpose`）；业务编码独立于主键 |
 | 时间 | `DATETIME(3)` UTC；`created_at/updated_at` 由实体基类维护；业务时间显式命名 |
@@ -126,7 +127,7 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 
 > 当前第一阶段 mock 中的 `/api/d/iam-*`、`audit-*`、`users`、`service-settings`、`appearance-settings` 等模拟接口仅用于页面原型；目标实现替换为 Comlino 框架能力（或薄适配层调用框架 Settings/IAM/Audit，不建重复表）。
 
-## 2. 表清单与分组（共 14 张业务表）
+## 2. 表清单与分组（共 15 张业务表）
 
 | 域 | 表 | 主键 | 说明 |
 | --- | --- | --- | --- |
@@ -141,11 +142,12 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 | | `nm_client_template` | `client_template_id` | 网关模板（配置快照 JSON，不含密钥） |
 | Ops / 计费（2） | `nm_request_log` | `request_log_id` | 请求日志/用量/费用/追踪（核心标量 + `subject/usage/cost/trace/meta/detailRef` JSON；明细正文不落库） |
 | | `nm_metric_aggregate` | `metric_aggregate_id` | 指标预聚合（minute/hour/day × 维度） |
+| Runtime（1） | `nm_limit_counter` | `counter_id` | 多实例共享限流/配额窗口计数（原子计数、带 `expires_at` 清理；单实例默认用内存不写表） |
 | Monitor（2） | `nm_alert_rule` | `alert_rule_id` | 告警规则 |
 | | `nm_alert_event` | `alert_event_id` | 告警事件/状态/通知摘要；`alert_rule_id` 关联规则 |
 | Plugin（1） | `nm_plugin_instance` | `plugin_instance_id` | 插件实例配置（非敏感）/secret 引用/授权状态/生命周期 |
 
-> 已按问题收敛：无 `config_revision`/配置修订表（配置快照按内容 `snapshotHash` 标识，运行时轮询/事件比对 hash 原子切换）；无 `model`/`model_catalog`（ModelCatalog 为 `nm_provider_model` 按 `model_family` 的只读聚合视图）、无 `model_price`（由 `nm_price_book` 替代）、无 `route_member`（成员进 `nm_route.config_json`）、无 `client_policy_rule`（规则进 `nm_client.config_json`）、无 `quota_window_snapshot`（运行时/Redis + 日志/聚合）、无 `service_setting`/`appearance_setting`（框架 Settings）、无自建 IAM/Audit/Login 表。所有业务表主键均为业务命名 `*_id`，不使用裸 `id`。
+> 已按问题收敛：无 `config_revision`/配置修订表（配置快照按内容 `snapshotHash` 标识，运行时轮询/事件比对 hash 原子切换）；无 `model`/`model_catalog`（ModelCatalog 为 `nm_provider_model` 按 `model_family` 的只读聚合视图）、无 `model_price`（由 `nm_price_book` 替代）、无 `route_member`（成员进 `nm_route.config_json`）、无 `client_policy_rule`（规则进 `nm_client.config_json`）、无 `quota_window_snapshot` 历史快照表（单实例窗口在内存，多实例共享计数用最小表 `nm_limit_counter`，按 TTL 清理）、无 `service_setting`/`appearance_setting`（框架 Settings）、无自建 IAM/Audit/Login 表。所有业务表主键均为业务命名 `*_id`，不使用裸 `id`。
 
 ## 3. 实体关系概览
 
@@ -324,7 +326,7 @@ erDiagram
 | `tenant_id` / `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(32)/varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用 |
 
 索引：`uk_client_code(code)`、`idx_client_status(status)`。
-> 路由授权与配额/限流规则属于网关配置数据，随网关整体保存在 `config_json`（规则带内部业务 id 供快照/审计/指标使用）；写操作提交框架审计并触发配置快照刷新；不单独建 `client_policy_rule`/`client_route_grant` 表。配额/限流用量窗口不存配置，也不建表（Redis/内存 + 日志/聚合）。
+> 路由授权与配额/限流规则属于网关配置数据，随网关整体保存在 `config_json`（规则带内部业务 id 供快照/审计/指标使用）；写操作提交框架审计并触发配置快照刷新；不单独建 `client_policy_rule`/`client_route_grant` 表。配额/限流用量窗口不存配置：单实例在进程内内存维护，多实例使用 `nm_limit_counter` 共享计数（过期清理，不作为配置/历史账单）。
 
 #### `nm_client_app_key`（AppKey key 数据）
 
@@ -416,6 +418,19 @@ erDiagram
 
 唯一索引：`uk_magg_bucket_type_key(bucket, bucket_start, dimension_type, dimension_key)`。
 
+#### `nm_limit_counter`（多实例共享限流/配额计数）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `counter_id` | varchar(32) | PK（前缀 `lmc_`） |
+| `counter_key` | varchar(256) | UNIQUE；运行时构造的维度键（规则 id + 维度/作用域 + 时间窗口起点；TPM/请求/配额等场景） |
+| `used` | decimal(20,8) | 当前窗口已用量（points/token/请求数等，Decimal 字符串化写入） |
+| `window_start` | datetime(3) | 窗口起点（UTC） |
+| `expires_at` | datetime(3) | INDEX；窗口过期时间，过期行由清理任务物理删除 |
+| `updated_at` | datetime(3) | 最后更新 |
+
+唯一索引：`uk_limit_counter_key(counter_key)`；清理索引：`idx_limit_counter_expires(expires_at)`。仅在多实例共享限流/配额时启用；单实例默认进程内内存计数，不写此表。原子累加/预扣通过单条条件 UPSERT（`used = used + delta`）保证并发安全；不存规则定义、不做长期报表（报表走 `nm_request_log`/`nm_metric_aggregate`）。SQLite 单机场景仅单进程访问，也无需该表；多实例共享数据库（MySQL）时生效。
+
 ### 4.6 监控告警域
 
 #### `nm_alert_rule`
@@ -461,7 +476,7 @@ erDiagram
 | `instance_key` | varchar(64) | 实例键（默认 `default`；多供应商账号/多连接时区分） |
 | `display_name` | varchar(128) | 实例展示名/账号标签 |
 | `status` | varchar(16) | `INSTALLED`/`NEEDS_CONFIG`/`NEEDS_AUTH`/`AUTHORIZING`/`READY`/`ERROR`/`DISABLED` |
-| `config_json` | json | 非敏感设置表单值（`setup`/`config` 非 secret 字段，Zod 校验） |
+| `config_json` | json | 非敏感设置表单值（`setup`/`config` 非 secret 字段，按插件 `configSchema` JSON Schema 校验） |
 | `secret_refs_json` | json | 密钥/令牌引用与提示（`{ "apiKey": { "secretId": "...", "hint": "****abcd" } }`），不存明文 |
 | `secret_cipher_json` | json | 可选：无外部 SecretStore 时加密后的密钥密文（AES-256-GCM） |
 | `auth_json` | json | 授权状态：`type`/`status`/`account`/`scopes`/`expiresAt`/`lastRefreshedAt`/`error`（不含明文 token/refreshToken） |
@@ -579,12 +594,12 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 - 热索引：列表过滤（时间 + status/gateway/model/provider/route）、会话维度、日志详情（request_id/trace_id）。
 - 大表：`nm_request_log` 按月分区/归档（不存正文大字段）；Runtime 本地明细日志由独立定时任务 `detail-log-cleanup` 按 `detailLogRetentionDays` 清理；`nm_metric_aggregate` 维度×时间桶长期保留（分钟/小时桶按策略归档）；`nm_provider_model`/`nm_client_app_key` 数据量小。
 - JSON 不建索引（保持 SQLite/MySQL 双引擎一致）；需要过滤/排序/聚合的字段保持标量列；统计走 `nm_metric_aggregate`。
-- 写入模式：请求完成批量写入 `nm_request_log`（`request_id` 幂等 upsert）；`FULL` 时异步写 Runtime 本地明细日志文件并把来源引用写入 `detail_ref_json`；聚合任务批量 upsert `nm_metric_aggregate`；配额/限流窗口状态在 Redis/内存，不落配置/业务表。
+- 写入模式：请求完成批量写入 `nm_request_log`（`request_id` 幂等 upsert）；`FULL` 时异步写 Runtime 本地明细日志文件并把来源引用写入 `detail_ref_json`；聚合任务批量 upsert `nm_metric_aggregate`；单实例配额/限流窗口状态在进程内存；多实例共享计数写 `nm_limit_counter`（带过期时间，由清理任务删除）；规则定义仍只在配置中，不落历史账单表。
 
-## 8. 双引擎迁移与兼容（SQLite 嵌入式开发 + MySQL 生产）
+## 8. 双引擎迁移与兼容（SQLite 单机/快速启动 + MySQL 多实例生产）
 
 - 迁移目录：`packages/nm-core/migrations/{sqlite,mysql}/`；一版本双引擎同步；不手改已发布迁移；迁移由部署流程 `comlino db migrate` 独立执行，不在应用启动时建表。
-- 环境分工：**开发/测试使用嵌入式 SQLite**（本地文件/内存，零外部依赖；当前第一阶段为 SQLite 基线 + Mock）；**正式环境统一使用 MySQL**（多副本共享、容量与运维标准）。不引入 PostgreSQL。
+- 环境分工：**单机/快速启动/开发测试使用嵌入式 SQLite 文件**（单进程、零外部依赖；当前第一阶段为 SQLite 基线 + Mock）；**多实例/正式生产使用 MySQL**（多副本共享、容量与运维标准）；SQLite 仅支持单进程访问，多实例共享限流计数需 MySQL。不引入 PostgreSQL。
 - 差异处理：JSON 列类型（MySQL `JSON` / SQLite `TEXT`）、大整数/`DECIMAL`、唯一索引与索引名前缀、时间精度；避免引擎特有生成列/部分索引/存储过程，复杂约束在应用层 + 测试保证；SQL 写法以双引擎均可运行且语义一致为准。
 - 测试：SQLite 内存/临时文件跑全部仓储/迁移测试；CI 用 MySQL 容器验证迁移与关键查询；每个迁移提供双引擎变更与回滚说明（不可逆须标注）。
 

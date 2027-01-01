@@ -180,13 +180,13 @@
 
 ### 2.7 插件、工具与页面扩展接口（目标）
 
-插件中心/配置/授权接口统一服务于供应商（含订阅授权）、工具/技能、监控、中间件四类插件及其可选的页面扩展；页面不是单独插件类型（任何插件可按需声明页面/插槽）。插件本身由扩展生命周期安装，管理接口只负责配置、授权、查询与工具调用。
+插件中心/配置/授权接口统一服务于供应商（含订阅授权）、工具/技能、监控、中间件四类插件及其可选的页面扩展；页面不是单独插件类型（任何插件可按需声明页面/插槽）。插件包为函数式契约（`plugin.json` + 标准函数 + JSON Schema，宿主内部用 Cordis Adapter 包装）；安装/启停由宿主 PluginManager 管理，管理接口负责配置、授权、查询、诊断与工具调用；配置校验使用 JSON Schema（宿主内部可用 Zod 辅助，插件不依赖 Zod/SDK）。
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
 | GET | `/api/d/plugins` | 插件列表 | 按类型（provider/tool-skill/monitor/middleware；页面能力作为标签）/状态（READY/NEEDS_CONFIG/NEEDS_AUTH/ERROR/DISABLED）/官方或第三方筛选；返回名称、版本、状态、摘要、能力摘要；资源 `nexmux.console.plugins:view` |
 | GET | `/api/d/plugins/:id` | 插件详情/设置元数据 | 返回 `setup` 表单 schema（字段/类型/校验，secret 字段不返回值）、`auth` 定义与授权状态、实例列表、能力注册摘要、页面/插槽贡献、资源码；secret 只返回是否已配置与掩码 |
-| GET/POST/PUT | `/api/d/plugins/:id/instances[/:instanceKey]` | 插件实例配置读写/创建 | 非敏感配置写入 `nm_plugin_instance.config_json`；secret 字段加密/存引用（响应不回显明文）；Zod 校验 setup/config；状态更新（NEEDS_CONFIG/READY）；写框架审计；写后按插件机制刷新配置/提示重启（不热装扩展） |
+| GET/POST/PUT | `/api/d/plugins/:id/instances[/:instanceKey]` | 插件实例配置读写/创建 | 非敏感配置写入 `nm_plugin_instance.config_json`；secret 字段加密/存引用（响应不回显明文）；按 `plugin.json` 的 `configSchema`/`setup`（JSON Schema）校验；状态更新（NEEDS_CONFIG/READY）；写框架审计；写后刷新插件适配器配置或提示重启（不热替换插件代码） |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/test` | 配置/连接校验 | 调用插件 `verify`/`testConnection`；超时限制；返回成功/失败摘要（不泄露密钥/内部敏感信息） |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/authorize` | 发起授权 | 按 `auth.type` 返回 `{ kind:'redirect', url }` / `{ kind:'device_code', userCode, verificationUri, interval }` / 本地校验结果；生成一次性 `state`（服务端存储防 CSRF）；状态置 `AUTHORIZING`；资源 `plugins:manage` |
 | GET | `/api/d/plugins/:id/auth/callback` | OAuth2 授权回调（浏览器跳转） | 校验 state/错误参数；调用插件 `exchange` 换取 Token（加密保存）；失败记录脱敏错误；重定向回插件详情页（带状态）；写框架审计 |
@@ -195,7 +195,7 @@
 | POST | `/api/d/plugins/:id/instances/:instanceKey/revoke` | 断开授权/吊销 | 调用插件 `revoke`（尽力）、清除/失效 Token、状态回 `NEEDS_AUTH`；写框架审计 |
 | GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token |
 | GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、关联页面、所属插件；数据全部来自已启用插件注册表（核心不内置具体工具/技能/提示词/MCP 实现），无插件时为空；只读 |
-| POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/插件页面/模型调试） | 输入/输出 Zod 校验、资源 `invoke`（默认 `nexmux.plugin.<id>:invoke`）、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（source=DEBUG/PLUGIN 或按工具定义）与框架审计（敏感操作） |
+| POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/插件页面/模型调试） | 按插件函数契约的 `inputSchema`/`outputSchema`（JSON Schema）校验、资源 `invoke`（默认 `nexmux.plugin.<id>:invoke`）、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（source=DEBUG/PLUGIN 或按工具定义）与框架审计（敏感操作） |
 | GET | `/api/sitemap`、`/api/pages/:id` | 页面与导航（含插件页面/插槽） | Console 壳合并内置页面 + 已启用插件页面贡献（按访问权限/资源裁剪菜单）；DSL 页面服务端存储；组件页面引用插件前端模块组件；插件页面/插槽资源校验 |
 | — | 插件插槽组件渲染 | 宿主 `SlotOutlet` + 插件前端模块 | 组件随扩展前端模块装载（Pactor ComponentRegistry）；`SlotRegistry` 元数据由插件贡献提供；错误边界/降级；不提供任意 iframe/HTML 注入 |
 
@@ -247,7 +247,7 @@
 | POST | `/v1/embeddings` | Embeddings | 未来协议适配；`model` 同样按路由/模型映射 |
 | GET | `/v1/models` | 模型列表 | 需网关允许 `allow_model_list`；返回该网关授权路由对应的对外模型 ID 列表（不暴露内部供应商/模型路径） |
 | POST | `/v1/messages`（可选） | Anthropic 协议入口 | 如网关对外协议包含 Anthropic 时启用；内部统一 IR 转上游 |
-| POST | `/v1/tools/:toolId/invoke`（可选目标） | 运行时工具调用入口（给模型/工作流） | 需 AppKey/服务身份鉴权与工具权限；SDK/Zod 校验、超时/取消、限流配额；与 `/api/d/tools/:toolId/invoke` 共用 ToolRegistry/日志/审计（不暴露内部密钥） |
+| POST | `/v1/tools/:toolId/invoke`（可选目标） | 运行时工具调用入口（给模型/工作流） | 需 AppKey/服务身份鉴权与工具权限；按插件声明的 JSON Schema 校验、超时/取消、限流配额；与 `/api/d/tools/:toolId/invoke` 共用 ToolRegistry/日志/审计（不暴露内部密钥） |
 
 请求体校验（Zod/JSON Schema）：
 - `model` 必填、长度限制；`messages`/`input` 结构校验；`stream` 布尔；`temperature/top_p/max_tokens` 范围；超出上限/类型错误返回 400 `invalid_request_error`。

@@ -11,7 +11,7 @@
 1. **feature-first**：按业务域（provider、model、route、access、ops、stats、settings、monitor、plugin 等；用户/角色/登录日志/审计不建业务域，复用 Comlino 框架）组织目录，禁止全局 `components/`、`endpoints/`、`pages/`、`services/` 大桶。
 2. **依赖单向**：`apps/* → nm-console / nm-runtime → nm-core → @comlino/*`；`nm-console` 与 `nm-runtime` 互不依赖、互相禁止 import。
 3. **领域与传输分离**：`nm-core` 不依赖 Fastify/Pactor/React/HTTP；实体只做持久化；Model 不可变、realm/transport-neutral；Service 拥规则/事务/编排；VO/Mapper 只在端点边界。
-4. **扩展即插件**：业务能力以 Cordis Component / Comlino Extension 交付；目标阶段只保留 `apps/console` 与 `apps/gateway` 两个应用做组合根/启动壳，不设 `apps/shell` 壳（当前第一阶段 `apps/shell` 仅为过渡开发壳）。**所有运行时逻辑与功能都落在 `packages/nm-runtime`；`nm-runtime` 可同时装配进 `apps/gateway` 与 `apps/console`**——`apps/gateway` 只是超轻量启动/配置/监听壳；不部署 gateway 时 `apps/console` 挂载 runtime 后即可对外提供完整 `/v1/**` 能力。
+4. **内部 Cordis + 对外函数式插件**：平台扩展（`nm-console`/`nm-runtime`）以 Cordis Component / Comlino Extension 交付；可选能力插件放 `plugins/`，对外是标准函数 + `plugin.json` 描述文件（不依赖 Cordis/Comlino/Nexmux），由宿主 `FunctionPluginAdapter` 包装为内部 Cordis Component；插件实现不进入核心包。目标阶段只保留 `apps/console` 与 `apps/gateway` 两个应用做组合根/启动壳，不设 `apps/shell` 壳。**所有运行时逻辑与功能都落在 `packages/nm-runtime`；`nm-runtime` 可同时装配进 `apps/gateway` 与 `apps/console`**——`apps/gateway` 只是超轻量启动/配置/监听壳；不部署 gateway 时 `apps/console` 挂载 runtime 后即可对外提供完整 `/v1/**` 能力。
 5. **前后端边界清晰**：页面 DSL 与实际模块分离；前端只通过 `/api/d/**`（管理）与 `/v1/**`（运行时）交互；客户端不 import 服务端/Node/`@comlino/*` 内部。
 6. **最小模块粒度**：一个文件一个清晰职责（一文件一 Service/Repository/端点路由），禁止大文件堆多个实现类/定义类；单文件 ≤ 300 行、单方法 ≤ 50 行、单类 ≤ 15 个方法，超限按能力拆分（详见 [12 文档 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。
 
@@ -26,9 +26,9 @@ nexmux/
 │   ├── nm-core/                   # 领域核心（实体/仓储/服务/契约/快照/计费/迁移，无 HTTP/UI）
 │   ├── nm-console/                # 管理面扩展：/api/d/** + Pactor 页面/组件 + 资源目录
 │   ├── nm-runtime/                # 数据面扩展：/v1/** 网关管线 + 协议适配 + 策略 + 遥测
-│   ├── plugin-sdk/                # @nexmux/plugin-sdk：插件代码定义封装（后端能力 + 页面/插槽贡献 + 构建/CLI）
-│   └── nm-plugin-*/               # 可选：官方/第三方插件扩展包（ProviderAdapter/Tool/Monitor/Middleware/Page...）
-├── plugins/                        # 官方插件目录（独立扩展包；不编入核心包；按类型分组）
+│   ├── plugin-sdk/                # @nexmux/plugin-sdk（可选开发辅助）：类型定义/本地校验/测试/CLI；插件运行时零依赖
+│   └── nm-plugin-*/               # 可选：第三方/官方函数式插件包（plugin.json + 函数入口 + schemas）
+├── plugins/                        # 官方插件目录（独立函数式插件包；plugin.json + JS 函数入口；不编入核心包）
 │   ├── README.md                  # 插件目录规范/类型说明/打包与启用方式
 │   ├── providers/                 # 供应商类插件（协议适配 + 供应商库模板；含订阅/OAuth 授权型供应商）
 │   │   └── default-providers/     # 官方默认供应商插件：一个插件内含多个常用供应商模板/适配器（不按供应商拆插件）
@@ -54,14 +54,14 @@ nexmux/
 
 ### 2.1 官方插件目录 `plugins/` 规范
 
-- **定位**：`plugins/` 存放官方维护的可选插件（独立扩展包），不是新的运行时框架，也不把插件实现编入 `nm-core`/`nm-console`/`nm-runtime` 核心包；每个插件子目录是一个独立扩展包（`@nexmux/plugin-<name>` 或独立 scope），使用 `@nexmux/plugin-sdk` 开发，经 Comlino Extension 生命周期安装/启用。
+- **定位**：`plugins/` 存放官方/第三方可选**函数式插件包**（不编入 `nm-core`/`nm-console`/`nm-runtime` 核心包；不要求 Comlino Extension 四文件）；每个插件目录以 `plugin.json` 描述 + ESM 函数入口 + JSON Schema 交付，由宿主 PluginManager/FunctionPluginAdapter 封装为内部 Cordis Component 后加载。插件作者不依赖 Cordis/Comlino/Nexmux 包；`@nexmux/plugin-sdk` 仅作可选开发辅助。
 - **核心包零内置可选能力**：`nm-core` 只提供 `Tool`/`PromptSkill`/`ProviderTemplate` 等插件契约与 registry；`nm-console`/`nm-runtime` 只提供调用入口、插件中心/页面宿主与执行管线；**不在任何 package 中定义具体工具、技能、提示词、搜索、MCP、默认供应商模板、监控或可选中间件实现**。停用/删除 `plugins/` 下全部插件后，核心仍可启动、管理配置、路由与基础模型调用，仅对应插件能力目录为空/不可用（验收需覆盖）。
-- **工具/技能/提示词/MCP 插件拆分（按实际边界，不机械套示例）**：插件类型仍是四类，MCP/搜索/PromptSkill 不是独立插件类型，均归入 tool-skill 类型插件；搜索、MCP 接入、Prompt 技能主题包按能力域与维护边界拆包放 `plugins/tools/<name>/`；一个插件可包含相关多个工具/技能/提示词，但每个定义独立文件（如 `src/server/tools/<name>.tool.ts`、`src/server/skills/<name>.skill.ts`、`src/server/mcp/*.ts`），配置/Zod schema 按能力域拆文件，`nexmux.plugin.ts` 只做聚合声明；禁止单文件堆叠大量定义与配置（遵循 [12 开发规范 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。不要“一服务一插件”或“一条提示词一插件”。
+- **工具/技能/提示词/MCP 插件拆分（按实际边界，不机械套示例）**：插件类型仍是四类，MCP/搜索/PromptSkill 不是独立插件类型，均归入 tool-skill 类型插件；搜索、MCP 接入、Prompt 技能主题包按能力域与维护边界拆包放 `plugins/tools/<name>/`；一个插件可包含相关多个工具/技能/提示词，但每个定义独立函数/文件（如 `tools/search.js`、`prompts/code-review.md`、`mcp/client.js`），配置/JSON Schema 按能力域拆文件，`plugin.json` 只做声明聚合（`index.js` 仅导出/转导出）；禁止单文件堆叠大量定义与配置（遵循 [12 开发规范 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。不要“一服务一插件”或“一条提示词一插件”。
 - **MCP 功能插件**：核心不内置 MCP 宿主；默认用通用 `plugins/tools/mcp-connector/`（一个插件可配置多个 MCP Server，stdio/HTTP+SSE/Streamable HTTP）把 MCP tools/prompts 动态映射注册为平台 `Tool`/`PromptSkill`；只有需要特殊鉴权、精选工具集或领域提示词时才另拆 `plugins/tools/mcp-<name>/`。连接配置/认证走插件 `setup`/`auth`，不新增核心表。
 - **按类型分目录**：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能，可按需附带页面/插槽）、`monitors/`（监控）、`middleware/`（中间件）；页面不是独立类型，任何插件有需要都可声明页面/插槽贡献；一个插件同时具备多类能力时以主要类型归档（如隐私搜索放 `tools/`，同时声明 tool + page/slot + 可选 monitor）。
-- **供应商插件可含多个供应商**：一个供应商插件可声明多个 `ProviderTemplate` 与 `ProviderAdapter`；官方默认供应商库放 `plugins/providers/default-providers/`，内含市面常用模型供应商模板（OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、智谱、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等）与所需适配器，**不按供应商逐个拆插件**；模板按供应商拆文件（`src/server/providers/<provider>.ts`），`nexmux.plugin.ts` 只聚合声明。
-- **工程结构**（每个插件一致）：`package.json`、`nexmux.plugin.ts`（`defineNexmuxPlugin`）、`src/server/*`、`src/client/*`（如有页面/组件）、`test/`；构建时由 `nexmux-plugin build` 生成 `extension.yaml`、`pactor.module.json`（如有前端）、`resource-catalog.yaml`、`dist/` 与 `dist-module/`。
-- **workspace/打包**：根 `pnpm-workspace.yaml` 纳入 `plugins/*/*` 便于统一安装/构建/测试；发布/安装可独立打包为扩展 tgz 或发布 npm 包；默认集成在应用部署的扩展期望状态（`config/extensions.admin.yaml` / 目标 runtime 配置）中声明，安装后需配置/授权的插件初始状态为 `NEEDS_CONFIG`/`NEEDS_AUTH`。
+- **供应商插件可含多个供应商**：一个供应商插件在 `plugin.json` 中声明多个 `providers.templates` 数据和可选 `providers.adapters` 函数；官方默认供应商库放 `plugins/providers/default-providers/`，内含市面常用模型供应商模板（OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、智谱、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等）与所需适配器函数，**不按供应商逐个拆插件**；模板按供应商拆数据文件（如 `providers/openai.json`），`index.js`/`plugin.json` 只聚合声明。
+- **工程结构**（每个插件一致，最小）：`plugin.json`（必需描述）、`index.js`/`.mjs`（ESM 入口导出标准函数）、`schemas/`（JSON Schema）、`prompts/`/`providers/`（数据/模板可选）、`test/`；`package.json` 仅 npm 分发/自身依赖需要时添加；**不需要** `extension.yaml`/`pactor.module.json`/`resource-catalog.yaml`，也不需要 Cordis/Comlino/Nexmux 构建器。
+- **workspace/安装**：根 `pnpm-workspace.yaml` 可纳入 `plugins/*/*` 便于统一测试（非必须）；插件安装由宿主 PluginManager 支持本地目录/NPM/Git tag/tgz → 复制到宿主插件目录并校验 `plugin.json`/入口导出/Schema/摘要/签名；配置与授权存 `nm_plugin_instance`/SecretStore，初始未配置状态 `NEEDS_CONFIG`/`NEEDS_AUTH`；`config/extensions.*.yaml` 仍用于平台扩展（nm-console/nm-runtime）期望状态，不再要求插件使用 Comlino Extension 制品。
 - **与第三方插件一致**：官方插件不得绕过鉴权/审计/计费/指标规范；可被用户停用/卸载（按扩展生命周期）。
 
 ### 2.2 `nm-runtime` 双挂载与部署形态
@@ -107,7 +107,7 @@ packages/nm-core/
 │   ├── ops/                              # RequestLog（含 usage/cost/trace/meta JSON + detailRef）、MetricAggregate；明细正文不落库（Runtime 本地明细日志）
 │   ├── monitor/                          # LiveSnapshot 类型、MetricAggregate、AlertRule/Event 契约
 │   ├── settings/                         # SnapshotBuilder 契约/确定性快照构建（含 providerModels/routes/priceBooks，snapshotHash 标识；无 config_revision）；服务/外观设置复用框架 Settings 适配
-│   ├── plugins/                           # 插件契约与 Registry 接口（ProviderAdapter/ProviderTemplate/Tool/PromptSkill/Monitor/Middleware/RoutingStrategy/PricingRule/Notifier/Page&Slot 贡献类型）
+│   ├── plugin/                            # 函数式插件描述/契约/校验/加载契约，以及 ProviderAdapter/ProviderTemplate/Tool/PromptSkill/Monitor/Middleware 等内部注册表接口
 │   └── migrations/
 │       ├── sqlite/                       # 开发/测试嵌入式 SQLite
 │       └── mysql/                        # 正式环境 MySQL
@@ -240,27 +240,31 @@ packages/nm-runtime/
 - 热路径内禁止读取 `nm-console`/DB 配置：唯一读取配置入口是 `SnapshotRuntime`；定时器/后台任务统一挂到 `component` 生命周期并在 disposer 清理。
 - 观测实现与业务分离：`telemetry/*` 只接收事件/指标，不反向依赖 pipeline；Observer 插件通过 `telemetry/observer.ts` 的有界队列派发。
 
-## 5.1 `plugin-sdk` 包结构（`@nexmux/plugin-sdk` 与 CLI）
+## 5.1 插件宿主适配与可选开发工具
 
 ```text
-packages/plugin-sdk/
-├── package.json                       # name: @nexmux/plugin-sdk; exports 运行时/client/testing/cli 子路径
+packages/plugin-sdk/                  # 可选开发辅助（dev only，插件运行时不依赖）
+├── package.json                      # @nexmux/plugin-sdk
 ├── src/
-│   ├── define.ts                      # defineNexmuxPlugin、defineTool、definePromptSkill、defineMonitor、defineMiddleware、defineProviderAdapter、defineProviderTemplate、defineRoutingStrategy、definePricingRule、defineNotifier
-│   ├── page.ts                        # definePage、defineToolPage、defineSlot（页面/插槽贡献类型与校验）
-│   ├── registry.ts                    # 封装 Cordis 注册/清理、registry 适配、Zod 校验、context 注入
-│   ├── config.ts                      # Zod → JSON Schema（extension.yaml configuration）、secret 引用校验
-│   ├── manifest.ts                    # 生成 extension.yaml / pactor.module.json / resource-catalog.yaml
-│   ├── testing.ts                     # createPluginTestContext、契约/超时/清理测试辅助
-│   ├── client/                        # 浏览器侧 SDK：usePluginApi、Slot/Page 组件辅助、样式变量
-│   └── cli/                           # nexmux-plugin init/build/validate/pack/add/remove/config
-├── templates/                         # 插件工程模板（server/client/pages/tests）
+│   ├── types.ts                      # PluginFunction/PluginContext/Manifest/能力函数的 TS 类型（纯类型）
+│   ├── validate.ts                   # 本地校验 plugin.json / JSON Schema（可选）
+│   ├── testing.ts                    # 本地 mock ctx + 函数单测辅助（可选）
+│   └── cli/                          # 可选 nexmux-plugin init/validate/test（不生成 Comlino 四文件）
 └── test/
+
+packages/nm-core/src/plugin/          # 插件契约与宿主加载契约（运行时代码，宿主内部）
+├── manifest.ts                       # plugin.json 类型校验（apiVersion/id/版本/entry）
+├── contracts.ts                      # 四类能力标准函数签名与输入输出类型
+├── loader.ts                         # PluginLoader（读取描述/入口/导出函数校验/Schema 编译）
+└── adapter.ts                        # FunctionPluginAdapter 契约（Cordis Component 封装由 runtime/console 宿主实现）
+
+packages/nm-runtime/src/plugins/      # 宿主内部 Cordis 适配与注册表服务（provider/tools/monitors/middleware）
+packages/nm-console/src/server/plugin/# 插件中心/配置/授权/诊断端点与宿主页面（读取 manifest + adapter 诊断）
 ```
 
-- SDK 仅依赖 `nm-core` 的公开契约（插件定义/类型）与校验库；**不依赖** `nm-console`/`nm-runtime` 内部实现；运行时由宿主注入 registry/service；`plugin-sdk` 自身不承载业务逻辑。
-- 构建时由 CLI 读取 `nexmux.plugin.ts`（或 `src/plugin.ts`）生成 Comlino 扩展所需四文件与入口；运行时由生成入口注册到 `ctx.get('nexmux.plugins')` 并声明 `inject/provide`；页面/插槽组件由前端入口导出到 `extensions.components`。
-- 安装方式封装：`nexmux-plugin add` 支持 NPM 包、Git 仓库（固定 tag/commit）、本地 tgz/目录，内部调用 Comlino 扩展的 validate/pack/install/plan/apply/restart 流程并更新 lock；不绕过扩展生命周期、不在线热装。
+- `nm-core` 只定义函数插件描述/契约/校验与宿主加载契约，不把 Cordis 类型暴露到插件侧；Cordis Component 包装、配置/授权/清理、内部注册表都在宿主包内实现。
+- `plugins/*` 插件运行时不需要 `@nexmux/plugin-sdk` 或任何宿主包；可不带 `package.json` 直接用 Node ESM 运行；SDK 仅用于可选类型提示/本地测试/CLI，不承载宿主运行时逻辑。
+- 插件安装由宿主 PluginManager 完成（本地目录/NPM/Git tag/tgz → 校验 `plugin.json`、入口导出、JSON Schema、摘要/签名 → 本地插件目录 + `nm_plugin_instance`）；不要求 Comlino Extension 生命周期，不生成/依赖 `extension.yaml` 等四文件；平台扩展（`nm-console`/`nm-runtime`）仍走 Comlino Extension。
 
 ## 6. Pactor 前端模块与前端的目录归属
 
@@ -279,10 +283,10 @@ packages/plugin-sdk/
 | `nm-core` | `@comlino/*`（base/service 类型）、MikroORM、decimal.js、Zod | Fastify、React、Pactor、`nm-console`、`nm-runtime` |
 | `nm-console` | `nm-core`、`@comlino/*`、Pactor 客户端、Zod、decimal.js（如需） | `nm-runtime`、Pactor 服务端内部实现、Node API 泄漏到 client |
 | `nm-runtime` | `nm-core`、`@comlino/*`、Fastify、Undici、Cockatiel、rate-limiter-flexible、P-Queue、eventsource-parser、prom-client、hdr-histogram-js、pino、decimal.js、systeminformation、Croner | `nm-console`、Pactor/React、页面 DSL |
-| `apps/console`（管理面应用，可内嵌 runtime） | `nm-console`、`nm-core`、可按配置装配 `nm-runtime`、Comlino 运行时、Pactor Host、`plugin-sdk` | 业务领域逻辑、运行时管线/协议/任务实现、直接写业务 SQL |
+| `apps/console`（管理面应用，可内嵌 runtime） | `nm-console`、`nm-core`、可按配置装配 `nm-runtime`、Comlino 运行时、Pactor Host（可选 `plugin-sdk` 仅开发期） | 业务领域逻辑、运行时管线/协议/任务实现、直接写业务 SQL |
 | `apps/gateway`（超轻量数据面壳） | `nm-runtime`、`nm-core`、Comlino 运行时 | 业务逻辑、实体/仓储/服务/端点实现、网关管线/协议适配/计费/遥测/任务等任何 runtime 实现；不得直接写业务 SQL |
-| `plugin-sdk` | `nm-core` 公开插件契约、Zod、Comlino/Pactor 公开类型（构建期） | `nm-console`/`nm-runtime` 内部实现、业务表/仓储 |
-| `nm-plugin-*` | `plugin-sdk`、`nm-core` 插件契约、Comlino 扩展 API | 其他插件内部实现、直接改核心服务私有状态 |
+| `plugin-sdk`（可选开发辅助） | 无运行时必需依赖（仅类型/JSON Schema/测试辅具） | 任何宿主内部实现、业务表/仓储；不成为插件运行时依赖 |
+| `plugins/*`（函数式插件包） | 仅标准 JS/JSON（Node 标准能力）；不依赖宿主/框架包（可选开发期用 `plugin-sdk`） | `nm-core`/`nm-console`/`nm-runtime` 内部实现、`@comlino/*`、Cordis、其他插件私有状态 |
 
 ### 7.2 模块边界执行手段
 

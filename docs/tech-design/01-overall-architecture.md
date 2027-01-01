@@ -14,12 +14,13 @@
 1. 在一个仓库内清晰分层：**领域核心**、**管理面 Console**、**数据面 Runtime Gateway**、**运行壳**，各自可独立演进、独立测试、独立扩展。
 2. 管理面配置与数据面执行解耦：配置写入不进入调用热路径，运行时通过不可变快照完成路由、鉴权、限流、熔断与协议转换。
 3. 运行时具备生产级治理能力：流式调用、Failover、重试、超时、熔断、限流、配额、并发隔离、可观测、可审计。
-4. 插件化可扩展：基于 Comlino/Pactor 扩展体系 + `@nexmux/plugin-sdk`，支持四类插件（供应商含订阅授权、工具/技能/提示词/MCP、监控、中间件）；插件既能扩展后端功能能力（工具/提示词技能/MCP/搜索、监控采集、加解密/脱敏/提示词等中间件、供应商适配与订阅授权），也能按需扩展页面展示能力（独立页面、插槽组件/页签/工具页；页面是任意插件可选的通用能力，不是单独插件类型），并支持安装后设置表单与 OAuth/API Key 授权；不修改核心。
+4. 插件化可扩展：支持四类插件（供应商含订阅授权、工具/技能/提示词/MCP、监控、中间件）；**插件对外采用函数式契约**——只需 `plugin.json` 描述文件 + 固定签名的标准函数 + JSON Schema/入参出参描述，不依赖 Cordis/Comlino/Nexmux 内部包或必装 SDK；宿主内部仍用 Cordis Component 将插件封装装配（`PluginLoader`/`FunctionPluginAdapter`），统一配置/授权（OAuth/API Key）/资源码/诊断/清理。插件既能扩展后端能力（工具/提示词技能/MCP/搜索、监控采集、中间件、供应商适配），也能按需声明可选页面/插槽；页面不是单独插件类型；不修改核心。
 5. 管理端统一采用 Comlino + Pactor 基础框架，沿用 Cordis 插件/扩展、ApiRegistry、Pactor DSL/Module、资源码与四层鉴权规范；用户/角色/登录日志/操作审计直接复用 Comlino Identity/IAM/Audit/LoginAudit，不在 Nexmux 重复定义。
 6. 提供明确的阶段落地路径：第一阶段页面 + Mock → 领域核心与运行时真实化 → 监控/日志/计费 → 插件体系 → 生产化 Console/Gateway 两应用（无 shell 壳）。
 7. **默认供应商库插件化、系统初始不预置供应商**：全新安装的 `nm_provider*` 表为空（迁移/启动不 seeding）；市面常用模型供应商定义由官方默认供应商插件 `plugins/providers/default-providers/` 以插件形式提供，**一个插件可包含多个供应商模板（`ProviderTemplate`）与所需适配器**，不按供应商逐个拆插件；用户从模板创建后才产生供应商实例。
 8. **常用工具/技能/提示词/MCP 全部插件化、核心包零内置**：搜索、MCP 接入、常用工具、Prompt 技能等均以 tool-skill 类型插件放仓库 `plugins/tools/`（示例：`plugins/tools/web-search/`、`plugins/tools/mcp-connector/`、`plugins/tools/prompt-skills/`，实际官方插件按价值确定），不在 `nm-core`/`nm-console`/`nm-runtime` 等 package 中定义具体实现或配置；核心只保留插件契约、registry、调用入口与通用页面容器。**插件类型仍按扩展机制分为四类，MCP 不是独立类型（是工具/技能类插件的接入协议），搜索是工具插件，PromptSkill 是工具/技能类下的提示词能力形态**；不要按外部服务或单条提示词机械拆包。插件内定义按文件拆分（一工具/一技能/一提示词一文件，配置按能力拆文件，入口只聚合）；停用/移除 `plugins/` 下所有插件后系统仍可正常启动、配置、路由与基础调用，只是对应增强能力为空。
 9. **Runtime 完整能力可嵌入双应用**：所有运行时逻辑与功能（`/v1/**` 接口、协议适配、路由/策略、鉴权/限流、计费、遥测、快照、任务、插件 registry 等）全部实现于 `packages/nm-runtime`；`apps/gateway` 只是超轻量的启动/装配壳（组合根+配置+监听，不写业务逻辑）。`nm-runtime` 可同时装配进 `apps/gateway` 与 `apps/console`：不部署 gateway 时，`apps/console` 挂载 runtime 后即可对外提供完整的 `/v1/**` 运行时 API（单应用部署模式），与独立 gateway 部署功能一致。
+10. **最小运行依赖：仅数据库**：除数据库外不依赖任何必需的外部服务中间件（无 Redis/MQ/独立 Collector/对象存储要求）；单机/快速启动默认使用嵌入式 SQLite 文件（单进程，零配置拉起），多实例生产使用共享 MySQL；限流/配额单实例内存、多实例用数据库 `nm_limit_counter`；实时监控用 Runtime 内存/DB 回退；明细日志本地文件；Prometheus/OTel 为可选外部观测接入，不影响系统独立运行。
 
 ### 1.2 非目标（本设计不展开实现）
 
@@ -65,10 +66,9 @@ flowchart TB
   end
 
   subgraph DATA["存储与可观测"]
-    DB[("MySQL（生产）/ SQLite（开发嵌入式）")]
-    PROM["Prometheus / OTLP"]
-    LOGS["Pino JSON stdout → 采集（Loki/ELK 可选）"]
-    REDIS[("Redis（可选：共享限流/事件总线）")]
+    DB[("SQLite（默认单机/快速启动，单进程）/ MySQL（多实例生产）")]
+    PROM["Prometheus / OTLP（可选外部观测）"]
+    LOGS["Pino JSON stdout → 采集（可选）"]
   end
 
   UI --> CAPI
@@ -91,7 +91,6 @@ flowchart TB
   TEL --> PROM
   TEL --> LOGS
   TEL -->|observer 事件| DB
-  POLICY --> REDIS
   CP -.->|nm-console 与 nm-runtime 不直接 import| DP
 ```
 
@@ -99,10 +98,10 @@ flowchart TB
 
 | 运行面 | 目标应用（目标态） | 当前阶段 | 职责 | 依赖包 |
 | --- | --- | --- | --- | --- |
-| 管理面 Console | `apps/console`（Comlino Admin realm） | 当前第一阶段由过渡壳 `apps/shell` 承载 | 页面 DSL/静态资源 hosting、`/api/d/**` 管理 API、登录/IAM/审计（复用框架）、插件页面/插槽注册、调用 Runtime 快照构建；**可选挂载 `nm-runtime`（单应用部署时不部署 gateway，同时对外提供 `/v1/**`/`/metrics`）** | `nm-console`、`nm-core`、`plugin-sdk`（插件）、可选 `nm-runtime` |
+| 管理面 Console | `apps/console`（Comlino Admin realm） | 当前第一阶段由过渡壳 `apps/shell` 承载 | 页面 DSL/静态资源 hosting、`/api/d/**` 管理 API、登录/IAM/审计（复用框架）、插件页面/插槽注册、调用 Runtime 快照构建；**可选挂载 `nm-runtime`（单应用部署时不部署 gateway，同时对外提供 `/v1/**`/`/metrics`）** | `nm-console`、`nm-core`、可选 `nm-runtime`（`plugin-sdk` 仅开发期可选） |
 | 数据面 Gateway | `apps/gateway`（超轻量壳） | 当前第一阶段由过渡壳 `apps/shell` 同时装配（占位） | **仅组合根/启动壳**：加载配置、扩展期望状态与装配 `nm-runtime`、管理监听/进程生命周期；不写业务逻辑（`/v1/**`、路由、协议适配、限流、计费、遥测、插件执行等全部在 `nm-runtime`） | `nm-runtime`、`nm-core` |
 | 领域核心 | `packages/nm-core`（库包，无 HTTP/UI） | 当前仅 README 占位 | 实体/仓储接口/服务/领域模型/插件契约/快照/计费/迁移 | `@comlino/*`（类型与基础库） |
-| 插件 SDK/官方插件/第三方插件 | `packages/plugin-sdk`、`plugins/*/*`、`packages/nm-plugin-*` | 未创建 | `@nexmux/plugin-sdk`（代码定义、配置/授权、页面/插槽、构建/CLI、npm/git 安装）；`plugins/` 按 providers/tools/monitors/middleware 放官方可选插件（页面由任意插件按需声明）；其中 `plugins/providers/default-providers/` 为官方默认供应商插件（单插件多供应商模板/适配器），`plugins/tools/` 放搜索/MCP/提示词/常用工具插件；核心 packages 只保留契约/registry/调用入口，不内置具体工具/技能/提示词/MCP/搜索实现；第三方插件同机制交付 | `nm-core` 契约、`plugin-sdk` |
+| 插件宿主/官方插件/第三方插件 | `packages/nm-core`（插件契约/加载）、`nm-runtime`/`nm-console`（Cordis 适配/插件中心）、`plugins/*/*`、可选 `packages/plugin-sdk` | 未创建 | **外部函数式插件**：`plugin.json` + ESM 函数入口 + JSON Schema，不依赖 Cordis/Comlino/Nexmux；宿主 `PluginLoader`/`FunctionPluginAdapter` 封装成内部 Cordis Component 注册到内部 registry；`plugins/` 按 providers/tools/monitors/middleware 放官方可选插件（页面可选）；`default-providers` 单插件含多供应商模板/适配器；核心只保留契约/registry/调用入口，不内置具体工具/技能/提示词/MCP/搜索实现；`plugin-sdk` 仅可选开发辅助 | `nm-core` 插件契约；插件包无宿主依赖 |
 
 > **目标阶段应用只保留 `apps/console` 与 `apps/gateway`（不设 `apps/shell` 壳）**：`nm-runtime` 是完整、可独立装配的运行时包，可同时挂载在 `apps/gateway` 与 `apps/console`；`apps/gateway` 只是超轻量的启动/装配壳，所有运行时逻辑都在 `packages/nm-runtime`。使用方式有两种：① 分离式（`apps/console` + `apps/gateway` 独立部署/伸缩）；② 单应用内嵌式（只部署 `apps/console`，在同一应用/进程内装配 `nm-runtime`，对外同时提供 `/api/d/**` 与 `/v1/**`，不部署 gateway 功能仍完整）。过渡时业务包代码不搬动，仅替换组合根与配置/入口，随后移除过渡壳；当前阶段禁止在 `apps/shell` 中写业务逻辑。
 
@@ -232,7 +231,7 @@ interface ConfigSnapshot {
 | 6 | 诊断接口展示当前构建的 `snapshotHash`/`generatedAt` | 响应头（可选 `x-nexmux-config-hash`）/监控指标/诊断展示已加载 `snapshotHash` |
 
 - **回滚**：不做全局快照回滚。通过业务版本能力回滚（路由 `nm_route_version` 回滚生成新版本、价格方案以新版本重新发布等），随后快照 `snapshotHash` 变化并由 Runtime 切换；框架审计记录原因。
-- 配置刷新采用**条件轮询 + 可选事件通知**（Redis pub/sub 仅作提前唤醒，不承担一致性）；`snapshotHash` 才是最终一致性依据。不引入在线热装扩展，扩展配置变更仍通过 Comlino 扩展生命周期重启生效。
+- 配置刷新采用**条件轮询 + 进程内事件通知**（同进程内嵌 runtime 可直接事件唤醒；分离部署默认轮询，不依赖消息中间件）；`snapshotHash` 才是最终一致性依据。不引入在线热装扩展，扩展配置变更仍通过 Comlino 扩展生命周期重启生效。
 
 ## 5. 部署拓扑与扩展性
 
@@ -241,16 +240,17 @@ interface ConfigSnapshot {
 | 环境 | 形态 | 说明 |
 | --- | --- | --- |
 | 本地开发/测试 | 当前第一阶段：单进程过渡壳 `apps/shell`（Vite middleware + Fastify + SQLite 嵌入式数据库/Mock）；目标：`apps/console` + `apps/gateway`（或仅 `apps/console` 内嵌 runtime 单应用） | 开发测试环境统一使用嵌入式 SQLite（文件/内存）；当前第一阶段为 SQLite 基线 + Mock，便于调试 |
-| 单应用（runtime 内嵌） | `apps/console` 单副本（内嵌 `nm-runtime`，不部署 `apps/gateway`） | 同一应用/进程对外提供管理 API/页面与完整运行时 API `/v1/**`、`/metrics`；所有运行逻辑仍来自 `nm-runtime`；适合单节点/小规模/自托管部署；内存实时监控可用 `MEMORY_FIRST`，基础设施复用同一数据库与进程配置 |
-| 生产最小部署 | `console` 1~N 副本 + `gateway` 1~N 副本 + MySQL | 正式环境数据库统一使用 MySQL；管理面无状态（session 存共享存储），网关无状态（配置快照内存，指标/日志外发） |
-| 多实例网关 | 多 gateway 副本 + 共享 MySQL + 可选 Redis | 限流/配额可用 Redis 共享（实时监控不使用 Redis）；配置快照按 `snapshotHash` 条件拉取刷新；设置 `liveMonitorMode=DATABASE_ONLY`，实时监控/流水由 Console 直接查询共享 `nm_request_log` 聚合（进程内短 TTL 缓存/只读副本可选） |
+| 快速拉起（单机/轻量） | `apps/console` 单进程（内嵌 `nm-runtime`）+ SQLite 文件数据库 | **一条命令/单进程即可启动完整管理面 + 运行时 API**，不需 Redis/MQ/独立 Collector/对象存储；SQLite 仅适合单进程，不支持多实例并发写；可无痛切换同构数据库配置到 MySQL |
+| 单应用（runtime 内嵌） | `apps/console` 单副本（内嵌 `nm-runtime`，不部署 `apps/gateway`）+ SQLite 或 MySQL | 同一应用/进程对外提供管理 API/页面与完整运行时 API `/v1/**`、`/metrics`；所有运行逻辑仍来自 `nm-runtime`；适合单节点/小规模/自托管部署；内存实时监控可用 `MEMORY_FIRST` |
+| 生产最小部署 | `console` 1~N 副本 + `gateway` 1~N 副本 + MySQL | 正式多实例数据库统一使用 MySQL；管理面无状态（session 存共享存储），网关无状态（配置快照内存，指标/日志外发） |
+| 多实例网关 | 多 gateway 副本 + 共享 MySQL（无外部中间件） | 限流/配额多实例用数据库 `nm_limit_counter` 原子计数（单实例内存）；配置快照按 `snapshotHash` 条件拉取刷新；设置 `liveMonitorMode=DATABASE_ONLY`，实时监控/流水由 Console 直接查询共享 `nm_request_log` 聚合（进程内短 TTL 缓存/只读副本可选） |
 
 ### 5.2 职责与状态
 
 - **Console 无业务热状态**：用户会话/权限由 Comlino IAM 与数据库/共享 session 支持；配置只读或写库。
-- **Gateway 有内存态**：`ConfigSnapshot`、限流窗口（本地/Redis）、熔断器状态、P-Queue、Live ring、Prometheus registry。
-- **Gateway 启动/关闭**：启动必须成功加载至少一个有效快照（或加载失败快速失败）；`SIGTERM` 停止接收新请求、等待在途请求完成、关闭 Undici agent/Redis/定时器；Croner 任务停止。
-- **健康检查**：`/healthz`（进程存活）与 `/readyz`（快照已加载、数据库/Redis 依赖状态按配置）；`/metrics` 暴露 Prometheus。
+- **Gateway 有内存态**：`ConfigSnapshot`、限流窗口（单实例内存；多实例由数据库 `nm_limit_counter`）、熔断器状态、P-Queue、Live ring、Prometheus registry。
+- **Gateway 启动/关闭**：启动必须成功加载至少一个有效快照（或加载失败快速失败）；`SIGTERM` 停止接收新请求、等待在途请求完成、关闭 Undici agent/定时器；Croner 任务停止。
+- **健康检查**：`/healthz`（进程存活）与 `/readyz`（快照已加载、数据库连接/依赖状态）；`/metrics` 暴露 Prometheus（可选观测）。
 
 ### 5.3 反向代理与网络边界
 
@@ -263,7 +263,7 @@ interface ConfigSnapshot {
 | Console 不可用 | 配置不可修改、管理查询不可用 | Gateway 继续以内存快照提供服务；已发布配置不丢失 |
 | DB 不可用 | 管理写/读失败，日志异步落库积压 | Gateway 热路径不依赖 DB；Observer 有界队列，超限丢弃并计数 `observer_dropped_total`；恢复后可重放/补偿 |
 | 上游 Provider 故障/限流 | 该模型/供应商调用失败或延迟升高 | Cockatiel 熔断/超时/重试（仅可重试场景）+ 路由 Failover 下一候选；`429/5xx` 返回 OpenAI 兼容错误；指标/告警 |
-| Redis 不可用（可选依赖） | 共享限流/配额降级（实时监控不使用 Redis） | 本地限流兜底（策略可配置 fail-open/fail-closed），记录降级指标；不阻塞核心调用路径 |
+| 数据库/共享计数不可用 | 管理面写/读、多实例共享限流配额、日志落库受影响 | 单机 Gateway 热路径不依赖 DB（配置快照内存）；多实例限流降级为本地计数（策略 fail-open/fail-closed）并告警；日志/事件队列缓冲/重试与本地明细文件继续；恢复后补偿 |
 | 插件异常/超时 | 可能拖慢/污染请求 | Hook 分阶段超时 + 隔离 + 熔断/禁用（连续失败）；Observer 异步有界队列；插件失败不改变核心鉴权/计费 |
 | 配置快照更新失败 | 新配置不生效 | 保留旧快照并通过指标/日志/诊断告警；已发布配置不丢失；不影响在途/新请求 |
 | 流式响应中断 | 客户端收到不完整流/错误事件 | 记录 unfinished/cancelled 与用量（已产生部分），释放上游连接与并发名额；不允许首 token 后重试/切换 |
@@ -276,22 +276,23 @@ interface ConfigSnapshot {
 | 运行时装配 | `nm-runtime` 包含全部运行时逻辑，作为可装配组件/preset 同时支持 `apps/gateway`（独立数据面）与 `apps/console`（单应用内嵌）；`apps/gateway` 仅超轻量启动/组合壳 | 业务能力不散落在应用壳；一套运行时实现/测试覆盖两种部署形态；Console 不部署 gateway 时可对外完整提供运行时 API | 应用需支持按配置选择是否装配 runtime；内嵌模式快照源/生命周期需与 Console 进程协调（进程内快照源或内部接口） |
 | 配置一致性 | 版本化不可变快照 + `snapshotHash` 条件轮询/事件 | 热路径零 DB 查询；原子切换；不设 `config_revision` 表，避免全局修订号与并发写编号瓶颈 | 需要确定性 SnapshotBuilder、缓存失效与差异诊断能力 |
 | 前后端边界 | Pactor 页面 DSL + 管理 API；Runtime 独立 `/v1/**` | 遵循基础框架；管理页面与运行时隔离 | 两套 API 契约需分别维护与测试 |
-| 插件模型 | Comlino Extension + Cordis Service/契约 registry | 复用生态，受信进程内，统一生命周期 | 插件无法强沙箱隔离，需要超时/熔断/审计 |
+| 插件模型 | 对外函数式插件契约（`plugin.json` + 标准函数 + JSON Schema）；宿主内部用 Cordis Component 适配包装并注册内部 registry | 插件零宿主依赖、易开发/测试/独立分发；宿主继续复用 Cordis 生命周期/清理/配置授权/诊断；核心零内置可选能力 | 插件为受信进程内代码（非沙箱），需宿主校验/超时/熔断/审计；适配层需维护 Schema 与函数契约版本 |
 | 默认供应商库 | 系统初始不预置任何供应商；`plugins/providers/default-providers/` 插件内聚合多个常用供应商模板（`ProviderTemplate`）与所需 `ProviderAdapter`，用户按需从模板创建 `nm_provider` 实例 | 初始数据干净；模板随插件可版本化/停用/升级；一个插件多供应商避免插件碎片化 | 模板不落库，仅插件注册表；模板 code 需全局唯一与命名空间约束；插件停用时已建实例保留但不可用需诊断 |
-| 工具/技能/提示词/MCP | 核心包不内置具体实现；全部以 tool-skill 类型插件放 `plugins/tools/*`（搜索、MCP 接入、Prompt 技能、常用工具等），通过 `Tool`/`PromptSkill` registry 注册；**MCP/PromptSkill/搜索均不是独立插件类型**：MCP 是工具/技能类插件的接入协议（通用 connector 管多 Server），PromptSkill 是该类型下的提示词能力形态（按主题包交付，不按单条拆插件）；插件内一工具/技能/提示词一文件、配置拆文件、入口只聚合 | 核心保持稳定最小；能力可插拔/替换/按需安装；移除插件不影响系统运行，灵活性强；避免类型膨胀与插件碎片化 | 需要插件 SDK、配置/授权、发现与诊断机制；插件内定义需按最小模块原则拆分避免大文件；MCP 外部连接需统一超时/清理/安全约束 |
+| 工具/技能/提示词/MCP | 核心包不内置具体实现；全部以 tool-skill 类型函数式插件放 `plugins/tools/*`（搜索、MCP 接入、Prompt 技能、常用工具等），`plugin.json` + 标准函数 + JSON Schema，通过 `Tool`/`PromptSkill` registry 注册；**MCP/PromptSkill/搜索均不是独立插件类型**；插件内一工具/技能/提示词一文件、配置拆文件、入口只聚合 | 核心保持稳定最小；插件零宿主/Cordis/Comlino 依赖，易开发/单测/替换；移除插件不影响系统运行，灵活性强；避免类型膨胀与插件碎片化 | 需要宿主 PluginLoader/FunctionPluginAdapter、配置/授权、发现与诊断机制；插件受信进程内非沙箱；插件内定义需按最小模块原则拆分避免大文件；MCP 外部连接需统一超时/清理/安全约束 |
 | 可观测 | Pino + prom-client + HdrHistogramJS + OTel trace 兼容 | 指定选型；日志/指标/实时直方图覆盖 | 指标标签基数治理要求高 |
 | 治理库 | Cockatiel + P-Queue + rate-limiter-flexible | 分治：韧性策略/排队/限流配额 | 多库组合需统一抽象与测试 |
 | 模型目录与选路 | 不建逻辑模型/ModelCatalog 表；`nm_provider_model` 即供应商模型目录，按 `model_family` 聚合为只读目录视图；路由成员直接引用 `providerModelId` | 选路只有路由一层，避免路由与逻辑模型两级选路重复；供应商目录与可调用实例一致 | 跨供应商同型号统一展示/默认参数靠 `model_family` 约定与模板，不保存全局主数据 |
 | 定价模型 | `nm_price_book` 含 `price_domain`（当前 `MODEL_GATEWAY`）+ `purpose`（COST/SELL）；成本价属 `nm_provider_model`（引用 `MODEL_GATEWAY/COST` + `cost_rate`），售价属路由/成员（引用 `MODEL_GATEWAY/SELL`）；价格方案版本化 | 保留供应商真实成本差异；统一对外售价通过共享 SELL 方案实现，不强制挂逻辑模型；历史按请求快照可追溯 | 需要维护价格方案版本与激活流程，改价触发快照重建 |
-| 数据存储 | 开发/测试：嵌入式 SQLite；生产：MySQL（MikroORM 双引擎） | 开发环境零外部依赖、嵌入式运行；生产使用 MySQL 承载多实例与容量要求；保持 SQLite/MySQL 行为一致 | 双引擎 SQL/JSON/迁移差异需测试覆盖，不引入 PostgreSQL |
+| 数据存储 | 默认单机/快速启动/开发测试：嵌入式 SQLite 文件；多实例/生产：MySQL（MikroORM 双引擎） | 单进程 SQLite 零外部依赖、快速拉起；多实例使用 MySQL 承载共享与容量要求；保持 SQLite/MySQL 行为一致 | 双引擎 SQL/JSON/迁移差异需测试覆盖，SQLite 仅单进程；不引入 PostgreSQL |
+| 运行依赖 | 仅数据库（SQLite 快速拉起 / MySQL 多实例）；无必需外部中间件 | 降低部署/运维/启动成本；单进程 SQLite 一条命令可跑；多实例仅扩数据库 | SQLite 仅单进程；多实例共享限流/配额需使用 DB 计数表；不依赖 Redis/MQ/独立 Collector |
 
 ## 8. 阶段落地路径与验收
 
 | 阶段 | 关键交付 | 退出门禁 |
 | --- | --- | --- |
 | 第一阶段（当前） | 页面 + mock `/api/d/**`，过渡壳 `apps/shell`（不属于目标结构），mock 契约测试 | `pnpm typecheck`、`pnpm test`、页面契约测试通过；Mock 数据与产品功能文档一致 |
-| 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + 复用 Comlino IAM/Audit/LoginAudit；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎；`nm-core` 插件契约/Tool/Page 贡献基础类型 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；SQLite(开发)+MySQL(生产) 双引擎迁移测试；框架 IAM/Audit 页面接通 |
-| 第三阶段 | RequestLog（含 trace/cost/meta JSON 与明细来源引用）落库；FULL 时 Runtime 本地明细日志文件落盘与独立 `detail-log-cleanup` 清理任务（最大归档天数设置）；`nm_plugin_instance` 配置/授权状态；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合；`@nexmux/plugin-sdk` 与首批官方插件（含 `default-providers`：一个插件多供应商模板/适配器；`plugins/tools/*` 搜索/MCP/提示词/工具插件） | 每次调用可追溯；实时看板与历史区间一致；成本对账测试；初始无供应商、启用 default-providers 后模板列表可用/从模板创建供应商成功；示例插件（隐私搜索/脱敏中间件/监控）安装→配置/授权→READY 验收 |
+| 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + 复用 Comlino IAM/Audit/LoginAudit；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎；`nm-core` 插件契约/Tool/Page 贡献基础类型 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；SQLite(单机/快速启动)+MySQL(多实例生产) 双引擎迁移测试；框架 IAM/Audit 页面接通 |
+| 第三阶段 | RequestLog（含 trace/cost/meta JSON 与明细来源引用）落库；FULL 时 Runtime 本地明细日志文件落盘与独立 `detail-log-cleanup` 清理任务（最大归档天数设置）；`nm_plugin_instance` 配置/授权状态；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合；函数式插件宿主（PluginLoader/FunctionPluginAdapter）与首批官方插件（含 `default-providers`：一个插件多供应商模板/适配器；`plugins/tools/*` 搜索/MCP/提示词/工具插件） | 每次调用可追溯；实时看板与历史区间一致；成本对账测试；初始无供应商、启用 default-providers 后模板列表可用/从模板创建供应商成功；示例插件（隐私搜索/脱敏中间件/监控）安装→配置/授权→READY 验收 |
 | 第四阶段 | 全类型插件（供应商含订阅授权、工具/技能/提示词、MCP、监控、中间件）完整生命周期；`plugins/` 官方插件集（默认供应商、搜索、MCP、Prompt 技能等）；任意插件的页面/插槽扩展；设置表单/授权（API Key/OAuth）/插件中心/诊断；NPM/Git 安装流程 | 四类插件与页面贡献各经示例验收；工具/技能/提示词/MCP 均来自插件；**清空 `plugins/` 核心仍可启动/配置/基础调用**；配置/授权/回滚/卸载可用；hook/工具超时/错误/隔离测试；插件失败不影响核心链路 |
 | 第五阶段 | 落地 `apps/console` + `apps/gateway` 应用（移除过渡 `apps/shell`）；验证 console 单应用内嵌 runtime（不部署 gateway）完整提供 `/v1/**`；多实例共享限流/监控查询优化；性能压测/故障演练；签名/lock 校验 | 分离式与 console-only 单应用两种部署均通过同一套 `/v1/**` 契约/集成测试；`apps/gateway` 仅组合壳无业务逻辑；多实例一致性测试；压测基线满足目标（见 [模型调用方案](./09-model-invocation-design.md)），故障演练通过 |
 

@@ -10,9 +10,9 @@
 
 1. **分层防护**：客户端/网关规则保护平台不被滥用；路由/供应商模型/供应商/凭证级策略保护上游与全局资源；并发/队列隔离故障域。
 2. **快速失败、可控降级**：超时、重试、熔断、并发上限、排队等待与拒绝策略可配置；不让慢上游拖垮整个网关。
-3. **多实例一致性**：单机有本地快速路径；多实例关键限流/配额共享（Redis/DB 同步），误差受控并显式声明。
+3. **多实例一致性**：单实例默认进程内内存计数（零外部依赖）；多实例关键限流/配额通过共享数据库 `nm_limit_counter` 原子计数同步，误差受控并显式声明；不依赖 Redis 等中间件。
 4. **可观测可审计**：每次拒绝/重试/熔断切换/降级都有指标/日志/原因；策略变更提交框架审计并触发配置快照刷新。
-5. **指定库分工**：Cockatiel（熔断/重试/超时/并发隔离/回退）、rate-limiter-flexible（限流/配额）、P-Queue（队列/并发/优先级）、Undici（连接池/超时/取消）、Croner（窗口重置/探测/清理）、prom-client + HdrHistogramJS（观测）、Decimal.js（配额/成本数值）。
+5. **指定库分工**：Cockatiel（熔断/重试/超时/回退）、P-Queue（队列/并发/优先级；避免再叠一套 Bulkhead）、Undici（连接池/超时/取消）、Croner（窗口重置/探测/清理）、prom-client + HdrHistogramJS（观测）、Decimal.js（配额/成本数值）；限流/配额单实例用进程内计数器、多实例用数据库原子计数（不引入 Redis 等中间件）。
 
 ## 2. 策略层次与执行顺序
 
@@ -45,10 +45,10 @@
 | 熔断器 | Cockatiel `CircuitBreakerPolicy` | `nm-runtime/src/policy/circuit-breaker.ts` | 按 target（provider / provider+providerModel / credential）缓存策略实例；状态机 CLOSED/OPEN/HALF_OPEN；指标/日志记录状态 |
 | 重试 | Cockatiel `RetryPolicy` | `policy/retry.ts` | 与错误分类/退避/最大次数/预算结合；不重试不可重试错误；支持 AbortSignal |
 | 超时 | Cockatiel `TimeoutPolicy` + Undici 超时 | `policy/timeout.ts` / `provider/upstream-client.ts` | 连接/headers/body/idle 超时 + 首 token 超时（自建计时或 policy） |
-| 并发隔离 | Cockatiel `BulkheadPolicy`（可选） | `policy/bulkhead.ts` | 进程级按 provider/route 限制在途数量（与 P-Queue 协同，避免重复限制） |
+| 并发隔离 | P-Queue（默认唯一并发/排队实现） | `policy/concurrency-queue.ts` | 按 provider/route/credential 限制在途与排队；不再额外叠 Bulkhead，减少重复限制 |
 | 回退 | Cockatiel `FallbackPolicy`（可选） | `policy/` | 回退下一候选/错误映射；不做缓存假响应 |
 | 队列 | P-Queue | `policy/concurrency-queue.ts` | 按 provider/credential/route/global 分组队列；并发上限、最大等待队列、优先级（如按请求/用户/交互）与超时拒绝 |
-| 限流/配额 | rate-limiter-flexible | `policy/rate-limit.ts` / `policy/quota.ts` | `RateLimiterMemory`（本地）或 `RateLimiterRedis`（多实例）；`RateLimiterQueue` 慎用（不长时间阻塞请求）；TPM/配额使用自定义 points/消耗；窗口重置与快照落库 |
+| 限流/配额 | `nm-core` 计数仓储 + 内存计数器 | `policy/rate-limit.ts` / `policy/quota.ts` | 单实例：进程内窗口计数器；多实例：数据库 `nm_limit_counter` 原子计数（条件 upsert/更新，不依赖 Redis）；TPM/配额使用 points 消耗；窗口键含规则+维度+窗口起点 |
 | 上游连接/超时 | Undici `Agent`/`Pool` | `provider/upstream-client.ts` | keep-alive、连接数、headersTimeout/bodyTimeout、AbortSignal；网络诊断指标 |
 | 定时恢复/清理 | Croner | `jobs/*` | 熔断半开探测（或由请求触发）、配额窗口状态同步、清理过期备用键、健康探测 |
 | 观测 | prom-client + HdrHistogramJS + Pino | `telemetry/*` | 拒单/重试/熔断/队列/配额指标；日志不记录 key/正文 |
@@ -84,7 +84,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
   - 计入失败：连接错误（ECONNRESET/ETIMEDOUT/ENOTFOUND/SocketError）、上游超时、上游 5xx、429（上游限流过载，可计入但单独冷却策略）、读取流中断（非客户端断开）；
   - 不计入：客户端请求错误 400/413/422（不重试）、客户端主动取消（Cancelled）、鉴权 401/403（标记凭证无效/切换凭证，但可计入凭证级健康，不计入 provider 熔断）、计费/内部错误。
 - 与路由/候选关系：候选过滤阶段查询熔断状态；OPEN 的目标直接跳过（写决策轨迹原因 `circuit_open`）；若所有候选 OPEN/不可用，返回 `NMX_NO_AVAILABLE_MEMBER`/503（或按策略对主候选做半开探测，按配置）。熔断打开时可触发健康探测/Croner 半开或由下一请求触发（需限制探测并发）。
-- 多实例：熔断状态默认**每实例本地**（故障隔离快，无跨实例一致性要求）；指标/告警聚合观察整体；如需全局熔断/共享状态可选 Redis 状态（需评估延迟与一致性，默认不做）；实例间策略差异短暂存在可接受，文档明确。
+- 多实例：熔断状态默认**每实例本地**（故障隔离快，无跨实例一致性要求）；指标/告警聚合观察整体；不引入 Redis/共享状态，实例间策略差异短暂存在可接受，文档明确。
 - 状态变更观察：每次 CLOSED→OPEN/HALF_OPEN/CLOSED 记录 `nexmux_circuit_breaker_transitions_total` 指标、warn 日志（target/原因/失败率）、可选审计/告警事件；状态暴露 Gauge。
 
 ### 4.3 半开探测与恢复
@@ -138,20 +138,20 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
   - TOTAL：客户生命周期累计（从初始化起）；可由管理员重置（操作审计）；
   - PERIOD：按 `cycle`（日/周/月/自定义自然周期，含时区按框架 Settings `nexmux.service.timezone` 或显式配置）计算窗口 [start,end)；窗口标识用于 key/快照。每月 1 日 00:00 重置等规则在 `cycleConfig` 定义。
 - 执行流程：
-  1. 请求前（鉴权/路由后）快读配额状态（Redis 计数/窗口快照或本地缓存）：若已用 ≥ limit 且 HARD 拒绝（`NMX_QUOTA_EXCEEDED`，429/402 按接口约定；页面/日志标注配额超限）；SOFT 仅记录告警事件并放行；
+  1. 请求前（鉴权/路由后）快读配额状态（单实例读内存缓存；多实例读/缓存 `nm_limit_counter`）：若已用 ≥ limit 且 HARD 拒绝（`NMX_QUOTA_EXCEEDED`，429/402 按接口约定；页面/日志标注配额超限）；SOFT 仅记录告警事件并放行；
   2. 请求结束后按实际 usage 累加已用量（token/请求数）；对 HARD 若允许并发超额（在途请求未结算）需在请求前预留估算/或在并发控制下接受少量超限；要求严格不超限时可预扣估算输入+输出 token max，结束后按实际差量调整（需综合 TPM/配额一致策略）；
-  3. 周期滚动：新窗口自动从 0 开始；不落独立窗口表——当前窗口计数由 Redis/内存维护（带 TTL），历史用量/对账从 `nm_request_log`/`nm_metric_aggregate` 按窗口与维度重算；Croner 定期从日志重算核对/重建计数器；
+  3. 周期滚动：新窗口自动从 0 开始；单实例窗口计数用进程内内存（重启丢失，可由 `nm_request_log` 重建近似）；多实例共享计数写 `nm_limit_counter`（`counter_key` 含规则+维度+窗口起点，`expires_at` 到期由清理任务删除）；历史用量/对账从 `nm_request_log`/`nm_metric_aggregate` 重算；Croner 定期从日志重算核对/重建计数；
   4. 禁用/删除规则后不再参与新请求判定；在途请求按开始快照规则结算。
-- 多实例一致性：限流/配额状态存储于 Redis（`RateLimiterRedis`/Redis counters + Lua 原子操作/事务）；Redis 不可用时降级为本地内存限流器（进程级宽松保护）+ 告警指标；若策略要求 fail-closed，则按配置拒绝高价值请求（需明确配置，默认本地降级保护可用性并记录降级状态）；配额精确性要求高时以 DB 定期对账 + Redis 状态重建；单实例部署可用内存 limiter 减少依赖但需接受重启丢失（可由 DB 快照恢复近似）。
+- 多实例一致性：共享限流/配额状态存于数据库 `nm_limit_counter`，以单条原子条件 UPSERT（如 `used = used + delta WHERE used + delta <= limit` 或事务/行锁）实现并发安全；不引入 Redis 等外部中间件。数据库不可用时：单机/本地内存限流可继续兜底（按配置 fail-open/fail-closed）并记录降级指标；数据库恢复后按窗口重建/对账；SQLite 仅支持单进程部署，多实例必须使用共享数据库（MySQL）。
 - 幂等：同一请求 ID 的 usage 只结算一次（结算键 requestId）；重复事件去重；窗口边界/时区以 UTC 存储、按配置时区计算业务周期。
 - 与成本/预算：配额当前基于 token/请求计量；预算（金额）可作为后续扩展（`nm_request_log` 成本标量/`cost_json` 聚合 + 规则），本设计预留接口。
 
 ### 6.3 限流/配额存储键与参数
 
-- Key 命名隔离：`nmx:rl:{ruleId}:{dimension}:{value}`（RPM/TPM）、`nmx:quota:{ruleId}:{clientId}:{windowStart}`、`nmx:conc:{scope}:{id}`；带 TTL 自动过期（窗口长度 + 余量）。
-- 配置缓存：规则快照随 ConfigSnapshot 下发（`serviceSettings`/`clients.rules`），运行时按规则 id 懒创建 limiter 缓存，`snapshotHash` 变更时清理/重建（或 key 含 snapshotHash 便于隔离/清理）；
-- Redis 故障降级：捕获后端错误（`RateLimiterRedis` storeClient error），切换本地 `RateLimiterMemory` 或跳过（按配置），指标/日志告警；不得因 Redis 慢/挂阻塞请求超时（设置 Redis 超时/熔断）；恢复后逐步回归共享存储。
-- 测试：固定时间/假时钟测试窗口重置、边界（正好 limit）、突发、多实例共享（Redis 容器/内存模拟）、TPM 估算差量、并发释放、Redis 故障降级。
+- Key 命名隔离：单实例内存 key 与多实例 DB `nm_limit_counter.counter_key` 均采用 `{ruleId}:{dimension}:{value}:{windowStart}`（RPM/TPM/配额）或 `conc:{scope}:{id}`（并发用内存/进程控制）；DB 行带 `expires_at` 到期清理，不长期保存。
+- 配置缓存：规则快照随 ConfigSnapshot 下发（`serviceSettings`/`clients.rules`），运行时按规则 id 懒创建/查计数器，`snapshotHash` 变更时清理/重建（或 key/行含 snapshotHash 便于隔离/清理）；单实例内存计数按快照刷新清理。
+- 数据库故障降级（多实例）：捕获 DB 计数错误，切换进程内本地限流兜底（按配置 fail-open/fail-closed）并记录指标/日志告警；设置查询/更新超时，不因 DB 抖动无限阻塞请求；恢复后按窗口重建计数；单实例无共享 DB 计数依赖。
+- 测试：固定时间/假时钟测试窗口重置、边界（正好 limit）、突发、多实例共享（数据库并发原子计数/SQLite 单实例模拟）、TPM 估算差量、并发释放、DB 计数故障降级。
 
 ## 7. 并发隔离与队列（P-Queue + Bulkhead）
 
@@ -174,17 +174,17 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 
 ## 9. 可观测与告警
 
-- 指标（见 06）：`nexmux_rate_limit_rejections_total`、`nexmux_quota_exceeded_total`（可加）、`nexmux_circuit_breaker_state`、`nexmux_circuit_breaker_transitions_total`、`nexmux_queue_depth`、`nexmux_queue_rejected_total`、`nexmux_retry_total`、`nexmux_gateway_failover_total`、Redis 降级计数。
+- 指标（见 06）：`nexmux_rate_limit_rejections_total`、`nexmux_quota_exceeded_total`（可加）、`nexmux_circuit_breaker_state`、`nexmux_circuit_breaker_transitions_total`、`nexmux_queue_depth`、`nexmux_queue_rejected_total`、`nexmux_retry_total`、`nexmux_gateway_failover_total`、限额计数降级计数（如 `nexmux_limit_counter_fallback_total`）。
 - 日志：拒绝/熔断切换/降级为 warn（结构化字段规则类型、clientId、route、provider、retry 原因，不含敏感数据）；不记录每个被限流请求的完整 body。
-- 告警：熔断打开持续、拒单率突增、队列深度/等待 P95 升高、Redis 降级、配额使用率 >80/95%（SOFT/HARD）、上游 429 激增。
+- 告警：熔断打开持续、拒单率突增、队列深度/等待 P95 升高、限额计数降级、配额使用率 >80/95%（SOFT/HARD）、上游 429 激增。
 - 决策/日志关联：限流/熔断拒绝写入 nm_request_log（若已鉴权/可记录）或访问日志摘要；错误码 `NMX_RATE_LIMITED`/`NMX_QUOTA_EXCEEDED`/`NMX_QUEUE_FULL`/`NMX_NO_AVAILABLE_MEMBER` 进入错误统计。
 
 ## 10. 测试与演练
 
 - 单元：Cockatiel 策略参数/状态机（CLOSED→OPEN→HALF_OPEN→CLOSED/OPEN）、失败分类、重试退避/预算/取消、超时层次、限流窗口/突发/多规则、配额 HARD/SOFT/周期滚动/时区、并发 acquire/release 无泄漏、队列上限/优先级/取消。
-- 集成：Mock 上游故障注入（超时/503/429/断流）→ 熔断打开/半开恢复/候选切换/错误映射；Redis 容器/内存模拟多实例限流一致性；Redis 故障降级与恢复；流式首 token 前/后失败行为；客户端取消释放资源。
-- 性能/压测：高并发下的队列深度/尾延迟/内存；限流计数开销（Redis 本地延迟）；熔断状态读取开销；观测指标基数。
-- 演练：上游全故障、慢上游（队列/熔断）、Redis 不可用、配置规则错误（非法值被校验拒绝）、多实例策略刷新。
+- 集成：Mock 上游故障注入（超时/503/429/断流）→ 熔断打开/半开恢复/候选切换/错误映射；数据库 `nm_limit_counter` 并发原子计数/多实例限流一致性（SQLite 单实例 + MySQL 并发测试）；DB 计数故障降级与恢复；流式首 token 前/后失败行为；客户端取消释放资源。
+- 性能/压测：高并发下的队列深度/尾延迟/内存；限流计数开销（单实例内存 / 多实例数据库计数延迟）；熔断状态读取开销；观测指标基数。
+- 演练：上游全故障、慢上游（队列/熔断）、数据库计数不可用降级、配置规则错误（非法值被校验拒绝）、多实例策略刷新。
 
 ## 11. 阶段落地
 
@@ -192,9 +192,9 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 | --- | --- |
 | 第一阶段（当前） | Mock 页面支持配额/限流规则配置与展示（网关新建/编辑/详情），无实时策略引擎 |
 | 第二阶段 | `nm-runtime` 引入 Cockatiel（超时/熔断/重试基础）与 P-Queue 并发队列；Undici 连接池/超时；基础客户端限流（RPM）与并发；限流/熔断拒绝错误映射与指标 |
-| 第三阶段 | TPM/周期配额/窗口快照、多规则优先级、Redis 共享限流（多实例）、熔断半开探测/退避、路由/供应商级策略、降级与告警、测试/压测 |
+| 第三阶段 | TPM/周期配额/窗口计数（单实例内存；多实例 `nm_limit_counter` 数据库共享）、多规则优先级、熔断半开探测/退避、路由/供应商级策略、降级与告警、测试/压测 |
 | 第四阶段 | 插件扩展策略/限流维度、配额预算（金额）扩展、策略诊断页面、前后端配置校验完善 |
-| 第五阶段 | 多实例共享状态/一致性调优（Redis Cluster/降级策略）、故障演练、容量与性能调优、安全策略审计 |
+| 第五阶段 | 多实例共享计数一致性/性能调优（数据库索引/批量/降级策略）、故障演练、容量与性能调优、安全策略审计 |
 
 ## 12. 关联文档
 

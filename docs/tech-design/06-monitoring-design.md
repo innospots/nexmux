@@ -220,7 +220,7 @@ interface LiveSnapshot {
 
 ### 6.1 告警
 
-- 规则来源：`nm_alert_rule`（或配置中心）；评估由 Croner 周期任务（如每 30s/1m）在 `nm-runtime`/后台服务执行（多实例用数据库锁/leader 选主避免重复）。
+- 规则来源：`nm_alert_rule`（或配置中心）；评估由 Croner 周期任务（如每 30s/1m）执行；按 fingerprint 幂等 upsert 告警事件，多实例可重复执行，不需要分布式锁/leader。
 - 典型规则：
   - 路由错误率 5 分钟 > 5%（severity critical）；
   - 网关 P95 5 分钟 > 5000ms（warning）；
@@ -236,9 +236,9 @@ interface LiveSnapshot {
 
 | 端点 | 语义 | 检查项 |
 | --- | --- | --- |
-| `GET /healthz`（Runtime/Console） | liveness | 进程存活、事件循环响应；不访问 DB/Redis（避免级联重启） |
-| `GET /readyz`（Gateway） | readiness | 已加载有效 ConfigSnapshot（`snapshotHash` 非空）、必要服务已初始化；可选检查 Redis（如配置为必需） |
-| `GET /readyz`（Console） | readiness | DB 连接、IAM 服务可用、扩展已加载；Redis 可选 |
+| `GET /healthz`（Runtime/Console） | liveness | 进程存活、事件循环响应；不访问 DB（避免级联重启） |
+| `GET /readyz`（Gateway） | readiness | 已加载有效 ConfigSnapshot（`snapshotHash` 非空）、必要服务已初始化；单机模式不要求 DB 连接可用（配置从快照/本地加载时），内嵌/多实例模式按需检查 DB |
+| `GET /readyz`（Console） | readiness | DB 连接（SQLite/MySQL）、IAM 服务可用、扩展已加载 |
 | `GET /metrics` | 内部监控 | Prometheus 文本格式；仅内网/鉴权暴露（不要公网） |
 | `GET /api/d/monitor/health`（Console，目标） | 运行态诊断 | Console 当前构建与各 Gateway 已加载的 `snapshotHash/generatedAt`、刷新失败计数、gateway 实例数/版本、最近聚合任务执行等（只读） |
 

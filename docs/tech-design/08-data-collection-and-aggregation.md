@@ -208,21 +208,21 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 | 任务 | 频率（建议） | 逻辑 | 幂等/锁 |
 | --- | --- | --- | --- |
-| `rollup-minute` | 每分钟 | 聚合上一分钟 `nm_request_log`（标量 + `cost_json`）→ `nm_metric_aggregate(MINUTE)`（整体、模型、供应商、网关、路由维度） | 按 bucket_start + 维度唯一键 upsert；分布式锁/leader |
-| `rollup-hour` | 每小时（延迟几分钟） | 由 MINUTE 或明细聚合 → `nm_metric_aggregate(HOUR)` | 幂等 upsert |
+| `rollup-minute` | 每分钟 | 聚合上一分钟 `nm_request_log`（标量 + `cost_json`）→ `nm_metric_aggregate(MINUTE)`（整体、模型、供应商、网关、路由维度） | 按 bucket_start + 维度唯一键幂等 upsert，多实例可重复执行 |
+| `rollup-hour` | 每小时（延迟几分钟） | 由 MINUTE 或明细聚合 → `nm_metric_aggregate(HOUR)` | 幂等 upsert，可多实例重复执行 |
 | `rollup-day` | 每日凌晨（也可每小时增量） | 聚合 DAY（Dashboard/用量/会话/可用性）；支持当天增量刷新 | 幂等；补跑按日期参数 |
-| `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按框架 Settings `nexmux.service.logRetentionDays` 清理过期 `nm_request_log`（其 trace/cost/meta/detailRef JSON 随行删除；不影响本地明细文件，明细由独立任务清理）与过期 `nm_metric_aggregate` 旧分钟/桶（按策略）；不删除任何本地明细文件 | 分批 + 断点；记录清理指标 |
+| `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按框架 Settings `nexmux.service.logRetentionDays` 清理过期 `nm_request_log`（其 trace/cost/meta/detailRef JSON 随行删除；不影响本地明细文件，明细由独立任务清理）与过期 `nm_metric_aggregate` 旧分钟/桶（按策略）、过期 `nm_limit_counter`（`expires_at < now`）；不删除任何本地明细文件 | 分批 + 断点；条件删除幂等可多实例重复执行；记录清理指标 |
 | `detail-log-cleanup` | 每日低峰（建议每日一次，可选按小时分批） | **独立的本地明细日志清理任务**：扫描 Runtime 本地明细目录，按 `nexmux.service.detailLogRetentionDays`（最大归档清理天数）删除过期日期分区/文件；过期判定优先按日期分区/文件名（UTC 日期），辅以 mtime 兜底；同时检查磁盘配额/水位；只删本地明细文件，不删除/不改写 `nm_request_log`（数据库仍保留来源记录、摘要、成本与聚合）；分批、可重跑、幂等，拒绝删除根目录/非明细目录；记录清理文件数/字节/失败数/最老文件年龄指标 | 各 Gateway 节点只清理自己的本地目录（无需跨节点 leader/锁）；幂等；失败只影响明细清理不影响核心链路 |
-| `quota-counter-reconcile` | 每 1~5 分钟/每日 | 从 `nm_request_log`（按规则窗口与维度）重算核对配额用量，用于校验/重建 Redis/内存计数器或报表；不落独立窗口表 | 只读重算/按需修复计数器；幂等 |
+| `quota-counter-reconcile` | 每 1~5 分钟/每日 | 从 `nm_request_log`（按规则窗口与维度）重算核对配额用量，用于校验/重建单实例内存或 `nm_limit_counter` 多实例计数或报表；不落独立窗口快照表 | 只读重算/按需修复计数器；幂等 |
 | `provider-health-probe` | 每 30~60s | 对启用供应商做轻量连接/健康探测/Key 有效检查（可配置；失败更新 health/last_checked） | 每 provider 单飞；超时/熔断 |
-| `alert-evaluate` | 每 30s/1m | 读取指标（Prometheus/内存）评估 `nm_alert_rule` → `nm_alert_event` + Notifier | 规则指纹去重；leader |
+| `alert-evaluate` | 每 30s/1m | 读取指标（Prometheus/内存）评估 `nm_alert_rule` → `nm_alert_event` + Notifier | 规则指纹去重/幂等 upsert，可多实例重复执行 |
 | `snapshot-sync`（Gateway） | 每 2s | 条件请求 `/internal/config/snapshot`（ETag=`snapshotHash`；也可由事件唤醒） | hash 未变 304 保持；变化则校验后原子切换，失败保留旧快照 |
 | `journal/cleanup plugins` | 按需 | 清理临时缓存/过期诊断（可选） | — |
 
 ### 6.2 调度与多实例
 
 - 所有 Croner 任务在组件 `apply` 中创建，在 disposer 中停止；`protect: true` 防止重入（或自行加锁）；错过的任务（进程重启）通过 `missed` 策略或启动时补跑（按最后成功水位）。
-- **多实例互斥**：使用数据库表/行锁（如 `job_lock` 或 `nm_metric_aggregate` 幂等 upsert）或 leader 选举（Redis/DB）；无 Redis 时通过数据库唯一键 + 条件更新实现单实例执行；失败自动释放锁。`detail-log-cleanup` 例外：每个 Gateway 节点本地执行，清理各自实例目录，天然互不干扰；Console 不写本地明细。
+- **无分布式锁设计（避免复杂化）**：任务设计为**幂等、可重复执行**，多实例同时运行结果一致——rollup 使用唯一键 upsert 覆盖写；`retention-cleanup` 按条件幂等删除；`alert-evaluate` 通过 fingerprint 去重；`quota-counter-reconcile` 只读重算/幂等回写；`detail-log-cleanup` 每个 Gateway 只清理自己的本地目录；不需要 Redis/leader 选举/额外锁表。`detail-log-cleanup` 每个 Gateway 节点本地执行，清理各自实例目录，Console 不写本地明细。
 - **水位/重算**：聚合任务记录 `last_bucket` 水位（可放 `nm_metric_aggregate` 元数据或配置表），支持手动/自动补跑指定时间区间；回填仅 upsert，可重复执行。
 - **性能**：按时间索引分页扫描（每批如 5000 行），避免长事务；聚合写入批量 UPSERT；对于超大表按分区裁剪查询（只扫相关时间桶）。
 

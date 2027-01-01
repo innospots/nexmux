@@ -13,7 +13,7 @@
   - 表数量不多、单表不过宽：无独立查询需求的值对象/快照/子项（定价档位与时段、路由规则/意图/策略参数、请求尝试/决策/成本快照、配额/限流规则参数）内聚为 JSON 列，不为"范式正确"拆成一堆小表；
   - 安全凭证/独立生命周期数据独立成表（如 `nm_provider_credential`、`nm_client_app_key`）；路由成员/客户端规则等聚合内配置进所属主表 `config_json`，不单独拆关联表/规则表；
   - 大字段与生命周期不同（Prompt/Response 正文明细）不落 MySQL：`logContentPolicy=FULL` 时写 Runtime 本地明细日志文件，数据库仅在 `nm_request_log.detail_ref_json` 保存来源引用；本地明细由独立任务 `detail-log-cleanup` 按 `detailLogRetentionDays` 清理；
-  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 14 张表清单为基线，新增需说明理由。
+  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 15 张表清单为基线，新增需说明理由。
   - 模型相关不得新增 `model`/`model_catalog` 逻辑资产表：`nm_provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 按 `model_family` 只读聚合；路由成员直接引用 `providerModelId`；成本/售价用 `nm_price_book`（COST/SELL）版本化，不建 `model_price`。
 - **务实分层**：领域服务/实体/Mapper 等遵循 Comlino 规范，但不为形式过度设计模式（无独立行为的类/包装/接口不加；一个能力保持单一清晰边界即可）。
 
@@ -125,7 +125,7 @@ pnpm exec comlino extension explain packages/nm-console
 ### 4.4 数据与迁移
 
 - 实体位于 `nm-core`；表名/列名 snake_case，**所有业务表统一 `nm_` 前缀**（如 `nm_provider`、`nm_request_log`）；**遵循 Comlino 库表结构规范**：业务命名主键 `<entity>_id`（禁止裸 `id`），`varchar(32)`（`FIELD_LENGTH.id`），值为 `<3 位 prefix>_<12 位 Base36 Snowflake>`（总长 16，每个实体唯一 3 位 `static idPrefix()`）；字符串长度仅 2 的幂（`8/16/32/64/128/256/512/1024`）；外键/引用列 `<entity>_id` + 逻辑关联（无物理 FK）；审计列、状态字段、JSON 类型按 [02 文档](./02-data-model-and-entity-design.md)。
-- 迁移位于 `nm-core/migrations/{sqlite,mysql}/`；**开发/测试环境使用嵌入式 SQLite，正式环境使用 MySQL**；双引擎迁移同步并保持语义一致；禁止修改已发布迁移；命名/执行遵循 Comlino 数据库迁移规范；迁移独立部署执行（生产禁止启动自动建表/迁移）。不在本项目引入 PostgreSQL。
+- 迁移位于 `nm-core/migrations/{sqlite,mysql}/`；**默认单机/快速拉起/开发测试使用嵌入式 SQLite 文件数据库（单进程），多实例/生产部署使用共享 MySQL**；双引擎迁移同步并保持语义一致；禁止修改已发布迁移；命名/执行遵循 Comlino 数据库迁移规范；迁移独立部署执行（生产禁止启动自动建表/迁移）。不在本项目引入 PostgreSQL，也不把 Redis/MQ/独立 Collector 等外部中间件作为运行必需依赖。
 - 索引/约束：唯一索引覆盖业务唯一键；外键关联尽量用应用层 + 查询索引（或按框架规范）；大表时间索引/分区；新增查询必须评估执行计划/索引。
 - repository 单元测试使用 SQLite 内存/临时文件库；CI 使用 MySQL 容器验证 MySQL 迁移与关键查询；测试数据隔离/回滚；同一查询/约束在 SQLite 与 MySQL 双引擎测试通过。
 
@@ -148,18 +148,18 @@ pnpm exec comlino extension explain packages/nm-console
 
 ## 6. 扩展/插件开发规范
 
-- 扩展开发按 `comlino generate extension` / `pactor-module` 完整骨架：四配置文件、`contributions.ts`/`component.ts`、`resource-catalog.yaml`、`resources/i18n`、页面/客户端/测试；不得只丢几个文件。
-- 官方插件统一放仓库根目录 `plugins/<type>/<name>/`：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能/提示词/MCP 功能，可按需附带页面/插槽）、`monitors/`（监控）、`middleware/`（中间件）；页面不是独立插件类型（任何插件可按需声明页面/插槽）；每个插件独立扩展包（package.json/nexmux.plugin.ts/源码/test），纳入 pnpm workspace `plugins/*/*`，经 SDK 构建/校验/打包，不享受绕过权限/审计的特权。
-- **核心包零内置可选能力**：`nm-core`/`nm-console`/`nm-runtime` 只提供插件契约、registry、调用入口与通用页面容器，不定义具体工具、技能、提示词、搜索、MCP、默认供应商模板、监控或可选中间件实现；`plugins/` 下所有插件停用/移除后系统仍能启动、配置、路由与基础模型调用。工具/技能/提示词/MCP 等常用能力以 **tool-skill 类型**插件放 `plugins/tools/<name>/`（一个插件可含相关多个定义，但一工具/一技能/一提示词一文件、配置按能力拆文件、`nexmux.plugin.ts` 只聚合，遵循 3.1 最小模块原则，禁止单文件堆大量定义与配置）。**不要机械按示例建包**：MCP 不是独立插件类型（通用 `mcp-connector` 一个插件管多个 MCP Server，仅在特殊鉴权/精选工具/领域提示词时才拆 `mcp-<name>`）；搜索只是工具插件；PromptSkill 是工具/技能类插件的提示词能力形态，按主题组织成包，不按单条提示词建插件。
-- **供应商插件按能力域组织，一个插件可包含多个供应商**：禁止按供应商逐个拆插件包；官方默认供应商库为 `plugins/providers/default-providers/`，在一个插件内聚合多个 `ProviderTemplate` 与所需 `ProviderAdapter`（复用内置协议适配器，特殊厂商才自带 adapter）。模板按供应商拆文件（如 `src/server/providers/<provider>.ts`），`nexmux.plugin.ts` 只做聚合声明（遵循 3.1 最小模块原则）。系统初始化不预置任何供应商，模板仅在插件注册表中，用户从模板创建后才写入 `nm_provider`。
-- **MCP 功能插件**：核心不内置 MCP 宿主；通用接入放 `plugins/tools/mcp-connector/`，具体 MCP Server 功能可拆 `plugins/tools/mcp-<name>/`；连接配置/认证走插件 `setup`/`auth`，MCP tools/prompts 映射到 `tools`/`promptSkills` 注册表，沿用统一权限/配额/审计与清理，不新增核心表/接口。
-- 插件开发：优先使用 `@nexmux/plugin-sdk` 的 `defineNexmuxPlugin` 与声明式定义（`defineProviderAdapter` / `defineProviderTemplate` / `defineTool` / `definePromptSkill` / `defineMonitor` / `defineMiddleware` / `defineRoutingStrategy` / `definePricingRule` / `defineNotifier`；任何插件可按需附加 `definePage` / `defineToolPage` / `defineSlot` 页面贡献）——SDK 负责封装 Cordis registry 注册/清理、Zod 配置校验、`setup` 设置字段与 `auth` 授权定义、资源码/四文件生成与页面组件导出；也可按底层契约手写 Cordis 组件，但仍须依赖 `nm-core` 契约接口。
-- 安装后初始化：需要配置/授权的插件必须声明 `setup` 字段（text/password/select/switch/number/url 等，secret 用 secret 字段只存密文/引用）与/或 `auth`（api_key 校验、oauth2 授权码+PKCE 回调、device_code、custom）；状态机落 `nm_plugin_instance`（INSTALLED/NEEDS_CONFIG/NEEDS_AUTH/AUTHORIZING/READY/ERROR），密钥/Token 存框架 SecretStore 或加密列，页面/日志/响应不回显明文；OAuth 必须校验 state、限制 redirect 白名单、使用 PKCE；授权/配置变更写框架审计。
-- 插件能力可同时覆盖**后端功能扩展**（供应商适配、工具/提示词技能、监控采集、中间件等）与**页面展示扩展**（独立页面、插槽组件/页签/工具页）；页面插槽组件仅通过 SDK client/标准 API 取数，不直接访问宿主内部。
-- 插件交付与安装：必须按 Comlino 扩展规范输出四文件与不可变制品；支持 NPM 包/代码仓库（Git tag/commit）/本地 tgz 安装（经 `nexmux-plugin add/pack` 封装，默认走扩展生命周期，不在线热装）；插件配置走 `extension.yaml.configuration`（Zod/JSON Schema）+ 环境 secret 引用；生产签名/lock 校验；版本兼容（`compatibility`）与依赖声明正确。
-- 插件执行约束：失败/超时隔离、有界队列/Observer 丢弃计数、工具输入/输出校验与权限、超时/取消、指标/日志脱敏与诊断按 [05 文档](./05-extension-and-plugin-system.md)；插件不得绕过鉴权/限流/计费/审计。
-- 版本与兼容：`extension.yaml` 的 `compatibility`（comlino/cordis/pactor/databases）与依赖声明正确；升级框架/插件需运行 `comlino extension explain` 检查跨文件契约与 lock 更新；生产锁签名/verifyLock。
-- 插件测试：注册/卸载清理、命名冲突（禁止覆盖官方/已有插件，第三方 `<plugin>/<name>`）、超时/异常/熔断/降级、配置校验、资源码/页面契约。
+- **两类交付物区分**：平台扩展（`nm-console`/`nm-runtime` 等）仍按 Comlino 扩展规范（四文件、Cordis Component、Pactor Module、`comlino generate extension`/`pactor-module`）；可选能力插件（`plugins/` 或第三方插件包）采用**函数式插件契约**，不需要 Comlino Extension、Cordis Component、`@nexmux/plugin-sdk` 或任何宿主包依赖。
+- **函数式插件包结构（必需/可选）**：`plugin.json`（描述文件：`apiVersion`/`id`/`version`/`entry`/`capabilities`/`configSchema`/`setup`/`auth`/可选 `ui`）；入口 ESM 文件（导出标准函数 `(input, ctx) => output`，可为 `.js`/`.mjs`，TS 自行编译）；`schemas/`（JSON Schema：入参/出参/config）；可选模板/提示词/数据文件与 `test/`。不需要 `extension.yaml`/`pactor.module.json`/`resource-catalog.yaml`/`nexmux.plugin.ts`。
+- **插件代码约束**：不 import `@nexmux/*`、`@comlino/*`、Cordis、宿主内部或应用代码；输入/输出只用 JSON-like 普通数据；入参/出参必须由 `plugin.json` 声明的 JSON Schema 描述并由宿主校验；尊重 `ctx.signal`；错误用普通 Error（可选 `code`）；不直接访问数据库/仓储/其他插件状态；不读取未声明 secret；有状态的连接/定时器在 `activate(ctx)`/`deactivate(ctx)` 中创建/清理（`ctx.state` 保存实例状态）；不依赖全局单例。
+- **能力与描述文件保持最小**：插件只声明真实需要的四类能力（`providers` / `tools`+`promptSkills` / `monitors` / `middleware`）；资源码由宿主按 `nexmux.plugin.<id>:view|invoke|manage` 自动注册；配置/授权由宿主 `plugin.json` 的 `configSchema`/`setup`/`auth` 渲染与保存（落 `nm_plugin_instance`/SecretStore），插件不自定义配置表/授权表；页面/插槽只通过可选 `ui` 声明静态资源，不 import 宿主内部。
+- **分层职责**：外部插件 = 纯 JS/JSON 函数与描述；宿主内部（`nm-core` 插件契约/加载、`nm-runtime`/`nm-console` 的 `FunctionPluginAdapter` Cordis Component 包装）负责生命周期、Cordis 注入/清理、Schema 校验、超时/取消/错误隔离、权限/审计/限流/计费约束、配置/授权/诊断；宿主内部代码仍遵循 Cordis 组件规范，插件不感知 Cordis。
+- **官方插件放置**：仓库根 `plugins/<type>/<name>/`：`providers/`、`tools/`（工具/技能/提示词/MCP）、`monitors/`、`middleware/`；插件类型仍为四类，MCP/搜索/PromptSkill 不是独立类型。每个插件独立包/目录，可纳入 pnpm workspace `plugins/*/*` 统一测试；所有插件（官方/第三方）使用同一契约/宿主包装/权限约束，无特权。
+- **核心包零内置可选能力**：`nm-core`/`nm-console`/`nm-runtime` 只提供插件描述/函数契约、宿主加载/适配、registry、调用入口与通用页面容器，不定义具体工具、技能、提示词、搜索、MCP、默认供应商模板、监控或可选中间件实现；`plugins/` 全部停用/移除后系统仍能启动、配置、路由与基础模型调用。
+- **插件内定义拆分（最小模块原则）**：一个插件可含相关多个定义，但每个工具/技能/提示词/供应商模板独立文件，配置/Schema 按能力域拆文件，`plugin.json` 只做声明聚合、`index.js` 只导出/转导出；禁止单文件堆大量定义与配置（遵循 3.1）。不相关能力拆独立插件；不按“一个外部服务一个插件包”或“一条提示词一个插件包”机械拆分。
+- **MCP 插件**：核心不内置 MCP 宿主；通用接入放 `plugins/tools/mcp-connector/`，需要特殊鉴权/精选工具/领域提示词时才拆 `mcp-<name>/`；通过动态能力函数 `listHandler`/`invokeHandler` 将 MCP tools/prompts 映射到宿主 `tools`/`promptSkills` 注册表，配置/授权走 `setup`/`auth`，不新增核心表/接口。
+- **安装/配置/授权**：宿主 PluginManager 支持本地目录/NPM/Git 固定 tag/tgz 安装（安装到宿主插件目录，校验 manifest/入口导出/Schema/摘要/签名）；状态 `INSTALLED → NEEDS_CONFIG → NEEDS_AUTH → AUTHORIZING → READY/ERROR` 存 `nm_plugin_instance`；密钥/Token 存 SecretStore/加密列，日志/响应/页面不回显明文；OAuth 由宿主校验 state、redirect 白名单、PKCE；配置/授权/启停写框架审计；插件代码不热替换（重新加载适配器或重启）。
+- **插件执行约束**：宿主包装层统一 Schema 校验、超时/取消、有界队列/Observer 丢弃计数、错误隔离、权限/配额/审计/脱敏；插件不得绕过鉴权/限流/计费/审计。
+- **测试**：函数式插件可脱离宿主用 Node 直接单测（纯函数 + mock ctx）；宿主侧测 manifest/Schema 校验、函数导出匹配、激活/停用清理、超时/取消/异常隔离、配置/授权状态、资源码、页面声明；命名冲突（禁止覆盖官方/已有插件，第三方 `<plugin>/<name>`）；无需 SDK 的纯 JS 示例插件通过加载/卸载测试。
 
 ## 7. 安全与日志规范（开发视角）
 
@@ -213,12 +213,12 @@ pnpm exec comlino extension explain packages/nm-console
 ### 9.3 新功能交付检查清单
 
 - [ ] 文件粒度：新增/改动文件满足 3.1 阈值（单文件 ≤ 300 行、单方法 ≤ 50 行、一文件一实现类/一路由），超限已拆分
-- [ ] 可选能力边界：工具/技能/提示词/搜索/MCP 等功能以 `plugins/` 独立插件交付，未写入 `nm-core`/`nm-console`/`nm-runtime` 包内；插件内定义/配置按文件拆分、入口只聚合；移除插件不影响核心运行
+- [ ] 可选能力边界：工具/技能/提示词/搜索/MCP 等功能以 `plugins/` 函数式插件交付（`plugin.json` + 标准函数 + JSON Schema），未写入 `nm-core`/`nm-console`/`nm-runtime` 包内；插件不依赖宿主/Cordis/Comlino；插件内定义/配置按文件拆分、入口只声明/转导出；移除插件不影响核心运行
 - [ ] 设计文档（本目录对应文档）已更新并评审
 - [ ] 包/feature 目录骨架完整（feature-first）
 - [ ] Cordis component/extension 装配与清理正确
 - [ ] 端点：ApiRegistry、access/schema/resource、错误码、审计、快照刷新（`snapshotHash`）
-- [ ] 数据：实体/仓储/服务/迁移（SQLite 开发 + MySQL 生产）/索引
+- [ ] 数据：实体/仓储/服务/迁移（SQLite 单机/快速启动 + MySQL 多实例生产）/索引
 - [ ] 前端：页面 YAML、客户端组件/样式/文案、权限声明、空态/loading
 - [ ] 测试：单元/契约/集成/权限/浏览器验收通过
 - [ ] 观测：指标/日志/Trace 接入，无敏感信息

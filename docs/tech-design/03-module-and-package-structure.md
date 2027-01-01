@@ -11,7 +11,7 @@
 1. **feature-first**：按业务域（provider、model、route、access、ops、stats、settings、monitor、plugin 等；用户/角色/登录日志/审计不建业务域，复用 Comlino 框架）组织目录，禁止全局 `components/`、`endpoints/`、`pages/`、`services/` 大桶。
 2. **依赖单向**：`apps/* → nm-console / nm-runtime → nm-core → @comlino/*`；`nm-console` 与 `nm-runtime` 互不依赖、互相禁止 import。
 3. **领域与传输分离**：`nm-core` 不依赖 Fastify/Pactor/React/HTTP；实体只做持久化；Model 不可变、realm/transport-neutral；Service 拥规则/事务/编排；VO/Mapper 只在端点边界。
-4. **内部 Cordis + 对外函数式插件**：平台扩展（`nm-console`/`nm-runtime`）以 Cordis Component / Comlino Extension 交付；可选能力插件放 `plugins/`，对外是标准函数 + `plugin.json` 描述文件（不依赖 Cordis/Comlino/Nexmux），由宿主 `FunctionPluginAdapter` 包装为内部 Cordis Component；插件实现不进入核心包。目标阶段只保留 `apps/console` 与 `apps/gateway` 两个应用做组合根/启动壳，不设 `apps/shell` 壳。**所有运行时逻辑与功能都落在 `packages/nm-runtime`；`nm-runtime` 可同时装配进 `apps/gateway` 与 `apps/console`**——`apps/gateway` 只是超轻量启动/配置/监听壳；不部署 gateway 时 `apps/console` 挂载 runtime 后即可对外提供完整 `/v1/**` 能力。
+4. **内部 Cordis + 对外函数式插件**：平台扩展（`nm-console`/`nm-runtime`）以 Cordis Component / Comlino Extension 交付；可选能力插件放 `plugins/`，对外是标准函数 + `manifest.yaml` 描述文件（不依赖 Cordis/Comlino/Nexmux），由宿主 `FunctionPluginAdapter` 包装为内部 Cordis Component；插件实现不进入核心包。目标阶段只保留 `apps/console` 与 `apps/gateway` 两个应用做组合根/启动壳，不设 `apps/shell` 壳。**所有运行时逻辑与功能都落在 `packages/nm-runtime`；`nm-runtime` 可同时装配进 `apps/gateway` 与 `apps/console`**——`apps/gateway` 只是超轻量启动/配置/监听壳；不部署 gateway 时 `apps/console` 挂载 runtime 后即可对外提供完整 `/v1/**` 能力。
 5. **前后端边界清晰**：页面 DSL 与实际模块分离；前端只通过 `/api/d/**`（管理）与 `/v1/**`（运行时）交互；客户端不 import 服务端/Node/`@comlino/*` 内部。
 6. **最小模块粒度**：一个文件一个清晰职责（一文件一 Service/Repository/端点路由），禁止大文件堆多个实现类/定义类；单文件 ≤ 300 行、单方法 ≤ 50 行、单类 ≤ 15 个方法，超限按能力拆分（详见 [12 文档 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。
 
@@ -27,8 +27,8 @@ nexmux/
 │   ├── nm-console/                # 管理面扩展：/api/d/** + Pactor 页面/组件 + 资源目录
 │   ├── nm-runtime/                # 数据面扩展：/v1/** 网关管线 + 协议适配 + 策略 + 遥测
 │   ├── plugin-sdk/                # @nexmux/plugin-sdk（可选开发辅助）：类型定义/本地校验/测试/CLI；插件运行时零依赖
-│   └── nm-plugin-*/               # 可选：第三方/官方函数式插件包（plugin.json + 函数入口 + schemas）
-├── plugins/                        # 官方插件目录（独立函数式插件包；plugin.json + JS 函数入口；不编入核心包）
+│   └── nm-plugin-*/               # 可选：第三方/官方函数式插件包（manifest.yaml + 函数入口 + schemas）
+├── plugins/                        # 官方插件目录（独立函数式插件包；manifest.yaml + JS 函数入口；不编入核心包）
 │   ├── README.md                  # 插件目录规范/类型说明/打包与启用方式
 │   ├── providers/                 # 供应商类插件（协议适配 + 供应商库模板；含订阅/OAuth 授权型供应商）
 │   │   └── default-providers/     # 官方默认供应商插件：一个插件内含多个常用供应商模板/适配器（不按供应商拆插件）
@@ -54,14 +54,14 @@ nexmux/
 
 ### 2.1 官方插件目录 `plugins/` 规范
 
-- **定位**：`plugins/` 存放官方/第三方可选**函数式插件包**（不编入 `nm-core`/`nm-console`/`nm-runtime` 核心包；不要求 Comlino Extension 四文件）；每个插件目录以 `plugin.json` 描述 + ESM 函数入口 + JSON Schema 交付，由宿主 PluginManager/FunctionPluginAdapter 封装为内部 Cordis Component 后加载。插件作者不依赖 Cordis/Comlino/Nexmux 包；`@nexmux/plugin-sdk` 仅作可选开发辅助。
+- **定位**：`plugins/` 存放官方/第三方可选**函数式插件包**（不编入 `nm-core`/`nm-console`/`nm-runtime` 核心包；不要求 Comlino Extension 四文件）；每个插件目录以一个 `manifest.yaml`（YAML，不使用 JSON）描述 + 可选 ESM 函数入口 + YAML Schema 文件交付，由宿主 PluginManager/FunctionPluginAdapter 封装为内部 Cordis Component 后加载。插件作者不依赖 Cordis/Comlino/Nexmux 包；`@nexmux/plugin-sdk` 仅作可选开发辅助。
 - **核心包零内置可选能力**：`nm-core` 只提供 `Tool`/`PromptSkill`/`ProviderTemplate` 等插件契约与 registry；`nm-console`/`nm-runtime` 只提供调用入口、插件中心/页面宿主与执行管线；**不在任何 package 中定义具体工具、技能、提示词、搜索、MCP、默认供应商模板、监控或可选中间件实现**。停用/删除 `plugins/` 下全部插件后，核心仍可启动、管理配置、路由与基础模型调用，仅对应插件能力目录为空/不可用（验收需覆盖）。
-- **工具/技能/提示词/MCP 插件拆分（按实际边界，不机械套示例）**：插件类型仍是四类，MCP/搜索/PromptSkill 不是独立插件类型，均归入 tool-skill 类型插件；搜索、MCP 接入、Prompt 技能主题包按能力域与维护边界拆包放 `plugins/tools/<name>/`；一个插件可包含相关多个工具/技能/提示词，但每个定义独立函数/文件（如 `tools/search.js`、`prompts/code-review.md`、`mcp/client.js`），配置/JSON Schema 按能力域拆文件，`plugin.json` 只做声明聚合（`index.js` 仅导出/转导出）；禁止单文件堆叠大量定义与配置（遵循 [12 开发规范 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。不要“一服务一插件”或“一条提示词一插件”。
+- **工具/技能/提示词/MCP 插件拆分（按实际边界，不机械套示例）**：插件类型仍是四类，MCP/搜索/PromptSkill 不是独立插件类型，均归入 tool-skill 类型插件；搜索、MCP 接入、Prompt 技能主题包按能力域与维护边界拆包放 `plugins/tools/<name>/`；一个插件可包含相关多个工具/技能/提示词，但每个定义独立函数/文件（如 `tools/search.js`、`prompts/code-review.md`、`mcp/client.js`），配置/JSON Schema 按能力域拆文件，`manifest.yaml` 只做声明聚合（`index.js` 仅导出/转导出）；禁止单文件堆叠大量定义与配置（遵循 [12 开发规范 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。不要“一服务一插件”或“一条提示词一插件”。
 - **MCP 功能插件**：核心不内置 MCP 宿主；默认用通用 `plugins/tools/mcp-connector/`（一个插件可配置多个 MCP Server，stdio/HTTP+SSE/Streamable HTTP）把 MCP tools/prompts 动态映射注册为平台 `Tool`/`PromptSkill`；只有需要特殊鉴权、精选工具集或领域提示词时才另拆 `plugins/tools/mcp-<name>/`。连接配置/认证走插件 `setup`/`auth`，不新增核心表。
 - **按类型分目录**：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能，可按需附带页面/插槽）、`monitors/`（监控）、`middleware/`（中间件）；页面不是独立类型，任何插件有需要都可声明页面/插槽贡献；一个插件同时具备多类能力时以主要类型归档（如隐私搜索放 `tools/`，同时声明 tool + page/slot + 可选 monitor）。
-- **供应商插件可含多个供应商**：一个供应商插件在 `plugin.json` 中声明多个 `providers.templates` 数据和可选 `providers.adapters` 函数；官方默认供应商库放 `plugins/providers/default-providers/`，内含市面常用模型供应商模板（OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、智谱、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等）与所需适配器函数，**不按供应商逐个拆插件**；模板按供应商拆数据文件（如 `providers/openai.json`），`index.js`/`plugin.json` 只聚合声明。
-- **工程结构**（每个插件一致，最小）：`plugin.json`（必需描述）、`index.js`/`.mjs`（ESM 入口导出标准函数）、`schemas/`（JSON Schema）、`prompts/`/`providers/`（数据/模板可选）、`test/`；`package.json` 仅 npm 分发/自身依赖需要时添加；**不需要** `extension.yaml`/`pactor.module.json`/`resource-catalog.yaml`，也不需要 Cordis/Comlino/Nexmux 构建器。
-- **workspace/安装**：根 `pnpm-workspace.yaml` 可纳入 `plugins/*/*` 便于统一测试（非必须）；插件安装由宿主 PluginManager 支持本地目录/NPM/Git tag/tgz → 复制到宿主插件目录并校验 `plugin.json`/入口导出/Schema/摘要/签名；配置与授权存 `nm_plugin_instance`/SecretStore，初始未配置状态 `NEEDS_CONFIG`/`NEEDS_AUTH`；`config/extensions.*.yaml` 仍用于平台扩展（nm-console/nm-runtime）期望状态，不再要求插件使用 Comlino Extension 制品。
+- **供应商插件可含多个供应商**：一个供应商插件在 `manifest.yaml` 中声明多个 `providers.templates` 数据和可选 `providers.adapters` 函数；官方默认供应商库放 `plugins/providers/default-providers/`，内含市面常用模型供应商模板（OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、智谱、豆包/火山方舟、OpenRouter、Azure OpenAI、Ollama、OpenAI-Compatible 等）与所需适配器函数，**不按供应商逐个拆插件**；模板按供应商拆数据文件（如 `providers/openai.yaml`），`index.js`/`manifest.yaml` 只聚合声明。
+- **工程结构**（每个插件一致，最小）：`manifest.yaml`（唯一必需 manifest，YAML）、`index.js`/`.mjs`（有函数能力时的 ESM 入口）、`schemas/*.yaml`（标准 Schema，YAML）、`prompts/`/`providers/`（数据/模板可选）、`test/`；`package.json` 仅 npm 分发/自身依赖需要时添加；**不需要** `extension.yaml`/`pactor.module.json`/`resource-catalog.yaml`，也不需要 Cordis/Comlino/Nexmux 构建器。
+- **workspace/安装**：根 `pnpm-workspace.yaml` 可纳入 `plugins/*/*` 便于统一测试（非必须）；插件安装由宿主 PluginManager 支持本地目录/NPM/Git tag/tgz → 复制到宿主插件目录并校验 `manifest.yaml`/入口导出/Schema/摘要/签名；配置与授权存 `nm_plugin_instance`/SecretStore，初始未配置状态 `NEEDS_CONFIG`/`NEEDS_AUTH`；`config/extensions.*.yaml` 仍用于平台扩展（nm-console/nm-runtime）期望状态，不再要求插件使用 Comlino Extension 制品。
 - **与第三方插件一致**：官方插件不得绕过鉴权/审计/计费/指标规范；可被用户停用/卸载（按扩展生命周期）。
 
 ### 2.2 `nm-runtime` 双挂载与部署形态
@@ -247,13 +247,13 @@ packages/plugin-sdk/                  # 可选开发辅助（dev only，插件�
 ├── package.json                      # @nexmux/plugin-sdk
 ├── src/
 │   ├── types.ts                      # PluginFunction/PluginContext/Manifest/能力函数的 TS 类型（纯类型）
-│   ├── validate.ts                   # 本地校验 plugin.json / JSON Schema（可选）
+│   ├── validate.ts                   # 本地校验 manifest.yaml / JSON Schema（可选）
 │   ├── testing.ts                    # 本地 mock ctx + 函数单测辅助（可选）
 │   └── cli/                          # 可选 nexmux-plugin init/validate/test（不生成 Comlino 四文件）
 └── test/
 
 packages/nm-core/src/plugin/          # 插件契约与宿主加载契约（运行时代码，宿主内部）
-├── manifest.ts                       # plugin.json 类型校验（apiVersion/id/版本/entry）
+├── manifest.ts                       # manifest.yaml 解析/结构校验（YAML；apiVersion/id/版本/entry/能力/Schema 引用）
 ├── contracts.ts                      # 四类能力标准函数签名与输入输出类型
 ├── loader.ts                         # PluginLoader（读取描述/入口/导出函数校验/Schema 编译）
 └── adapter.ts                        # FunctionPluginAdapter 契约（Cordis Component 封装由 runtime/console 宿主实现）
@@ -264,7 +264,7 @@ packages/nm-console/src/server/plugin/# 插件中心/配置/授权/诊断端点�
 
 - `nm-core` 只定义函数插件描述/契约/校验与宿主加载契约，不把 Cordis 类型暴露到插件侧；Cordis Component 包装、配置/授权/清理、内部注册表都在宿主包内实现。
 - `plugins/*` 插件运行时不需要 `@nexmux/plugin-sdk` 或任何宿主包；可不带 `package.json` 直接用 Node ESM 运行；SDK 仅用于可选类型提示/本地测试/CLI，不承载宿主运行时逻辑。
-- 插件安装由宿主 PluginManager 完成（本地目录/NPM/Git tag/tgz → 校验 `plugin.json`、入口导出、JSON Schema、摘要/签名 → 本地插件目录 + `nm_plugin_instance`）；不要求 Comlino Extension 生命周期，不生成/依赖 `extension.yaml` 等四文件；平台扩展（`nm-console`/`nm-runtime`）仍走 Comlino Extension。
+- 插件安装由宿主 PluginManager 完成（本地目录/NPM/Git tag/tgz → 校验 `manifest.yaml`、入口导出、JSON Schema、摘要/签名 → 本地插件目录 + `nm_plugin_instance`）；不要求 Comlino Extension 生命周期，不生成/依赖 `extension.yaml` 等四文件；平台扩展（`nm-console`/`nm-runtime`）仍走 Comlino Extension。
 
 ## 6. Pactor 前端模块与前端的目录归属
 

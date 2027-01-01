@@ -14,7 +14,7 @@
 1. 在一个仓库内清晰分层：**领域核心**、**管理面 Console**、**数据面 Runtime Gateway**、**运行壳**，各自可独立演进、独立测试、独立扩展。
 2. 管理面配置与数据面执行解耦：配置写入不进入调用热路径，运行时通过不可变快照完成路由、鉴权、限流、熔断与协议转换。
 3. 运行时具备生产级治理能力：流式调用、Failover、重试、超时、熔断、限流、配额、并发隔离、可观测、可审计。
-4. 插件化可扩展：支持四类插件（供应商含订阅授权、工具/技能/提示词/MCP、监控、中间件）；**插件对外采用函数式契约**——只需 `plugin.json` 描述文件 + 固定签名的标准函数 + JSON Schema/入参出参描述，不依赖 Cordis/Comlino/Nexmux 内部包或必装 SDK；宿主内部仍用 Cordis Component 将插件封装装配（`PluginLoader`/`FunctionPluginAdapter`），统一配置/授权（OAuth/API Key）/资源码/诊断/清理。插件既能扩展后端能力（工具/提示词技能/MCP/搜索、监控采集、中间件、供应商适配），也能按需声明可选页面/插槽；页面不是单独插件类型；不修改核心。
+4. 插件化可扩展：支持四类插件（供应商含订阅授权、工具/技能/提示词/MCP、监控、中间件）；**插件对外采用函数式契约**——只需 `manifest.yaml` 描述文件 + 固定签名的标准函数 + JSON Schema/入参出参描述，不依赖 Cordis/Comlino/Nexmux 内部包或必装 SDK；宿主内部仍用 Cordis Component 将插件封装装配（`PluginLoader`/`FunctionPluginAdapter`），统一配置/授权（OAuth/API Key）/资源码/诊断/清理。插件既能扩展后端能力（工具/提示词技能/MCP/搜索、监控采集、中间件、供应商适配），也能按需声明可选页面/插槽；页面不是单独插件类型；不修改核心。
 5. 管理端统一采用 Comlino + Pactor 基础框架，沿用 Cordis 插件/扩展、ApiRegistry、Pactor DSL/Module、资源码与四层鉴权规范；用户/角色/登录日志/操作审计直接复用 Comlino Identity/IAM/Audit/LoginAudit，不在 Nexmux 重复定义。
 6. 提供明确的阶段落地路径：第一阶段页面 + Mock → 领域核心与运行时真实化 → 监控/日志/计费 → 插件体系 → 生产化 Console/Gateway 两应用（无 shell 壳）。
 7. **默认供应商库插件化、系统初始不预置供应商**：全新安装的 `nm_provider*` 表为空（迁移/启动不 seeding）；市面常用模型供应商定义由官方默认供应商插件 `plugins/providers/default-providers/` 以插件形式提供，**一个插件可包含多个供应商模板（`ProviderTemplate`）与所需适配器**，不按供应商逐个拆插件；用户从模板创建后才产生供应商实例。
@@ -101,7 +101,7 @@ flowchart TB
 | 管理面 Console | `apps/console`（Comlino Admin realm） | 当前第一阶段由过渡壳 `apps/shell` 承载 | 页面 DSL/静态资源 hosting、`/api/d/**` 管理 API、登录/IAM/审计（复用框架）、插件页面/插槽注册、调用 Runtime 快照构建；**可选挂载 `nm-runtime`（单应用部署时不部署 gateway，同时对外提供 `/v1/**`/`/metrics`）** | `nm-console`、`nm-core`、可选 `nm-runtime`（`plugin-sdk` 仅开发期可选） |
 | 数据面 Gateway | `apps/gateway`（超轻量壳） | 当前第一阶段由过渡壳 `apps/shell` 同时装配（占位） | **仅组合根/启动壳**：加载配置、扩展期望状态与装配 `nm-runtime`、管理监听/进程生命周期；不写业务逻辑（`/v1/**`、路由、协议适配、限流、计费、遥测、插件执行等全部在 `nm-runtime`） | `nm-runtime`、`nm-core` |
 | 领域核心 | `packages/nm-core`（库包，无 HTTP/UI） | 当前仅 README 占位 | 实体/仓储接口/服务/领域模型/插件契约/快照/计费/迁移 | `@comlino/*`（类型与基础库） |
-| 插件宿主/官方插件/第三方插件 | `packages/nm-core`（插件契约/加载）、`nm-runtime`/`nm-console`（Cordis 适配/插件中心）、`plugins/*/*`、可选 `packages/plugin-sdk` | 未创建 | **外部函数式插件**：`plugin.json` + ESM 函数入口 + JSON Schema，不依赖 Cordis/Comlino/Nexmux；宿主 `PluginLoader`/`FunctionPluginAdapter` 封装成内部 Cordis Component 注册到内部 registry；`plugins/` 按 providers/tools/monitors/middleware 放官方可选插件（页面可选）；`default-providers` 单插件含多供应商模板/适配器；核心只保留契约/registry/调用入口，不内置具体工具/技能/提示词/MCP/搜索实现；`plugin-sdk` 仅可选开发辅助 | `nm-core` 插件契约；插件包无宿主依赖 |
+| 插件宿主/官方插件/第三方插件 | `packages/nm-core`（插件契约/加载）、`nm-runtime`/`nm-console`（Cordis 适配/插件中心）、`plugins/*/*`、可选 `packages/plugin-sdk` | 未创建 | **外部函数式插件**：`manifest.yaml` + ESM 函数入口 + JSON Schema，不依赖 Cordis/Comlino/Nexmux；宿主 `PluginLoader`/`FunctionPluginAdapter` 封装成内部 Cordis Component 注册到内部 registry；`plugins/` 按 providers/tools/monitors/middleware 放官方可选插件（页面可选）；`default-providers` 单插件含多供应商模板/适配器；核心只保留契约/registry/调用入口，不内置具体工具/技能/提示词/MCP/搜索实现；`plugin-sdk` 仅可选开发辅助 | `nm-core` 插件契约；插件包无宿主依赖 |
 
 > **目标阶段应用只保留 `apps/console` 与 `apps/gateway`（不设 `apps/shell` 壳）**：`nm-runtime` 是完整、可独立装配的运行时包，可同时挂载在 `apps/gateway` 与 `apps/console`；`apps/gateway` 只是超轻量的启动/装配壳，所有运行时逻辑都在 `packages/nm-runtime`。使用方式有两种：① 分离式（`apps/console` + `apps/gateway` 独立部署/伸缩）；② 单应用内嵌式（只部署 `apps/console`，在同一应用/进程内装配 `nm-runtime`，对外同时提供 `/api/d/**` 与 `/v1/**`，不部署 gateway 功能仍完整）。过渡时业务包代码不搬动，仅替换组合根与配置/入口，随后移除过渡壳；当前阶段禁止在 `apps/shell` 中写业务逻辑。
 
@@ -276,9 +276,9 @@ interface ConfigSnapshot {
 | 运行时装配 | `nm-runtime` 包含全部运行时逻辑，作为可装配组件/preset 同时支持 `apps/gateway`（独立数据面）与 `apps/console`（单应用内嵌）；`apps/gateway` 仅超轻量启动/组合壳 | 业务能力不散落在应用壳；一套运行时实现/测试覆盖两种部署形态；Console 不部署 gateway 时可对外完整提供运行时 API | 应用需支持按配置选择是否装配 runtime；内嵌模式快照源/生命周期需与 Console 进程协调（进程内快照源或内部接口） |
 | 配置一致性 | 版本化不可变快照 + `snapshotHash` 条件轮询/事件 | 热路径零 DB 查询；原子切换；不设 `config_revision` 表，避免全局修订号与并发写编号瓶颈 | 需要确定性 SnapshotBuilder、缓存失效与差异诊断能力 |
 | 前后端边界 | Pactor 页面 DSL + 管理 API；Runtime 独立 `/v1/**` | 遵循基础框架；管理页面与运行时隔离 | 两套 API 契约需分别维护与测试 |
-| 插件模型 | 对外函数式插件契约（`plugin.json` + 标准函数 + JSON Schema）；宿主内部用 Cordis Component 适配包装并注册内部 registry | 插件零宿主依赖、易开发/测试/独立分发；宿主继续复用 Cordis 生命周期/清理/配置授权/诊断；核心零内置可选能力 | 插件为受信进程内代码（非沙箱），需宿主校验/超时/熔断/审计；适配层需维护 Schema 与函数契约版本 |
+| 插件模型 | 对外函数式插件契约（`manifest.yaml` + 标准函数 + JSON Schema）；宿主内部用 Cordis Component 适配包装并注册内部 registry | 插件零宿主依赖、易开发/测试/独立分发；宿主继续复用 Cordis 生命周期/清理/配置授权/诊断；核心零内置可选能力 | 插件为受信进程内代码（非沙箱），需宿主校验/超时/熔断/审计；适配层需维护 Schema 与函数契约版本 |
 | 默认供应商库 | 系统初始不预置任何供应商；`plugins/providers/default-providers/` 插件内聚合多个常用供应商模板（`ProviderTemplate`）与所需 `ProviderAdapter`，用户按需从模板创建 `nm_provider` 实例 | 初始数据干净；模板随插件可版本化/停用/升级；一个插件多供应商避免插件碎片化 | 模板不落库，仅插件注册表；模板 code 需全局唯一与命名空间约束；插件停用时已建实例保留但不可用需诊断 |
-| 工具/技能/提示词/MCP | 核心包不内置具体实现；全部以 tool-skill 类型函数式插件放 `plugins/tools/*`（搜索、MCP 接入、Prompt 技能、常用工具等），`plugin.json` + 标准函数 + JSON Schema，通过 `Tool`/`PromptSkill` registry 注册；**MCP/PromptSkill/搜索均不是独立插件类型**；插件内一工具/技能/提示词一文件、配置拆文件、入口只聚合 | 核心保持稳定最小；插件零宿主/Cordis/Comlino 依赖，易开发/单测/替换；移除插件不影响系统运行，灵活性强；避免类型膨胀与插件碎片化 | 需要宿主 PluginLoader/FunctionPluginAdapter、配置/授权、发现与诊断机制；插件受信进程内非沙箱；插件内定义需按最小模块原则拆分避免大文件；MCP 外部连接需统一超时/清理/安全约束 |
+| 工具/技能/提示词/MCP | 核心包不内置具体实现；全部以 tool-skill 类型函数式插件放 `plugins/tools/*`（搜索、MCP 接入、Prompt 技能、常用工具等），`manifest.yaml` + 标准函数 + JSON Schema，通过 `Tool`/`PromptSkill` registry 注册；**MCP/PromptSkill/搜索均不是独立插件类型**；插件内一工具/技能/提示词一文件、配置拆文件、入口只聚合 | 核心保持稳定最小；插件零宿主/Cordis/Comlino 依赖，易开发/单测/替换；移除插件不影响系统运行，灵活性强；避免类型膨胀与插件碎片化 | 需要宿主 PluginLoader/FunctionPluginAdapter、配置/授权、发现与诊断机制；插件受信进程内非沙箱；插件内定义需按最小模块原则拆分避免大文件；MCP 外部连接需统一超时/清理/安全约束 |
 | 可观测 | Pino + prom-client + HdrHistogramJS + OTel trace 兼容 | 指定选型；日志/指标/实时直方图覆盖 | 指标标签基数治理要求高 |
 | 治理库 | Cockatiel + P-Queue + rate-limiter-flexible | 分治：韧性策略/排队/限流配额 | 多库组合需统一抽象与测试 |
 | 模型目录与选路 | 不建逻辑模型/ModelCatalog 表；`nm_provider_model` 即供应商模型目录，按 `model_family` 聚合为只读目录视图；路由成员直接引用 `providerModelId` | 选路只有路由一层，避免路由与逻辑模型两级选路重复；供应商目录与可调用实例一致 | 跨供应商同型号统一展示/默认参数靠 `model_family` 约定与模板，不保存全局主数据 |

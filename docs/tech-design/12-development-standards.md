@@ -149,13 +149,13 @@ pnpm exec comlino extension explain packages/nm-console
 ## 6. 扩展/插件开发规范
 
 - **两类交付物区分**：平台扩展（`nm-console`/`nm-runtime` 等）仍按 Comlino 扩展规范（四文件、Cordis Component、Pactor Module、`comlino generate extension`/`pactor-module`）；可选能力插件（`plugins/` 或第三方插件包）采用**函数式插件契约**，不需要 Comlino Extension、Cordis Component、`@nexmux/plugin-sdk` 或任何宿主包依赖。
-- **函数式插件包结构（必需/可选）**：`plugin.json`（描述文件：`apiVersion`/`id`/`version`/`entry`/`capabilities`/`configSchema`/`setup`/`auth`/可选 `ui`）；入口 ESM 文件（导出标准函数 `(input, ctx) => output`，可为 `.js`/`.mjs`，TS 自行编译）；`schemas/`（JSON Schema：入参/出参/config）；可选模板/提示词/数据文件与 `test/`。不需要 `extension.yaml`/`pactor.module.json`/`resource-catalog.yaml`/`nexmux.plugin.ts`。
-- **插件代码约束**：不 import `@nexmux/*`、`@comlino/*`、Cordis、宿主内部或应用代码；输入/输出只用 JSON-like 普通数据；入参/出参必须由 `plugin.json` 声明的 JSON Schema 描述并由宿主校验；尊重 `ctx.signal`；错误用普通 Error（可选 `code`）；不直接访问数据库/仓储/其他插件状态；不读取未声明 secret；有状态的连接/定时器在 `activate(ctx)`/`deactivate(ctx)` 中创建/清理（`ctx.state` 保存实例状态）；不依赖全局单例。
-- **能力与描述文件保持最小**：插件只声明真实需要的四类能力（`providers` / `tools`+`promptSkills` / `monitors` / `middleware`）；资源码由宿主按 `nexmux.plugin.<id>:view|invoke|manage` 自动注册；配置/授权由宿主 `plugin.json` 的 `configSchema`/`setup`/`auth` 渲染与保存（落 `nm_plugin_instance`/SecretStore），插件不自定义配置表/授权表；页面/插槽只通过可选 `ui` 声明静态资源，不 import 宿主内部。
-- **分层职责**：外部插件 = 纯 JS/JSON 函数与描述；宿主内部（`nm-core` 插件契约/加载、`nm-runtime`/`nm-console` 的 `FunctionPluginAdapter` Cordis Component 包装）负责生命周期、Cordis 注入/清理、Schema 校验、超时/取消/错误隔离、权限/审计/限流/计费约束、配置/授权/诊断；宿主内部代码仍遵循 Cordis 组件规范，插件不感知 Cordis。
+- **函数式插件包结构（必需/可选）**：`manifest.yaml`（描述文件：`apiVersion`/`id`/`version`/`entry`/`capabilities`/`configSchema`/`setup`/`auth`/可选 `ui`）；入口 ESM 文件（导出标准函数 `(input, ctx) => output`，可为 `.js`/`.mjs`，TS 自行编译）；`schemas/*.yaml`（标准 Schema，YAML：入参/出参/config）；可选模板/提示词/数据文件与 `test/`。不需要 `extension.yaml`/`pactor.module.json`/`resource-catalog.yaml`/`nexmux.plugin.ts`。
+- **插件代码约束**：不 import `@nexmux/*`、`@comlino/*`、Cordis、宿主内部或应用代码；输入/输出只用 JSON-like 普通数据；入参/出参必须由 `manifest.yaml` 声明的标准 Schema（YAML 表达）描述并由宿主校验；尊重 `ctx.signal`；错误用普通 Error（可选 `code`）；不直接访问数据库/仓储/其他插件状态；不读取未声明 secret；有状态的连接/定时器在 `activate(ctx)`/`deactivate(ctx)` 中创建/清理（`ctx.state` 保存实例状态）；不依赖全局单例。
+- **能力与描述文件保持最小**：插件只声明真实需要的四类能力（`providers` / `tools`+`promptSkills` / `monitors` / `middleware`）；资源码由宿主按 `nexmux.plugin.<id>:view|invoke|manage` 自动注册；配置/授权由宿主 `manifest.yaml` 的 `configSchema`/`setup`/`auth` 渲染与保存（落 `nm_plugin_instance`/SecretStore），插件不自定义配置表/授权表；页面/插槽只通过可选 `ui` 声明静态资源，不 import 宿主内部。
+- **分层职责**：外部插件 = 纯 JS 函数与 `manifest.yaml`/YAML Schema；宿主内部（`nm-core` 插件契约/加载、`nm-runtime`/`nm-console` 的 `FunctionPluginAdapter` Cordis Component 包装）负责生命周期、Cordis 注入/清理、Schema 校验、超时/取消/错误隔离、权限/审计/限流/计费约束、配置/授权/诊断；宿主内部代码仍遵循 Cordis 组件规范，插件不感知 Cordis。
 - **官方插件放置**：仓库根 `plugins/<type>/<name>/`：`providers/`、`tools/`（工具/技能/提示词/MCP）、`monitors/`、`middleware/`；插件类型仍为四类，MCP/搜索/PromptSkill 不是独立类型。每个插件独立包/目录，可纳入 pnpm workspace `plugins/*/*` 统一测试；所有插件（官方/第三方）使用同一契约/宿主包装/权限约束，无特权。
 - **核心包零内置可选能力**：`nm-core`/`nm-console`/`nm-runtime` 只提供插件描述/函数契约、宿主加载/适配、registry、调用入口与通用页面容器，不定义具体工具、技能、提示词、搜索、MCP、默认供应商模板、监控或可选中间件实现；`plugins/` 全部停用/移除后系统仍能启动、配置、路由与基础模型调用。
-- **插件内定义拆分（最小模块原则）**：一个插件可含相关多个定义，但每个工具/技能/提示词/供应商模板独立文件，配置/Schema 按能力域拆文件，`plugin.json` 只做声明聚合、`index.js` 只导出/转导出；禁止单文件堆大量定义与配置（遵循 3.1）。不相关能力拆独立插件；不按“一个外部服务一个插件包”或“一条提示词一个插件包”机械拆分。
+- **插件内定义拆分（最小模块原则）**：一个插件可含相关多个定义，但每个工具/技能/提示词/供应商模板独立文件，配置/Schema 按能力域拆文件，`manifest.yaml` 只做声明聚合、`index.js` 只导出/转导出；禁止单文件堆大量定义与配置（遵循 3.1）。不相关能力拆独立插件；不按“一个外部服务一个插件包”或“一条提示词一个插件包”机械拆分。
 - **MCP 插件**：核心不内置 MCP 宿主；通用接入放 `plugins/tools/mcp-connector/`，需要特殊鉴权/精选工具/领域提示词时才拆 `mcp-<name>/`；通过动态能力函数 `listHandler`/`invokeHandler` 将 MCP tools/prompts 映射到宿主 `tools`/`promptSkills` 注册表，配置/授权走 `setup`/`auth`，不新增核心表/接口。
 - **安装/配置/授权**：宿主 PluginManager 支持本地目录/NPM/Git 固定 tag/tgz 安装（安装到宿主插件目录，校验 manifest/入口导出/Schema/摘要/签名）；状态 `INSTALLED → NEEDS_CONFIG → NEEDS_AUTH → AUTHORIZING → READY/ERROR` 存 `nm_plugin_instance`；密钥/Token 存 SecretStore/加密列，日志/响应/页面不回显明文；OAuth 由宿主校验 state、redirect 白名单、PKCE；配置/授权/启停写框架审计；插件代码不热替换（重新加载适配器或重启）。
 - **插件执行约束**：宿主包装层统一 Schema 校验、超时/取消、有界队列/Observer 丢弃计数、错误隔离、权限/配额/审计/脱敏；插件不得绕过鉴权/限流/计费/审计。
@@ -213,7 +213,7 @@ pnpm exec comlino extension explain packages/nm-console
 ### 9.3 新功能交付检查清单
 
 - [ ] 文件粒度：新增/改动文件满足 3.1 阈值（单文件 ≤ 300 行、单方法 ≤ 50 行、一文件一实现类/一路由），超限已拆分
-- [ ] 可选能力边界：工具/技能/提示词/搜索/MCP 等功能以 `plugins/` 函数式插件交付（`plugin.json` + 标准函数 + JSON Schema），未写入 `nm-core`/`nm-console`/`nm-runtime` 包内；插件不依赖宿主/Cordis/Comlino；插件内定义/配置按文件拆分、入口只声明/转导出；移除插件不影响核心运行
+- [ ] 可选能力边界：工具/技能/提示词/搜索/MCP 等功能以 `plugins/` 函数式插件交付（`manifest.yaml` + 标准函数 + 标准 Schema），未写入 `nm-core`/`nm-console`/`nm-runtime` 包内；插件不依赖宿主/Cordis/Comlino；插件内定义/配置按文件拆分、入口只声明/转导出；移除插件不影响核心运行
 - [ ] 设计文档（本目录对应文档）已更新并评审
 - [ ] 包/feature 目录骨架完整（feature-first）
 - [ ] Cordis component/extension 装配与清理正确

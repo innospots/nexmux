@@ -11,11 +11,11 @@
 1. **插件是核心之外的可选能力**：供应商模板/适配、工具、Prompt 技能、MCP 接入、监控扩展、可选中间件等全部以插件形式放在 `plugins/` 下的独立插件包中；`packages/nm-core`/`nm-console`/`nm-runtime` 只保留契约、registry、调用入口与通用页面容器。停用/删除全部插件后核心仍可启动、配置、路由与基础模型调用。
 2. **插件类型按扩展机制分四类**：**供应商、工具/技能、监控、中间件**；**页面不是独立插件类型**，任何插件可按需声明可选页面/插槽。MCP、搜索、PromptSkill 都不是独立插件类型：MCP 是工具/技能外部接入协议、搜索是工具实现、PromptSkill 是工具/技能类型下的提示词能力形态。
 3. **对外函数式插件契约，内部 Cordis 插件模式**：
-   - **对外（插件作者）**：只写一个 `plugin.json` 描述文件 + 若干标准函数导出文件（可选 JSON Schema 文件）；固定函数签名 `(input, ctx) => output`；**不依赖 Cordis、Comlino、Nexmux 内部包或必装 SDK**，可只用 Node 标准能力独立开发与单测。
+   - **对外（插件作者）**：每个插件只写一个 `manifest.yaml` 描述文件（YAML 语法，不使用 JSON 文件；所有元数据、能力、配置/授权、Schema 结构都在其中或由其中引用）+ 可选的标准函数导出文件；固定函数签名 `(input, ctx) => output`；**不依赖 Cordis、Comlino、Nexmux 内部包或必装 SDK**，可只用 Node 标准能力独立开发与单测。
    - **对内（宿主）**：`nm-core`/`nm-runtime`/`nm-console` 内部仍采用 Cordis 插件/组件模式；宿主 `PluginLoader` + `FunctionPluginAdapter` 读取插件描述与函数，将其封装成内部 Cordis Component，注入生命周期、配置、密钥、日志、指标与清理，再注册到内部注册表。Cordis 只在宿主内部出现，插件作者无感知。
 4. **默认供应商由插件提供**：全新库不写入任何 `nm_provider`/`nm_provider_model`/`nm_provider_credential`，也不建模板表；`plugins/providers/default-providers/` 以插件内多供应商模板/适配器提供常用供应商定义（一个插件可含多个供应商），用户从模板创建后才产生业务表记录。
-5. **安装后配置与授权**：插件声明配置（JSON Schema + `setup` 表单元数据）与授权方式（API Key、OAuth2 授权码/PKCE、设备码等）；宿主插件中心渲染表单/授权按钮，配置/密钥/状态持久化到 `nm_plugin_instance` 与框架 SecretStore，未就绪插件不注册运行时能力。
-6. **安装来源简单**：本地目录 / NPM 包 / Git 固定 tag / tgz；由宿主 PluginManager 校验 `plugin.json`、入口导出、Schema 与摘要/签名后安装到本地插件目录并加载。插件包不需要 Comlino Extension 四文件；平台自身扩展（`nm-console`/`nm-runtime`）仍按 Comlino Extension 生命周期运行。
+5. **安装后配置与授权**：插件在 manifest 中声明配置 Schema（JSON Schema 语义，YAML 表达）+ `setup` 表单元数据与授权方式（API Key、OAuth2 授权码/PKCE、设备码等）；宿主插件中心渲染表单/授权按钮，配置/密钥/状态持久化到 `nm_plugin_instance` 与框架 SecretStore，未就绪插件不注册运行时能力。
+6. **安装来源简单**：本地目录 / NPM 包 / Git 固定 tag / tgz；由宿主 PluginManager 校验 `manifest.yaml`、入口导出、Schema 与摘要/签名后安装到本地插件目录并加载。插件包不需要 Comlino Extension 四文件；平台自身扩展（`nm-console`/`nm-runtime`）仍按 Comlino Extension 生命周期运行。
 7. **运行时最小依赖**：插件体系不引入额外中间件；插件加载、配置、状态、诊断全部使用数据库（SQLite/MySQL）+ 本地文件。
 
 ## 2. 插件包规范（Function Plugin Package）
@@ -25,14 +25,14 @@ plugins/
 ├── README.md
 ├── providers/                               # 供应商类插件（插件包可含多个供应商模板/适配器）
 │   ├── default-providers/                   # 官方默认供应商库（示例）
-│   │   ├── plugin.json                      # 描述文件（必需）
-│   │   ├── index.js                         # 入口：导出标准函数（可只做 re-export）
-│   │   ├── schemas/                         # JSON Schema（config/input/output，可选文件）
+│   │   ├── manifest.yaml                    # 唯一 manifest 描述文件（必需；YAML，不使用 JSON）
+│   │   ├── index.js                         # 入口：导出标准函数（纯数据插件可省略）
+│   │   ├── schemas/                         # 标准 Schema（config/input/output，YAML 文件，可选）
 │   │   └── providers/                       # 内部拆分：每供应商模板/适配器一文件（最小模块原则）
 │   └── subscription-oauth/                  # 特殊授权型供应商插件示例
 ├── tools/                                   # 工具/技能类插件（示例清单，按实际价值确定）
 │   ├── web-search/
-│   │   ├── plugin.json
+│   │   ├── manifest.yaml
 │   │   ├── index.js
 │   │   └── schemas/
 │   ├── privacy-search/
@@ -42,37 +42,44 @@ plugins/
 └── middleware/                              # 中间件类插件（脱敏/提示词/请求变换等）
 ```
 
-### 2.1 `plugin.json`（唯一必需描述文件）
+### 2.1 `manifest.yaml`（唯一必需描述文件，YAML）
 
-```json
-{
-  "apiVersion": 1,
-  "id": "web-search",
-  "name": "Web Search",
-  "description": "基于外部搜索服务提供 web.search 工具",
-  "version": "1.0.0",
-  "entry": "./index.js",
-  "configSchema": "./schemas/config.json",
-  "setup": [
-    { "key": "endpoint", "label": "服务地址", "type": "url", "required": true },
-    { "key": "apiKey", "label": "API Key", "type": "secret", "required": true }
-  ],
-  "auth": { "type": "api_key", "verifyHandler": "verifyCredential" },
-  "capabilities": {
-    "tools": [
-      {
-        "id": "web.search",
-        "title": "Web Search",
-        "description": "搜索互联网并返回结果",
-        "handler": "search",
-        "inputSchema": "./schemas/web-search.input.json",
-        "outputSchema": "./schemas/web-search.output.json",
-        "timeoutMs": 30000
-      }
-    ]
-  }
-}
+**每个插件只有一个 `manifest.yaml`**（YAML 格式，不使用 JSON）；插件所有元数据、能力声明、配置/授权描述、输入/输出 Schema 引用都在这里，宿主用标准 manifest schema 校验其结构。符合标准 manifest 结构 + 标准函数签名的目录/包即可被加载为插件，不需要代码生成/SDK/宿主依赖。
+
+```yaml
+apiVersion: 1
+id: web-search
+name: Web Search
+description: 基于外部搜索服务提供 web.search 工具
+version: 1.0.0
+entry: ./index.mjs
+configSchema: ./schemas/config.yaml
+setup:
+  - key: endpoint
+    label: 服务地址
+    type: url
+    required: true
+  - key: apiKey
+    label: API Key
+    type: secret
+    required: true
+auth:
+  type: api_key
+  verifyHandler: verifyCredential
+capabilities:
+  tools:
+    - id: web.search
+      title: Web Search
+      description: 搜索互联网并返回结果
+      handler: search
+      inputSchema: ./schemas/web-search.input.yaml
+      outputSchema: ./schemas/web-search.output.yaml
+      timeoutMs: 30000
 ```
+
+- `schema` 使用标准 JSON Schema 语义、以 YAML 内联对象或 `./schemas/*.yaml` 文件表达（`$ref`/内联均可）；不要求任何 `.json` 文件。
+- 纯声明插件（如只提供供应商模板/提示词技能数据）可省略 `entry` 与函数；提供函数能力的插件才需要 `entry` 导出对应函数。
+- 未知字段默认校验失败（可在版本兼容时显式登记扩展字段）；Schema 校验不通过则拒绝加载并给出诊断。
 
 描述文件字段约定：
 
@@ -80,21 +87,21 @@ plugins/
 | --- | --- |
 | `apiVersion` | 插件契约版本（当前 `1`）；不兼容版本宿主拒绝加载 |
 | `id` / `name` / `version` / `description` | 元数据；`id` 全局唯一（小写 kebab/dotted），重名加载失败 |
-| `entry` | ESM 入口文件（相对路径），导出标准函数；可用 `.js`/`.mjs`（TS 需自行编译为 JS） |
+| `entry` | 可选 ESM 入口文件（相对路径），导出标准函数；有函数能力时必需；可用 `.js`/`.mjs`（TS 需自行编译为 JS）；数据型插件可省略 |
 | `capabilities` | 按四类能力声明（`providers` / `tools`+`promptSkills` / `monitors` / `middleware` 任意组合）；每项声明函数名与输入/输出 Schema 或纯数据定义 |
-| `configSchema` | 可选 JSON Schema，校验插件运行配置；缺失时按空对象处理 |
+| `configSchema` | 可选标准 Schema（YAML），校验插件运行配置；可内联或引用 `./schemas/*.yaml`；缺失时按空对象处理 |
 | `setup` | 可选配置表单元数据（text/password/secret/select/switch/number/url 等），由宿主渲染；非敏感值写 `nm_plugin_instance.config_json`，secret 只存密文/引用 |
 | `auth` | 可选授权描述（`api_key`/`oauth2`/`device_code`/`custom` 及可选标准函数名，如 `verifyHandler`/`refreshHandler`）；宿主负责回调、state/PKCE、Token 加密存储与刷新调度 |
 | `timeoutMs` / `priority` 等 | 能力级执行参数（有界范围由宿主校验） |
 | `ui` | 可选页面/插槽声明（静态前端入口/页面声明）；不是插件类型，组件/assets 由宿主模块体系托管，不 import 宿主内部 |
 
-- 描述与 Schema 使用标准 JSON/JSON Schema（不强制 Zod 或任何 SDK）；可选用 `schemas/` 拆文件引用。
-- 一个插件可声明多个同类能力（如默认供应商插件含多个模板/适配器）；每个能力/供应商定义单独文件，`plugin.json` 负责聚合声明（遵循 [12 开发规范 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。
+- 描述文件固定为 `manifest.yaml`（YAML，不用 JSON）；Schema 采用标准 JSON Schema 语义、以 YAML 表达；不强制 Zod 或任何 SDK；可选用 `schemas/*.yaml` 拆文件引用。
+- 一个插件可声明多个同类能力（如默认供应商插件含多个模板/适配器）；每个能力/供应商定义单独文件，`manifest.yaml` 负责聚合声明（遵循 [12 开发规范 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。
 - 插件包不要求 `extension.yaml`、`resource-catalog.yaml`、`pactor.module.json`；这些是平台自身 Comlino 扩展/@comlino 的格式，不是插件作者契约。插件需要的资源码由宿主按 `nexmux.plugin.<id>:view|invoke|manage` 自动注册。
 
 ### 2.2 标准函数定义
 
-入口模块按 `plugin.json` 中 `handler`/函数名导出函数（同步或 async 均可，宿主统一 Promise 化）：
+入口模块按 `manifest.yaml` 中 `handler`/函数名导出函数（同步或 async 均可，宿主统一 Promise 化）：
 
 ```ts
 type PluginFunction<Input = unknown, Output = unknown> =
@@ -116,18 +123,19 @@ interface PluginContext {
 - **错误**：抛出普通 `Error`（可选 `code` 字符串属性）；宿主统一映射为插件错误/上游错误，不泄漏密钥与内部路径。
 - **生命周期（可选标准导出）**：`activate(ctx)` 在插件启用/加载时调用一次（建立连接、读取 `ctx.config`/`ctx.secrets`、初始化 `ctx.state`）；`deactivate(ctx)` 在停用/卸载/进程关闭时调用（关闭连接、清理定时器/监听器）。无状态插件可省略两者；函数内不得自行 `setInterval`/监听不清理。
 - **禁止**：插件不依赖/不 import `@nexmux/*`、`@comlino/*`、Cordis、宿主内部模块；不直接访问数据库/仓储/其他插件状态；不读取未在 `auth`/`setup` 声明的密钥；函数内不得依赖宿主环境之外的全局单例。
-- **可选 SDK**：`@nexmux/plugin-sdk` 仅作可选开发辅助（TS 类型、JSON Schema 校验/本地 mock 运行、打包 CLI）；不使用它也可按纯 JS + `plugin.json` 直接交付，宿主运行时不依赖该包。
+- **可选 SDK**：`@nexmux/plugin-sdk` 仅作可选开发辅助（TS 类型、本地 manifest/Schema 校验/mock 运行）；不使用它也可按纯 JS + `manifest.yaml` 直接交付，宿主运行时不依赖该包。
 
 ## 3. 宿主内部封装（Cordis Adapter）
 
-宿主内部仍采用 Cordis 插件模式：每个已启用插件由宿主生成一个内部 Cordis Component 包装（不要求插件代码知道 Cordis）：
+宿主内部仍采用 Cordis 插件模式：宿主将 `manifest.yaml` 转换/封装为一个**轻量内部扩展**（仅声明 + 函数适配 + 注册/清理钩子的 `PluginExtensionDescriptor` / Cordis Component；不是 Comlino 外部扩展包，也不生成四文件），不要求插件代码知道 Cordis：
 
 ```text
-插件包（plugin.json + 纯函数 + Schema）
+插件包（manifest.yaml + 可选标准函数 + Schema 文件/内联描述）
    │  PluginManager 安装/启用（本地目录/npm/git/tgz）
    ▼
 PluginLoader（宿主 nm-core/nm-runtime）
-   ├─ 校验 plugin.json/apiVersion/id/版本/入口文件/导出函数/JSON Schema/摘要签名
+   ├─ 解析 manifest.yaml（YAML）并按标准 manifest schema 校验结构/版本/唯一 id
+   ├─ 校验能力声明/内联或引用 Schema/入口文件/导出函数名/函数签名（纯数据插件无需 entry）
    ├─ 校验依赖（Node/平台兼容；插件自身 npm 依赖仅在其包内）
    └─ 解析配置/授权实例（nm_plugin_instance + SecretStore）
    ▼
@@ -146,7 +154,7 @@ FunctionPluginAdapter（Cordis Component，宿主内部实现）
 
 | 机制 | 实现（宿主内部） |
 | --- | --- |
-| 交付/安装 | 插件包目录（`plugin.json` + JS）安装到宿主插件目录；支持本地目录、NPM、Git 固定 tag、tgz；宿主校验摘要/可选签名与 Schema；**不要求 Comlino Extension**；插件包与平台扩展分离 |
+| 交付/安装 | 插件包目录（`manifest.yaml` + 可选 JS/Schema 数据）安装到宿主插件目录；支持本地目录、NPM、Git 固定 tag、tgz；宿主校验 manifest 标准结构/摘要/可选签名与 Schema；**不要求 Comlino Extension**；插件包与平台扩展分离 |
 | 内部装配 | `FunctionPluginAdapter` 作为 Cordis Component 装配；`inject`/`provides` 仅宿主内部声明；每个插件独立 disposer；插件无 Cordis 依赖 |
 | 配置与初始化 | 宿主按 `configSchema` + `setup` 在插件中心渲染表单（Pactor Form/Field 通用宿主页面）；保存 `nm_plugin_instance.config_json`；状态 `NEEDS_CONFIG → READY` |
 | 授权 | 宿主统一处理 `auth`：API Key 校验/加密、OAuth2 授权码+PKCE/设备码回调/Token 刷新/断开；Token 只存 SecretStore/加密列；插件通过 `ctx.secrets.get()` 获取声明键 |
@@ -165,47 +173,37 @@ FunctionPluginAdapter（Cordis Component，宿主内部实现）
 
 ## 4. 四类能力函数契约
 
-所有能力声明在 `plugin.json` 的 `capabilities` 中；函数导出在 `entry` 模块；输入/输出均为普通 JSON 数据 + `PluginContext`。
+所有能力声明在 `manifest.yaml` 的 `capabilities` 中；函数导出在 `entry` 模块（纯数据插件可无）；输入/输出均为普通 JSON-like 数据（YAML/JSON 值类型）+ `PluginContext`。
 
 ### 4.1 供应商（`capabilities.providers`）
 
 一个插件可声明多个模板（`templates[]`，纯数据）与多个适配器（`adapters[]`，函数映射）：
 
-```json
-{
-  "capabilities": {
-    "providers": {
-      "adapters": [
-        {
-          "id": "openai-chat",
-          "protocols": ["openai-chat"],
-          "handlers": {
-            "prepareRequest": "prepareProviderRequest",
-            "listModels": "listProviderModels",
-            "testConnection": "testProviderConnection"
-          }
-        }
-      ],
-      "templates": [
-        {
-          "code": "openai",
-          "name": "OpenAI",
-          "category": "vendor",
-          "adapterId": "openai-chat",
-          "protocol": "openai-chat",
-          "baseUrl": "https://api.openai.com/v1",
-          "auth": { "type": "api_key" },
-          "defaultModels": [
-            { "upstreamModelId": "gpt-4o", "modelFamily": "openai:gpt-4o", "contextWindow": 128000 }
-          ]
-        }
-      ]
-    }
-  }
-}
+```yaml
+capabilities:
+  providers:
+    adapters:
+      - id: openai-chat
+        protocols: [openai-chat]
+        handlers:
+          prepareRequest: prepareProviderRequest
+          listModels: listProviderModels
+          testConnection: testProviderConnection
+    templates:
+      - code: openai
+        name: OpenAI
+        category: vendor
+        adapterId: openai-chat
+        protocol: openai-chat
+        baseUrl: https://api.openai.com/v1
+        auth: { type: api_key }
+        defaultModels:
+          - upstreamModelId: gpt-4o
+            modelFamily: "openai:gpt-4o"
+            contextWindow: 128000
 ```
 
-- 模板字段与之前 `ProviderTemplateDefinition` 一致（code/name/description/category/icon/docsUrl/adapterId/protocol/baseUrl/auth/defaultModels/defaultAdvanced/order/tags）；纯 JSON 数据，不执行代码；模板只存在插件注册表，不建表不写库。
+- 模板字段与之前 `ProviderTemplateDefinition` 一致（code/name/description/category/icon/docsUrl/adapterId/protocol/baseUrl/auth/defaultModels/defaultAdvanced/order/tags）；纯 YAML 数据，不执行代码；模板只存在插件注册表，不建表不写库。
 - 适配器函数标准签名（全部可选；不导出则宿主使用内置协议适配器行为）：
   - `prepareRequest(input: UpstreamRequestInput, ctx): Promise<UpstreamRequestPatch | void>`
   - `listModels(input: { provider; credential; signal }, ctx): Promise<UpstreamModel[]>`
@@ -217,79 +215,58 @@ FunctionPluginAdapter（Cordis Component，宿主内部实现）
 
 ### 4.2 工具 / 技能（`capabilities.tools` / `capabilities.promptSkills`）
 
-```json
-{
-  "capabilities": {
-    "tools": [
-      {
-        "id": "web.search",
-        "title": "Web Search",
-        "description": "搜索互联网",
-        "handler": "search",
-        "inputSchema": "./schemas/web-search.input.json",
-        "outputSchema": "./schemas/web-search.output.json"
-      }
-    ],
-    "promptSkills": [
-      {
-        "id": "code-review",
-        "title": "代码审查",
-        "description": "按审查清单检查代码",
-        "template": "./prompts/code-review.md",
-        "variablesSchema": "./schemas/code-review.vars.json",
-        "models": ["*"],
-        "tools": ["web.search"]
-      }
-    ]
-  }
-}
+```yaml
+capabilities:
+  tools:
+    - id: web.search
+      title: Web Search
+      description: 搜索互联网
+      handler: search
+      inputSchema: ./schemas/web-search.input.yaml
+      outputSchema: ./schemas/web-search.output.yaml
+  promptSkills:
+    - id: code-review
+      title: 代码审查
+      description: 按审查清单检查代码
+      template: ./prompts/code-review.md
+      variablesSchema: ./schemas/code-review.vars.yaml
+      models: ["*"]
+      tools: [web.search]
 ```
 
-- **Tool handler**：`handler(input, ctx): Promise<output>`；输入/输出按 Schema 校验；每个工具一个函数入口/文件，插件可含多个相关工具但不把大量定义堆在一个文件（或使用 `handler` 指向独立文件导出；`plugin.json` 只声明）。
+- **Tool handler**：`handler(input, ctx): Promise<output>`；输入/输出按 Schema 校验；每个工具一个函数入口/文件，插件可含多个相关工具但不把大量定义堆在一个文件（或使用 `handler` 指向独立文件导出；`manifest.yaml` 只声明）。
 - **PromptSkill**：以声明式模板/变量 Schema 为主（`template` 指向文本/Markdown 文件，可带 `{{var}}` 变量；`variablesSchema` 校验变量；`models` 适用型号；`tools` 可绑定工具）；需要动态渲染时可声明 `render` 函数 `render(input, ctx) => string`；每技能一文件，按主题组成插件包，不按单条提示词建插件。
 - **MCP 接入（仍属于工具/技能类，不是独立类型）**：MCP 插件不内置在核心；`mcp-connector` 等插件声明动态工具或函数，在 `activate(ctx)`/`list` 函数中连接 MCP Server（stdio / HTTP+SSE / Streamable HTTP、鉴权、重连、清理），向宿主返回 MCP tools/prompts 的描述列表，再由宿主统一注册到 tools/promptSkills：
-  ```json
-  {
-    "capabilities": {
-      "tools": [
-        {
-          "id": "mcp",
-          "dynamic": true,
-          "title": "MCP Tools",
-          "listHandler": "listMcpTools",
-          "invokeHandler": "invokeMcpTool"
-        }
-      ],
-      "promptSkills": [
-        { "id": "mcp-prompts", "dynamic": true, "listHandler": "listMcpPrompts" }
-      ]
-    }
-  }
+  ```yaml
+  capabilities:
+    tools:
+      - id: mcp
+        dynamic: true
+        title: MCP Tools
+        listHandler: listMcpTools
+        invokeHandler: invokeMcpTool
+    promptSkills:
+      - id: mcp-prompts
+        dynamic: true
+        listHandler: listMcpPrompts
   ```
   - 标准动态函数：`listHandler(input, ctx): Promise<Array<{ id, title?, description?, inputSchema, outputSchema?, template? }>>`；`invokeHandler({ toolId, arguments }, ctx): Promise<output>`；宿主校验返回描述、加上 `<pluginId>.<server>.<name>` 命名空间并注册；配置/授权变更或周期刷新时重新调用 `listHandler`。
-  - MCP Server 配置（命令/URL/认证）通过 `plugin.json` 的 `setup`/`configSchema` 声明并写 `nm_plugin_instance`；令牌走 `auth`/SecretStore；插件 `deactivate(ctx)` 关闭连接/进程；执行沿用统一超时/取消/并发/权限/配额/审计/脱敏。具体 MCP Server 仅在需要特殊鉴权、精选工具集合或领域提示词时才独立成插件，不逐个 MCP Server 建包。
+  - MCP Server 配置（命令/URL/认证）通过 `manifest.yaml` 的 `setup`/`configSchema` 声明并写 `nm_plugin_instance`；令牌走 `auth`/SecretStore；插件 `deactivate(ctx)` 关闭连接/进程；执行沿用统一超时/取消/并发/权限/配额/审计/脱敏。具体 MCP Server 仅在需要特殊鉴权、精选工具集合或领域提示词时才独立成插件，不逐个 MCP Server 建包。
 - 搜索插件（`web-search`、`privacy-search`）就是普通工具插件，不是独立类型。
 - 所有工具/技能/插件由宿主插件中心管理；停用/卸载后对应能力自动注销，核心继续运行。
 
 ### 4.3 监控（`capabilities.monitors`）
 
-```json
-{
-  "capabilities": {
-    "monitors": [
-      {
-        "id": "latency-insights",
-        "handlers": {
-          "onUsage": "recordUsage",
-          "collect": "collectMetrics",
-          "healthCheck": "healthCheck",
-          "evaluateAlerts": "evaluateAlerts"
-        },
-        "intervalMs": 15000
-      }
-    ]
-  }
-}
+```yaml
+capabilities:
+  monitors:
+    - id: latency-insights
+      handlers:
+        onUsage: recordUsage
+        collect: collectMetrics
+        healthCheck: healthCheck
+        evaluateAlerts: evaluateAlerts
+      intervalMs: 15000
 ```
 
 - 标准函数（均可选，纯数据输入/输出）：
@@ -301,24 +278,17 @@ FunctionPluginAdapter（Cordis Component，宿主内部实现）
 
 ### 4.4 中间件（`capabilities.middleware`）
 
-```json
-{
-  "capabilities": {
-    "middleware": [
-      {
-        "name": "privacy/pii-masking",
-        "priority": 100,
-        "hooks": {
-          "onRequest": "onRequest",
-          "onUpstreamRequest": "onUpstreamRequest",
-          "onStreamEvent": "onStreamEvent",
-          "onResponse": "onResponse",
-          "onUsage": "onUsage"
-        }
-      }
-    ]
-  }
-}
+```yaml
+capabilities:
+  middleware:
+    - name: privacy/pii-masking
+      priority: 100
+      hooks:
+        onRequest: onRequest
+        onUpstreamRequest: onUpstreamRequest
+        onStreamEvent: onStreamEvent
+        onResponse: onResponse
+        onUsage: onUsage
 ```
 
 - 标准 hook 函数 `hook(input, ctx): Promise<output | void>`（每个 hook 输入输出为纯数据对象/修改补丁）：
@@ -328,7 +298,7 @@ FunctionPluginAdapter（Cordis Component，宿主内部实现）
 
 ## 5. 安装后配置、授权与插件中心
 
-- **配置**：`plugin.json.configSchema`（标准 JSON Schema）校验配置；`setup` 仅提供表单元数据（label/type/options/default/required/secret），宿主自动渲染表单（Pactor Form/Field 宿主页面）；非敏感配置写 `nm_plugin_instance.config_json`，secret 字段只存密文/引用，响应只显示掩码或已配置标记。
+- **配置**：`manifest.yaml` 的 `configSchema`（标准 Schema，YAML 表达）校验配置；`setup` 仅提供表单元数据（label/type/options/default/required/secret），宿主自动渲染表单（Pactor Form/Field 宿主页面）；非敏感配置写 `nm_plugin_instance.config_json`，secret 字段只存密文/引用，响应只显示掩码或已配置标记。
 - **授权**：
   - `api_key`：宿主保存密文；插件可导出 `verifyHandler({ secret, config }, ctx): Promise<{ ok: boolean; message?; account? }>` 做连通性校验；宿主写审计。
   - `oauth2`（授权码+PKCE）/ `device_code`：宿主负责授权 URL/state/PKCE/回调/Token 换取与刷新调度（插件导出可选 `exchangeHandler`/`refreshHandler` 处理非标准端点差异）；Token 加密存框架 SecretStore/加密列；`auth_json` 只存状态/账号/过期时间/scope；回调校验 state/防 CSRF/重定向白名单。
@@ -343,13 +313,13 @@ FunctionPluginAdapter（Cordis Component，宿主内部实现）
 
 - `nm-core/src/plugin/`：定义 `PluginManifest`、`PluginContext`、四类能力函数契约类型、JSON Schema 校验约定、`PluginManager`/`PluginLoader` 契约（不依赖 Cordis 类型暴露给插件作者）。
 - `nm-core`/`nm-runtime` 内部：`FunctionPluginAdapter`（Cordis Component）负责实例化、生命周期、注册/注销；`providerAdapters`/`providerTemplates`/`tools`/`promptSkills`/`monitors`/`middleware` 内部注册表仍按内部 Cordis 服务发布。
-- `nm-console`：插件中心/配置/授权/诊断端点与宿主页面；读取插件 manifest（`plugin.json`）元数据与宿主适配器诊断，不读取插件私有内部状态。
+- `nm-console`：插件中心/配置/授权/诊断端点与宿主页面；读取插件 manifest（`manifest.yaml`）元数据与宿主适配器诊断，不读取插件私有内部状态。
 - 插件包加载/安装仅使用宿主公开 PluginManager（内部 CLI/管理端点），插件自身不感知宿主内部目录/类。
 
 ### 6.2 安装、启用与生命周期
 
 ```text
-validate(plugin.json + schemas + entry exports)
+validate(manifest.yaml + schemas + entry exports)
   → install(本地插件目录/npm/git/tgz → 宿主插件存储)
   → load(FunctionPluginAdapter / Cordis Component)
   → configure (setup/configSchema → nm_plugin_instance; secret → SecretStore)
@@ -359,11 +329,11 @@ validate(plugin.json + schemas + entry exports)
 
 - 插件代码不热替换：修改代码/升级需重新加载插件适配器或重启进程；配置/授权变更由宿主重建/刷新适配器状态与注册项。
 - 启用/停用/卸载与配置/授权变更写框架审计；安装校验失败拒绝加载并给出明确诊断；不跳过鉴权/限流/计费/审计。
-- 官方插件与第三方插件使用完全相同的 `plugin.json`/函数契约/宿主包装机制，无特权；来源（官方/第三方）仅作标签与签名信任策略区分。
+- 官方插件与第三方插件使用完全相同的 `manifest.yaml`/函数契约/宿主包装机制，无特权；来源（官方/第三方）仅作标签与签名信任策略区分。
 
 ## 7. 页面/插槽扩展（可选能力，不是插件类型）
 
-- 任何插件可通过 `plugin.json` 可选 `ui` 声明页面或插槽声明（静态入口/组件资源路径、页面元数据、访问资源码）；**页面不是独立插件类型**，也不要求插件依赖 Pactor/Nexmux 前端包；前端产物为独立预构建 JS/静态资源，由宿主通过现有 Pactor module/页面/插槽机制装配。
+- 任何插件可通过 `manifest.yaml` 可选 `ui` 声明页面或插槽声明（静态入口/组件资源路径、页面元数据、访问资源码）；**页面不是独立插件类型**，也不要求插件依赖 Pactor/Nexmux 前端包；前端产物为独立预构建 JS/静态资源，由宿主通过现有 Pactor module/页面/插槽机制装配。
 - 宿主页面/插槽注册表合并内置页面与已启用插件声明；插件组件通过宿主公开的标准 API 取数（不 import 宿主内部），错误边界/权限/样式作用域由宿主隔离；不支持插件页面时可省略 `ui`。
 - 需要复杂前端交互的官方能力可作为平台扩展（`nm-console`）的一部分，而不是复杂化插件契约；插件优先提供后端能力，UI 作为可选轻量附加。
 
@@ -373,14 +343,14 @@ validate(plugin.json + schemas + entry exports)
 
 ```text
 plugins/providers/default-providers/
-├── plugin.json                       # 聚合 providers.adapters / providers.templates 声明
+├── manifest.yaml                       # 聚合 providers.adapters / providers.templates 声明
 ├── index.js                          # 仅 re-export 函数（特殊厂商才导出函数）
 ├── providers/
-│   ├── openai.json                   # 纯数据模板（code/openai、adapterId/openai-chat、baseUrl、defaultModels...）
-│   ├── anthropic.json  google-gemini.json  deepseek.json  qwen.json ...
+│   ├── openai.yaml                   # 纯数据模板（code/openai、adapterId/openai-chat、baseUrl、defaultModels...）
+│   ├── anthropic.yaml  google-gemini.yaml  deepseek.yaml  qwen.yaml ...
 │   └── index.js                      # 聚合模板数组（仅数据）
 ├── adapters/                         # 仅特殊厂商需要导出的函数（re-export）
-└── schemas/                          # 可选 JSON Schema（默认配置/扩展配置）
+└── schemas/                          # 可选标准 Schema（YAML；默认配置/扩展配置）
 ```
 
 - 常见厂商复用宿主内置协议适配器（`openai-chat`/`openai-responses`/`anthropic-messages`/`gemini`/`openai-compatible` 等），多数情况下 `adapters` 为空、只提供模板数据；特殊供应商提供 `adapters` 函数即可。
@@ -391,17 +361,17 @@ plugins/providers/default-providers/
 ```text
 plugins/tools/
 ├── web-search/                       # 独立插件包：Web 搜索工具
-│   ├── plugin.json
+│   ├── manifest.yaml
 │   ├── index.js                      # 导出 search(input, ctx)
-│   ├── schemas/web-search.input.json / .output.json / config.json
+│   ├── schemas/web-search.input.yaml / .output.yaml / config.yaml
 │   └── test/
 ├── privacy-search/                   # 独立插件包：隐私搜索 + 可选页面
 ├── mcp-connector/                    # 独立插件包：通用 MCP 接入（动态工具/提示词）
-│   ├── plugin.json                   # setup(mcpServers)、auth、capabilities.tools(dynamic)、promptSkills(dynamic)
+│   ├── manifest.yaml                   # setup(mcpServers)、auth、capabilities.tools(dynamic)、promptSkills(dynamic)
 │   ├── index.js                      # 导出 activate/deactivate/listMcpTools/invokeMcpTool/listMcpPrompts
 │   └── src/mcp/client.js             # 内部实现按文件拆分（stdio / HTTP+SSE / Streamable HTTP）
 └── prompt-skills/                    # 示例：按主题组织的提示词技能包
-    ├── plugin.json                   # 声明 skills 与 template/variables 文件
+    ├── manifest.yaml                   # 声明 skills 与 template/variables 文件
     └── prompts/
         ├── code-review.md
         ├── summarize.md
@@ -416,7 +386,7 @@ plugins/tools/
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
 | 第一阶段（当前） | 现有 `nexmux.console` 扩展 + Pactor 页面；`plugins/` 目录与函数插件宿主后续建设 | 现有扩展 validate/pack/install/plan/apply 与页面/契约测试通过 |
-| 第二阶段 | `nm-core` 插件描述/Schema/函数契约与 PluginManager/Loader 骨架；`FunctionPluginAdapter` Cordis 包装；`nm_plugin_instance`/SecretStore；内部注册表（`providerAdapters`/`providerTemplates`/`tools`/`promptSkills`/`monitors`/`middleware`）；默认供应商插件 `default-providers`（函数式插件包，一插件多供应商） | 纯 JS + `plugin.json` 示例可加载、Schema 校验/超时/取消/清理测试；插件包不依赖 Cordis/Comlino/Nexmux 包；初始无供应商、启用后模板库/从模板创建可用 |
+| 第二阶段 | `nm-core` 插件描述/Schema/函数契约与 PluginManager/Loader 骨架；`FunctionPluginAdapter` Cordis 包装；`nm_plugin_instance`/SecretStore；内部注册表（`providerAdapters`/`providerTemplates`/`tools`/`promptSkills`/`monitors`/`middleware`）；默认供应商插件 `default-providers`（函数式插件包，一插件多供应商） | 纯 JS + `manifest.yaml` 示例可加载、Schema 校验/超时/取消/清理测试；插件包不依赖 Cordis/Comlino/Nexmux 包；初始无供应商、启用后模板库/从模板创建可用 |
 | 第三阶段 | 插件中心/配置/授权（API Key/OAuth/设备码）/诊断；首批官方插件（default-providers、web-search、privacy-search、mcp-connector、prompt-skills、pii-masking、latency-insights 等，按价值落地）；本地/npm/git/tgz 安装 | 函数式插件安装→配置/授权→READY→工具/提示词/MCP 可调用；删除全部插件核心仍可启动/配置/基础调用；插件包无宿主依赖检查通过 |
 | 第四阶段 | 四类插件完整生命周期、多实例/并发、更多官方插件；页面/插槽可选声明；诊断/告警/指标完善；插件包签名/校验 | 四类插件与页面贡献验收；hook 超时/熔断/错误隔离；插件失败不影响核心链路；函数式插件独立单测示例通过 |
 | 第五阶段 | 生产签名/lock/来源策略、升级回滚、安全审计、性能压测 | 生产插件安装/升级/回滚演练；安全评审通过；插件中心/诊断可用 |

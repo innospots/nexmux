@@ -18,7 +18,7 @@
 | 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 务实建模原则（表数量可控/单表不过宽）、15 张业务表清单（含多实例共享限流计数 `nm_limit_counter`）与 `nm_price_book` 关联/使用说明（`nm_provider_model` 即供应商模型目录、按 `model_family` 的只读 ModelCatalog、`nm_price_book`（`price_domain` + COST/SELL 价格方案）、路由内成员直连 `providerModelId`、客户端主数据+配置+Key、请求日志聚合 JSON + `detail_ref_json` 明细来源引用、正文明细不落库（Runtime 本地明细日志）、框架 Settings 复用；业务命名主键/`varchar(32)`/2 的幂长度等 Comlino 库表规范；含 `nm_plugin_instance`）、合并后的字段/索引/状态机、JSON 结构、SQLite/MySQL 双引擎迁移；登录日志/操作审计/用户角色权限/设置复用 Comlino 基础框架不建表 |
 | 03 | [模块划分与包结构](./03-module-and-package-structure.md) | 模块与包结构 | workspace 布局、feature-first 目录、各包职责与依赖方向、`nm-runtime` 双挂载（gateway 超轻量壳 / console 单应用内嵌 runtime）、函数式插件宿主与可选 `plugin-sdk` 开发辅助、模块边界与导入规则、构建产物 |
 | 04 | [接口与契约设计](./04-api-and-interface-design.md) | 接口设计 | 管理面 `/api/d/**` 与数据面 `/v1/**`、统一响应/错误码、DTO 与 Zod Schema、分页/幂等/并发控制、SSE 流式协议、插件配置/授权/工具/页面接口、OpenAPI 与页面契约 |
-| 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | 对外**函数式插件契约**：`plugin.json` + ESM 标准函数 `(input,ctx)=>output` + JSON Schema，插件零宿主/Cordis/Comlino/SDK 依赖；宿主内部 `FunctionPluginAdapter` 以 Cordis Component 封装并注册内部 registry；四类能力（供应商/工具技能/监控/中间件；MCP/搜索/PromptSkill 不是独立类型）；核心包零内置可选能力、移除插件不影响运行；初始不预置供应商、`default-providers` 单插件多供应商模板/适配器；安装后 setup 配置与 OAuth/API Key 授权、插件中心、诊断；本地/NPM/Git/tgz 安装 |
+| 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | 对外**函数式插件契约**：`manifest.yaml` + ESM 标准函数 `(input,ctx)=>output` + JSON Schema，插件零宿主/Cordis/Comlino/SDK 依赖；宿主内部 `FunctionPluginAdapter` 以 Cordis Component 封装并注册内部 registry；四类能力（供应商/工具技能/监控/中间件；MCP/搜索/PromptSkill 不是独立类型）；核心包零内置可选能力、移除插件不影响运行；初始不预置供应商、`default-providers` 单插件多供应商模板/适配器；安装后 setup 配置与 OAuth/API Key 授权、插件中心、诊断；本地/NPM/Git/tgz 安装 |
 | 06 | [监控体系设计](./06-monitoring-design.md) | 监控设计 | 指标体系（prom-client + HdrHistogramJS）、Trace、实时路由监控、Prometheus 拉取、看板查询、告警与健康检查 |
 | 07 | [日志与审计体系设计](./07-logging-and-audit.md) | 日志体系 | Pino 结构化日志、HTTP 访问日志、模型调用日志（`nm_request_log` 标量 + trace/cost/meta JSON + `detail_ref_json` 来源引用；明细正文 FULL 时落 Runtime 本地明细日志文件，按 `detailLogRetentionDays` 由独立任务 `detail-log-cleanup` 清理）；登录日志/操作审计复用 Comlino LoginAudit/Audit（Nexmux 不建表不写接口）；脱敏与留存 |
 | 08 | [数据采集与聚合设计](./08-data-collection-and-aggregation.md) | 数据采集 | Observer 采集链路、用量/费用核算、实时窗口与滚动聚合、Croner 定时任务（`retention-cleanup` 与独立 `detail-log-cleanup`）、多实例聚合、对账与清理、本地明细日志容量与最大归档天数 |
@@ -46,7 +46,7 @@
 | 后端框架 | Comlino（Cordis + Fastify + ApiRegistry + MikroORM） | `@comlino/*` 以发布版本接入，不拷贝/fork 框架源码 |
 | 前端框架 | Pactor（页面 DSL + Module + Navigation） | 页面 YAML 仅服务端保存；目标管理端由 `apps/console` 承载（当前第一阶段暂由过渡壳 `apps/shell` 承载，目标不保留 shell） |
 | 数据库 | 默认单机/快速启动/开发测试：嵌入式 SQLite 文件（单进程）；多实例/生产：MySQL | MikroORM 实体 + `migrations/{sqlite,mysql}` 双引擎；**除数据库外无必需中间件**（不依赖 Redis/MQ/独立 Collector）；不引入 PostgreSQL |
-| 扩展交付 | 平台扩展：Comlino Extension（`extension.yaml` + lock）；可选能力插件：函数式插件包（`plugin.json` + ESM 标准函数 + JSON Schema） | 平台扩展走 `validate → pack → install → plan → apply → migrate → restart`；插件由宿主 PluginManager 安装（本地目录/NPM/Git/tgz），宿主 `FunctionPluginAdapter` 内部包装为 Cordis Component；插件不依赖 Cordis/Comlino/Nexmux/SDK，动态插件可直接 Node 运行/单测；支持 setup 配置与 OAuth/API Key 授权 |
+| 扩展交付 | 平台扩展：Comlino Extension（`extension.yaml` + lock）；可选能力插件：函数式插件包（`manifest.yaml` + ESM 标准函数 + JSON Schema） | 平台扩展走 `validate → pack → install → plan → apply → migrate → restart`；插件由宿主 PluginManager 安装（本地目录/NPM/Git/tgz），宿主 `FunctionPluginAdapter` 内部包装为 Cordis Component；插件不依赖 Cordis/Comlino/Nexmux/SDK，动态插件可直接 Node 运行/单测；支持 setup 配置与 OAuth/API Key 授权 |
 | 校验 | Zod | 配置、请求 DTO、插件配置、外部输入统一校验 |
 
 ### 3.2 用户指定的运行库选型
@@ -74,14 +74,14 @@
 - **后端统一走 ApiRegistry**：禁止裸 Fastify 路由；端点显式声明 `access`、`schema`、资源码，一文件一路由。
 - **凭证与密钥安全**：Provider 密钥与 AppKey Secret 不落日志、不明文返回；控制台只显示一次或掩码。
 - **权限四层校验**：API 请求鉴权 → 页面鉴权 → 节点过滤 → 菜单过滤，后者不能替代前者；默认拒绝。
-- **插件受信但受约束**：插件对外是 `plugin.json` + 标准函数 + JSON Schema（零宿主依赖），宿主内部用 Cordis Component 适配封装；不得绕过鉴权、计费与日志；插件不 import Cordis/Comlino/Nexmux。
+- **插件受信但受约束**：插件对外是 `manifest.yaml` + 标准函数 + JSON Schema（零宿主依赖），宿主内部用 Cordis Component 适配封装；不得绕过鉴权、计费与日志；插件不 import Cordis/Comlino/Nexmux。
 - **先设计后开发**：遵循仓库 `AGENTS.md` 与 Comlino/Pactor 技能规范；新能力按 Cordis Component/Extension 开发，不把业务堆进 `apps/console`、`apps/gateway` 或当前过渡壳 `apps/shell`。
 
 ## 4. 插件目录与基础框架复用（要点）
 
 - **插件目录**：仓库根 `plugins/` 放官方可选插件（独立扩展包，不编入核心 package），按类型分目录：`providers/`（供应商，含订阅/OAuth 授权）、`tools/`（工具/技能/提示词/MCP 功能）、`monitors/`、`middleware/`；第三方插件可放外部仓库，以 NPM/Git 安装。**默认供应商库**为 `plugins/providers/default-providers/`：一个插件内封装多个常用模型供应商模板（`ProviderTemplate`）与所需适配器，不按供应商逐个建插件；系统初始化不预置任何供应商，模板由插件注册表提供，用户从模板创建供应商实例。
-- **可选能力零内置**：常用工具、Prompt 技能/提示词、搜索、MCP 接入等均以函数式插件提供（`plugins/tools/<name>/`：`plugin.json` + 标准函数 + Schema；示例：`web-search`/`privacy-search`/`mcp-connector`/`prompt-skills`，实际清单按价值确定）；核心 `nm-core`/`nm-console`/`nm-runtime` 只保留插件契约/宿主适配、registry、调用入口与页面容器；插件内定义/配置按文件拆分、`plugin.json`/`index.js` 只做声明/导出。插件类型仍为四类，**MCP/PromptSkill/搜索都不是独立插件类型**；停用/移除 `plugins/` 全部插件后系统仍可启动、配置、路由与基础调用，仅增强能力目录为空。
-- **四类插件 + 通用页面能力**：不同插件类型有各自的接口/执行机制（供应商适配与订阅授权、工具/技能、监控采集、中间件拦截），但共用统一的外部函数式插件契约（`plugin.json` + 标准函数 + JSON Schema）、宿主 Cordis 适配封装、内部 registry、资源码、诊断与配置/授权状态机制；**页面不是独立插件类型**，任何插件可按需声明可选页面/插槽。
+- **可选能力零内置**：常用工具、Prompt 技能/提示词、搜索、MCP 接入等均以函数式插件提供（`plugins/tools/<name>/`：`manifest.yaml` + 标准函数 + Schema；示例：`web-search`/`privacy-search`/`mcp-connector`/`prompt-skills`，实际清单按价值确定）；核心 `nm-core`/`nm-console`/`nm-runtime` 只保留插件契约/宿主适配、registry、调用入口与页面容器；插件内定义/配置按文件拆分、`manifest.yaml`/`index.js` 只做声明/导出。插件类型仍为四类，**MCP/PromptSkill/搜索都不是独立插件类型**；停用/移除 `plugins/` 全部插件后系统仍可启动、配置、路由与基础调用，仅增强能力目录为空。
+- **四类插件 + 通用页面能力**：不同插件类型有各自的接口/执行机制（供应商适配与订阅授权、工具/技能、监控采集、中间件拦截），但共用统一的外部函数式插件契约（`manifest.yaml` + 标准函数 + JSON Schema）、宿主 Cordis 适配封装、内部 registry、资源码、诊断与配置/授权状态机制；**页面不是独立插件类型**，任何插件可按需声明可选页面/插槽。
 - **安装后设置/授权**：需要初始化的插件声明 `setup` 字段与 `auth`（API Key/校验、OAuth2 点击授权/设备码/自定义）；状态与加密凭据引用于 `nm_plugin_instance`，Console 插件中心渲染设置表单与授权按钮，未 READY 前不启用运行时能力。
 - **基础框架复用**：用户、角色/权限、登录日志、操作审计复用 Comlino IAM/Identity/Audit/LoginAudit；服务设置/外观设置复用框架 Settings（不建独立表）；不重复建表/接口/页面后端。
 - **建模要点**：不设逻辑模型/ModelCatalog 表——`nm_provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 是按 `model_family` 聚合的只读视图；路由成员直接引用 `providerModelId`（成员内聚 `nm_route.config_json`，成员级可覆盖售价方案）；成本价属 `nm_provider_model`（引用 `MODEL_GATEWAY/COST` `nm_price_book`+`cost_rate`），售价属路由/成员（引用 `MODEL_GATEWAY/SELL` `nm_price_book`），价格方案版本化；客户端分主数据+`config_json`（路由授权/配额/限流规则）+独立 `nm_client_app_key`；配额窗口不落表（单实例内存/多实例 `nm_limit_counter` 计数，非配置/历史快照表）；不设 `config_revision` 表，快照以 `snapshotHash` 标识；请求正文明细不落库（Runtime 本地明细日志 + `detail_ref_json` 来源引用）；总表数 15。

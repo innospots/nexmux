@@ -180,13 +180,13 @@
 
 ### 2.7 插件、工具与页面扩展接口（目标）
 
-插件中心/配置/授权接口统一服务于供应商（含订阅授权）、工具/技能、监控、中间件四类插件及其可选的页面扩展；页面不是单独插件类型（任何插件可按需声明页面/插槽）。插件包为函数式契约（`plugin.json` + 标准函数 + JSON Schema，宿主内部用 Cordis Adapter 包装）；安装/启停由宿主 PluginManager 管理，管理接口负责配置、授权、查询、诊断与工具调用；配置校验使用 JSON Schema（宿主内部可用 Zod 辅助，插件不依赖 Zod/SDK）。
+插件中心/配置/授权接口统一服务于供应商（含订阅授权）、工具/技能、监控、中间件四类插件及其可选的页面扩展；页面不是单独插件类型（任何插件可按需声明页面/插槽）。插件包为函数式契约（`manifest.yaml` + 标准函数 + JSON Schema，宿主内部用 Cordis Adapter 包装）；安装/启停由宿主 PluginManager 管理，管理接口负责配置、授权、查询、诊断与工具调用；配置校验使用 JSON Schema（宿主内部可用 Zod 辅助，插件不依赖 Zod/SDK）。
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
 | GET | `/api/d/plugins` | 插件列表 | 按类型（provider/tool-skill/monitor/middleware；页面能力作为标签）/状态（READY/NEEDS_CONFIG/NEEDS_AUTH/ERROR/DISABLED）/官方或第三方筛选；返回名称、版本、状态、摘要、能力摘要；资源 `nexmux.console.plugins:view` |
 | GET | `/api/d/plugins/:id` | 插件详情/设置元数据 | 返回 `setup` 表单 schema（字段/类型/校验，secret 字段不返回值）、`auth` 定义与授权状态、实例列表、能力注册摘要、页面/插槽贡献、资源码；secret 只返回是否已配置与掩码 |
-| GET/POST/PUT | `/api/d/plugins/:id/instances[/:instanceKey]` | 插件实例配置读写/创建 | 非敏感配置写入 `nm_plugin_instance.config_json`；secret 字段加密/存引用（响应不回显明文）；按 `plugin.json` 的 `configSchema`/`setup`（JSON Schema）校验；状态更新（NEEDS_CONFIG/READY）；写框架审计；写后刷新插件适配器配置或提示重启（不热替换插件代码） |
+| GET/POST/PUT | `/api/d/plugins/:id/instances[/:instanceKey]` | 插件实例配置读写/创建 | 非敏感配置写入 `nm_plugin_instance.config_json`；secret 字段加密/存引用（响应不回显明文）；按 `manifest.yaml` 的 `configSchema`/`setup`（JSON Schema）校验；状态更新（NEEDS_CONFIG/READY）；写框架审计；写后刷新插件适配器配置或提示重启（不热替换插件代码） |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/test` | 配置/连接校验 | 调用插件 `verify`/`testConnection`；超时限制；返回成功/失败摘要（不泄露密钥/内部敏感信息） |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/authorize` | 发起授权 | 按 `auth.type` 返回 `{ kind:'redirect', url }` / `{ kind:'device_code', userCode, verificationUri, interval }` / 本地校验结果；生成一次性 `state`（服务端存储防 CSRF）；状态置 `AUTHORIZING`；资源 `plugins:manage` |
 | GET | `/api/d/plugins/:id/auth/callback` | OAuth2 授权回调（浏览器跳转） | 校验 state/错误参数；调用插件 `exchange` 换取 Token（加密保存）；失败记录脱敏错误；重定向回插件详情页（带状态）；写框架审计 |

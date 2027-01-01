@@ -17,6 +17,7 @@ import {
   runNexmuxDetailCleanup,
   runNexmuxQuotaCounterReconcile,
   runNexmuxRollup,
+  runNexmuxRollupReconcile,
   runNexmuxStreamUsageAudit
 } from '../src/server/jobs.js'
 
@@ -699,6 +700,16 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
     const aggregates = await new MetricAggregateService(app.ctx.get('database') as never).list({ bucket: 'MINUTE', dimensionType: 'TOTAL' })
     expect(aggregates.length).toBeGreaterThanOrEqual(1)
     expect(Number((aggregates.at(-1)!.metrics as { requests?: number }).requests ?? 0)).toBeGreaterThanOrEqual(1)
+
+    // Minute/hour/day rollup plus the compensation task for missed windows.
+    const boundaryRollups = await runNexmuxRollup(app, new Date('2027-01-02T00:00:00.000Z'))
+    expect(boundaryRollups.map((item) => item.bucket)).toEqual(['MINUTE', 'HOUR', 'DAY'])
+    const reconcileAt = new Date('2027-01-02T00:15:00.000Z')
+    const reconcile = await runNexmuxRollupReconcile(app, { at: reconcileAt, lookbackHours: 3, lookbackDays: 2 })
+    expect(reconcile.hours.length + reconcile.days.length).toBeGreaterThan(0)
+    const reconcileAgain = await runNexmuxRollupReconcile(app, { at: reconcileAt, lookbackHours: 3, lookbackDays: 2 })
+    expect(reconcileAgain.hours).toHaveLength(0)
+    expect(reconcileAgain.days).toHaveLength(0)
 
     const rule = await http.inject({
       method: 'POST',

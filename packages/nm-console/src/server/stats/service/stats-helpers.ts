@@ -1,4 +1,4 @@
-import type { RequestLogModel } from '@nexmux/nm-core'
+import type { MetricAggregateModel, RequestLogModel } from '@nexmux/nm-core'
 import { logClientCode, logClientName, logModelCode, logModelName, logProviderCode, logProviderName } from '../../ops/mapper/ops.mapper.js'
 
 export function parseNum(value: unknown): number {
@@ -83,7 +83,10 @@ export interface MetricBucket {
   standard: number
   billed: number
   latencySum: number
+  latencyCount: number
   latencies: number[]
+  /** Precomputed p95 (from aggregated buckets that do not carry raw samples). */
+  p95Ms?: number
   ttftSum: number
   ttftCount: number
   attempts: number
@@ -106,6 +109,7 @@ export function emptyBucket(): MetricBucket {
     standard: 0,
     billed: 0,
     latencySum: 0,
+    latencyCount: 0,
     latencies: [],
     ttftSum: 0,
     ttftCount: 0,
@@ -133,6 +137,7 @@ export function addLog(bucket: MetricBucket, log: RequestLogModel): void {
   bucket.billed += parseNum(log.billed)
   if (log.latencyMs !== null) {
     bucket.latencySum += log.latencyMs
+    bucket.latencyCount += 1
     bucket.latencies.push(log.latencyMs)
   }
   if (log.ttftMs !== null) {
@@ -166,7 +171,9 @@ export function mergeBucket(target: MetricBucket, source: MetricBucket): void {
   target.standard += source.standard
   target.billed += source.billed
   target.latencySum += source.latencySum
+  target.latencyCount += source.latencyCount
   target.latencies.push(...source.latencies)
+  if (source.p95Ms !== undefined) target.p95Ms = target.p95Ms === undefined ? source.p95Ms : Math.max(target.p95Ms, source.p95Ms)
   target.ttftSum += source.ttftSum
   target.ttftCount += source.ttftCount
   target.attempts += source.attempts
@@ -181,15 +188,18 @@ export function successRateOf(bucket: MetricBucket): string {
 }
 
 export function avgLatencyOf(bucket: MetricBucket): string {
-  if (bucket.latencies.length === 0) return '—'
-  return `${Math.round(bucket.latencySum / bucket.latencies.length)}ms`
+  if (bucket.latencyCount === 0) return '—'
+  return `${Math.round(bucket.latencySum / bucket.latencyCount)}ms`
 }
 
 export function p95Of(bucket: MetricBucket): string {
-  if (bucket.latencies.length === 0) return '—'
-  const sorted = [...bucket.latencies].sort((a, b) => a - b)
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1))
-  return `${sorted[index]}ms`
+  if (bucket.latencies.length > 0) {
+    const sorted = [...bucket.latencies].sort((a, b) => a - b)
+    const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1))
+    return `${sorted[index]}ms`
+  }
+  if (bucket.p95Ms !== undefined) return `${Math.round(bucket.p95Ms)}ms`
+  return '—'
 }
 
 export function failoverRateOf(bucket: MetricBucket): string {
@@ -248,7 +258,7 @@ export function usageDisplayOf(bucket: MetricBucket): {
     ttft: ttftOf(bucket),
     avgUpstream: avgUpstreamOf(bucket),
     tps:
-      bucket.latencies.length === 0
+      bucket.latencyCount === 0
         ? '—'
         : (bucket.outputTokens / Math.max(1, bucket.latencySum / 1000)).toFixed(1),
     failoverRate: failoverRateOf(bucket),
@@ -265,6 +275,77 @@ export function groupBy<K>(logs: RequestLogModel[], keyOf: (log: RequestLogModel
     groups.set(key, bucket)
   }
   return groups
+}
+
+/** One UTC day of statistics: aggregated DAY rows for complete days or raw logs for partial days. */
+export interface StatsDaySource {
+  /** UTC date `YYYY-MM-DD`. */
+  date: string
+  rows: MetricAggregateModel[]
+  logs: RequestLogModel[]
+}
+
+export interface AggregateLabels {
+  name?: string
+  code?: string
+  route?: string
+  modelKey?: string
+  modelName?: string
+  providerKey?: string
+  providerName?: string
+}
+
+export function aggregateLabels(metrics: Record<string, unknown>): AggregateLabels {
+  const raw = metrics.labels
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const labels = raw as Record<string, unknown>
+  const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
+  return {
+    name: text(labels.name),
+    code: text(labels.code),
+    route: text(labels.route),
+    modelKey: text(labels.modelKey),
+    modelName: text(labels.modelName),
+    providerKey: text(labels.providerKey),
+    providerName: text(labels.providerName)
+  }
+}
+
+/** Rebuild a MetricBucket from a rollup `metricsJson` payload (schemaVersion 2 with latency counts). */
+export function metricBucketFromAggregate(metrics: Record<string, unknown>): MetricBucket {
+  const bucket = emptyBucket()
+  const num = (key: string): number => parseNum(metrics[key])
+  bucket.requests = num('requests')
+  bucket.successes = num('success')
+  bucket.failures = num('errors')
+  bucket.inputTokens = num('inputTokens')
+  bucket.outputTokens = num('outputTokens')
+  bucket.totalTokens = num('totalTokens')
+  bucket.cacheReadTokens = num('cacheReadTokens')
+  bucket.cost = num('cost')
+  bucket.standard = metrics.standard !== undefined ? num('standard') : bucket.cost
+  bucket.billed = num('billed')
+  bucket.latencySum = num('latencySum')
+  bucket.latencyCount = num('latencyCount')
+  if (metrics.latencyCount === undefined && bucket.requests > 0 && metrics.avgLatencyMs !== undefined) {
+    bucket.latencySum = num('avgLatencyMs') * bucket.requests
+    bucket.latencyCount = bucket.requests
+  }
+  if (metrics.p95LatencyMs !== undefined) bucket.p95Ms = num('p95LatencyMs')
+  bucket.ttftSum = num('ttftSum')
+  bucket.ttftCount = num('ttftCount')
+  if (metrics.ttftCount === undefined && metrics.avgTtftMs !== undefined) {
+    bucket.ttftCount = bucket.requests
+    bucket.ttftSum = num('avgTtftMs') * bucket.requests
+  }
+  bucket.attempts = num('attempts')
+  bucket.failovers = num('failovers')
+  bucket.latenciesUpstream = num('latenciesUpstream')
+  bucket.upstreamCount = num('upstreamCount')
+  if (Array.isArray(metrics.appKeys)) {
+    for (const key of metrics.appKeys) if (typeof key === 'string' && key !== '') bucket.appKeys.add(key)
+  }
+  return bucket
 }
 
 export function logClientKey(log: RequestLogModel): string {

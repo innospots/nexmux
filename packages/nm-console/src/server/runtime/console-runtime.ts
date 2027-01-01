@@ -19,6 +19,7 @@ import {
   ProviderModelService,
   ProviderQueryService,
   RequestLogService,
+  RollupService,
   RouteService
 } from '@nexmux/nm-core'
 import { ConfigSnapshotCache } from './config-snapshot.cache.js'
@@ -100,6 +101,7 @@ export interface ConsoleServices {
   modelCatalog: ModelCatalogService
   requestLog: RequestLogService
   metricAggregate: MetricAggregateService
+  rollup: RollupService
 }
 
 function deriveMaterial(reference: string, purpose: string): Buffer {
@@ -168,7 +170,8 @@ export class ConsoleRuntime {
       clientTemplate: new ClientTemplateService(this.db, actorId),
       modelCatalog: new ModelCatalogService(this.db, actorId),
       requestLog: new RequestLogService(this.db),
-      metricAggregate: new MetricAggregateService(this.db)
+      metricAggregate: new MetricAggregateService(this.db),
+      rollup: new RollupService(this.db)
     }
   }
 

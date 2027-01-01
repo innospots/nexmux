@@ -6,21 +6,17 @@ import {
   compactText,
   countText,
   datesOf,
-  dayKeyOf,
   emptyBucket,
   failoverRateOf,
   logClientKey,
+  mergeBucket,
+  metricBucketFromAggregate,
   moneyText,
   type MetricBucket,
+  type StatsDaySource,
   type StatsRange
 } from './stats-helpers.js'
-import { buildAvailability, buildUsage } from './stats-usage.builder.js'
-
-function totalBucketOf(logs: RequestLogModel[]): MetricBucket {
-  const bucket = emptyBucket()
-  for (const log of logs) addLog(bucket, log)
-  return bucket
-}
+import { buildAvailabilityFromDays, buildUsageFromDays } from './stats-usage.builder.js'
 
 function deltaOf(value: number, unit: '%' | 'pp', tone: DashboardDeltaVo['tone']): DashboardDeltaVo {
   const upward = value >= 0
@@ -41,7 +37,14 @@ function parseNumeric(text: string): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-function trendSummaryOf(title: string, totalLabel: string, values: number[], dates: string[], formatter: (value: number) => string, unit: string): DashboardTrendSummaryVo {
+function trendSummaryOf(
+  title: string,
+  totalLabel: string,
+  values: number[],
+  dates: string[],
+  formatter: (value: number) => string,
+  unit: string
+): DashboardTrendSummaryVo {
   const peakIndex = values.reduce((best, value, index) => (value > (values[best] ?? 0) ? index : best), 0)
   const total = values.reduce((sum, value) => sum + value, 0)
   return {
@@ -55,32 +58,58 @@ function trendSummaryOf(title: string, totalLabel: string, values: number[], dat
   }
 }
 
-export function buildDashboard(logs: RequestLogModel[], previousLogs: RequestLogModel[], range: StatsRange): DashboardData {
-  const total = totalBucketOf(logs)
-  const previous = totalBucketOf(previousLogs)
-  const availability = buildAvailability(logs)
-  const modelUsage = buildUsage(logs, range, 'model')
-  const providerUsage = buildUsage(logs, range, 'provider')
-  const clientUsage = buildUsage(logs, range, 'client')
-  const dates = datesOf(range)
-  const dayMap = new Map<string, { requests: number; tokens: number; cost: number; latencySum: number; latencies: number }>()
-  for (const date of dates) dayMap.set(date, { requests: 0, tokens: 0, cost: 0, latencySum: 0, latencies: 0 })
-  for (const log of logs) {
-    const date = dayKeyOf(log.requestedAt).slice(5)
-    const cell = dayMap.get(date)
-    if (!cell) continue
-    cell.requests += 1
-    cell.tokens += log.totalTokens
-    cell.cost += Number(log.cost ?? 0)
-    cell.latencySum += log.latencyMs ?? 0
-    cell.latencies += 1
+function dayBucketOf(day: StatsDaySource): { bucket: MetricBucket; clientKeys: Set<string> } {
+  const bucket = emptyBucket()
+  const clientKeys = new Set<string>()
+  for (const log of day.logs) {
+    addLog(bucket, log)
+    const key = logClientKey(log)
+    if (key && key !== 'unknown') clientKeys.add(key)
   }
-  const requestValues = dates.map((date) => dayMap.get(date)?.requests ?? 0)
-  const tokenValues = dates.map((date) => dayMap.get(date)?.tokens ?? 0)
-  const costValues = dates.map((date) => Math.round((dayMap.get(date)?.cost ?? 0) * 100) / 100)
+  for (const row of day.rows) {
+    const metricsBucket = metricBucketFromAggregate(row.metrics)
+    if (row.dimensionType === 'TOTAL') mergeBucket(bucket, metricsBucket)
+    else if (row.dimensionType === 'CLIENT' && row.dimensionKey !== '') clientKeys.add(row.dimensionKey)
+  }
+  return { bucket, clientKeys }
+}
+
+function totalBucketOfDays(days: StatsDaySource[]): MetricBucket {
+  const total = emptyBucket()
+  for (const day of days) mergeBucket(total, dayBucketOf(day).bucket)
+  return total
+}
+
+export interface DashboardSourceInput {
+  range: StatsRange
+  previousRange: StatsRange
+  days: StatsDaySource[]
+  previousDays: StatsDaySource[]
+  errorLogs: RequestLogModel[]
+}
+
+export function buildDashboardFromDays(input: DashboardSourceInput): DashboardData {
+  const { range, days } = input
+  const dayBuckets = new Map<string, MetricBucket>()
+  const activeGateways = new Set<string>()
+  for (const day of days) {
+    const { bucket, clientKeys } = dayBucketOf(day)
+    dayBuckets.set(day.date.slice(5), bucket)
+    for (const key of clientKeys) activeGateways.add(key)
+  }
+  const total = totalBucketOfDays(days)
+  const previous = totalBucketOfDays(input.previousDays)
+  const availability = buildAvailabilityFromDays(days, input.errorLogs)
+  const modelUsage = buildUsageFromDays(days, range, 'model')
+  const providerUsage = buildUsageFromDays(days, range, 'provider')
+  const clientUsage = buildUsageFromDays(days, range, 'client')
+  const dates = datesOf(range)
+  const requestValues = dates.map((date) => dayBuckets.get(date)?.requests ?? 0)
+  const tokenValues = dates.map((date) => dayBuckets.get(date)?.totalTokens ?? 0)
+  const costValues = dates.map((date) => Math.round((dayBuckets.get(date)?.cost ?? 0) * 100) / 100)
   const latencyValues = dates.map((date) => {
-    const cell = dayMap.get(date)
-    return cell && cell.latencies > 0 ? Math.round(cell.latencySum / cell.latencies) : 0
+    const bucket = dayBuckets.get(date)
+    return bucket && bucket.latencyCount > 0 ? Math.round(bucket.latencySum / bucket.latencyCount) : 0
   })
   const trend = dates.map((date, index) => ({
     t: date,
@@ -97,8 +126,8 @@ export function buildDashboard(logs: RequestLogModel[], previousLogs: RequestLog
   const successRate = total.requests === 0 ? 0 : (total.successes / total.requests) * 100
   const previousSuccessRate = previous.requests === 0 ? 0 : (previous.successes / previous.requests) * 100
   const successDelta = successRate - previousSuccessRate
-  const prevLatency = previous.latencies.length === 0 ? 0 : previous.latencySum / previous.latencies.length
-  const currLatency = total.latencies.length === 0 ? 0 : total.latencySum / total.latencies.length
+  const prevLatency = previous.latencyCount === 0 ? 0 : previous.latencySum / previous.latencyCount
+  const currLatency = total.latencyCount === 0 ? 0 : total.latencySum / total.latencyCount
   const latencyDelta = prevLatency === 0 ? 0 : ((currLatency - prevLatency) / prevLatency) * 100
   const costDelta = percentDelta(total.cost, previous.cost)
   const percentOfDistribution = (rows: Array<{ label: string; percent: number }> | undefined, label: string): number =>
@@ -140,7 +169,7 @@ export function buildDashboard(logs: RequestLogModel[], previousLogs: RequestLog
     metricKeys: { requests: ['请求量'], tokens: ['Token'], cost: ['费用'], latency: ['延迟 (ms)'] },
     stats: {
       requests: countText(total.requests),
-      activeGateways: new Set(logs.map((log) => logClientKey(log)).filter(Boolean)).size,
+      activeGateways: activeGateways.size,
       tokens: compactText(total.totalTokens),
       inputTokensText: compactText(total.inputTokens),
       outputTokensText: compactText(total.outputTokens),

@@ -17,6 +17,8 @@ export interface RequestLogFilter {
   from?: Date
   to?: Date
   status?: string
+  statuses?: string[]
+  excludeStatus?: string
   routeCode?: string
   providerId?: string
   providerModelId?: string
@@ -51,6 +53,8 @@ export class RequestLogRepository {
   async list(filter: RequestLogFilter = {}): Promise<{ items: RequestLogEntity[]; total: number }> {
     const where: Record<string, unknown> = {}
     if (filter.status) where.status = filter.status
+    if (filter.statuses !== undefined && filter.statuses.length > 0) where.status = { $in: filter.statuses }
+    if (filter.excludeStatus) where.status = { $ne: filter.excludeStatus }
     if (filter.routeCode) where.routeCode = filter.routeCode
     if (filter.providerId) where.providerId = filter.providerId
     if (filter.providerModelId) where.providerModelId = filter.providerModelId

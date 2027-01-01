@@ -197,9 +197,9 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | 查询场景 | 数据来源 | 说明 |
 | --- | --- | --- |
 | 实时监控（最近 60s） | `MEMORY_FIRST`：优先 Runtime 内存快照，不可用/无数据回退 DB；`DATABASE_ONLY`：`nm_request_log` 最近窗口聚合 | 不使用 Redis；内存路径单实例有效，分布式多实例设 `DATABASE_ONLY`；Console 进程内短 TTL 缓存可选 |
-| Dashboard / 用量页（按周期：今天/昨日/7/14/30/自定义） | `nm_metric_aggregate(MINUTE/HOUR/DAY)` 优先；区间精度不足时回退 `nm_request_log` 聚合 | 7 天用 DAY + HOUR 边界；自定义 ≤90 天；查询结果短 TTL 缓存（如 10~30s，按 snapshotHash/时间） |
+| Dashboard / 用量页（按周期：今天/昨日/7/14/30/自定义） | `nm_metric_aggregate(DAY)` 优先；缺失完整日窗口按需 `rollupWindow(DAY)` 回补；仅当前未结束日查 `nm_request_log`；聚合异常时回退全量请求日志 | 阶段 3B-1 已实现：完整 UTC 日按 `TOTAL/ROUTE/MODEL/CLIENT/PROVIDER/MODEL_PROVIDER` 桶读取，不再全表扫描请求日志 JSON；`metrics_json` schemaVersion 2 保留计数/延迟和/Token/成本/standard/billed/appKeys/labels；查询结果短 TTL 缓存见 3B-2 |
 | 调用日志/成本明细/详情 | `nm_request_log`（标量 + `trace_json`/`cost_json`） | 精确明细/分页；索引按时间+过滤维度；无独立 billing/attempt/decision 表 |
-| 可用性监控 | `nm_metric_aggregate(DAY/HOUR)` + `nm_request_log` 错误明细 | 供应商/模型维度聚合 + 最近错误 |
+| 可用性监控 | `nm_metric_aggregate(DAY)`（PROVIDER + MODEL_PROVIDER 桶）+ `nm_request_log` 最近 50 条错误明细（按 `requested_at` 倒序过滤非 SUCCESS，不扫全量 JSON） | 供应商/模型对比维度聚合 + 最近错误 |
 | 账单/对账 | `nm_request_log` 成本标量 + `cost_json` | 与聚合结果做校验，差异告警 |
 
 ## 6. 定时任务（Croner）与聚合调度
@@ -208,9 +208,10 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 | 任务 | 频率（建议） | 逻辑 | 幂等/锁 |
 | --- | --- | --- | --- |
-| `rollup-minute` | 每分钟 | 聚合上一分钟 `nm_request_log`（标量 + `cost_json`）→ `nm_metric_aggregate(MINUTE)`（整体、模型、供应商、网关、路由维度） | 按 bucket_start + 维度唯一键幂等 upsert，多实例可重复执行 |
-| `rollup-hour` | 每小时（延迟几分钟） | 由 MINUTE 或明细聚合 → `nm_metric_aggregate(HOUR)` | 幂等 upsert，可多实例重复执行 |
-| `rollup-day` | 每日凌晨（也可每小时增量） | 聚合 DAY（Dashboard/用量/会话/可用性）；支持当天增量刷新 | 幂等；补跑按日期参数 |
+| `rollup-minute` | 每分钟 | 聚合上一分钟 `nm_request_log`（标量 + `cost_json`）→ `nm_metric_aggregate(MINUTE)`（TOTAL/ROUTE/MODEL/CLIENT/PROVIDER/MODEL_PROVIDER） | 按 bucket_start + 维度唯一键幂等 upsert；空窗口写 TOTAL 零值标记；多实例可重复执行 |
+| `rollup-hour` | 每小时整点（延迟 1 个窗口） | 聚合上一小时 `nm_request_log` → `nm_metric_aggregate(HOUR)` | 幂等 upsert，可多实例重复执行 |
+| `rollup-day` | 每日 UTC 零点 | 聚合上一 UTC 日 `nm_request_log` → `nm_metric_aggregate(DAY)`（Dashboard/用量/可用性读取） | 幂等 upsert；`rollupMissing` 按缺失 TOTAL 标记补跑 |
+| `rollup-reconcile` | 每 15 分钟 | 补偿任务：检查最近 24 个 HOUR 与最近 7 个 DAY 窗口，仅对缺失 TOTAL 标记的窗口重算（进程重启/任务失败后回填） | 仅补缺失窗口；幂等；已有窗口不重算 |
 | `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按框架 Settings `nexmux.service.logRetentionDays` 清理过期 `nm_request_log`（其 trace/cost/meta/detailRef JSON 随行删除；不影响本地明细文件，明细由独立任务清理）与过期 `nm_metric_aggregate` 旧分钟/桶（按策略）、过期 `nm_limit_counter`（`expires_at < now`）、过期插件授权临时状态（`nm_plugin_instance.auth_json.pendingAuth` 超 `expiresAt` 清除）；不删除任何本地明细文件 | 分批 + 断点；条件删除幂等可多实例重复执行；记录清理指标 |
 | `detail-log-cleanup` | 每日低峰（建议每日一次，可选按小时分批） | **独立的本地明细日志清理任务**：扫描 Runtime 本地明细目录，按 `nexmux.service.detailLogRetentionDays`（最大归档清理天数）删除过期日期分区/文件；过期判定优先按日期分区/文件名（UTC 日期），辅以 mtime 兜底；同时检查磁盘配额/水位；只删本地明细文件，不删除/不改写 `nm_request_log`（数据库仍保留来源记录、摘要、成本与聚合）；分批、可重跑、幂等，拒绝删除根目录/非明细目录；记录清理文件数/字节/失败数/最老文件年龄指标 | 各 Gateway 节点只清理自己的本地目录（无需跨节点 leader/锁）；幂等；失败只影响明细清理不影响核心链路 |
 | `quota-counter-reconcile` | 每 1~5 分钟/每日 | 从 `nm_request_log`（按规则窗口与维度）重算核对配额用量，用于校验/重建单实例内存或 `nm_limit_counter` 多实例计数或报表；不落独立窗口快照表 | 只读重算/按需修复计数器；幂等 |

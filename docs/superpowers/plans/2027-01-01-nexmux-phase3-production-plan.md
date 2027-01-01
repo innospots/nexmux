@@ -12,6 +12,7 @@
 - 2027-01-01：**阶段 3A-3 完成**——新增 `QuotaCounterReconcileService`（按 `nm_request_log` 重算/修复 `nm_limit_counter` 配额计数，支持 TOTAL/PERIOD 窗口、幂等、dryRun、失效计数修复）与 `StreamUsageAuditService`（流式缺 usage/估算 usage 口径审计）；`RuntimeTelemetry` 增加任务指标（`nexmux_job_runs_total`、`nexmux_job_last_success_timestamp_seconds`、`nexmux_cost_reconciliation_checked/mismatches`、`nexmux_quota_counter_reconcile_repaired`、`nexmux_stream_usage_missing`）；Console 定时任务接入 quota/línea reconcile、成本对账与流式 usage 审计；新增分布式限流多规则/TPM 测试与前端任务指标验证。
 - 2027-01-01：**3A-5 外部供应商目录 YAML 插件化完成**——`plugins/default-providers/providers/*.yaml` 新增 47 个供应商目录文件（97 个供应商模板，来自 OctaFuse providers/provider-models 目录），manifest `data.providers` 由 PluginHost 通用加载注入 `context.data`，插件去除硬编码模板；ProviderTemplateVo 增加 vendorKey/endpoints/links/descriptionI18n/source；plugin-lock 更新；runtime 50 tests、console-app 10 tests 通过。
 - 2027-01-01：**阶段 3A-4 插件供应商适配器完成**——插件契约新增标准 `adapters(context)`（`id/protocols/upstreamProtocol/prepareRequest`），`PluginHost` 负责加载/校验/5 秒超时/补丁校验/错误脱敏与停用即失效；`GatewayService` 在 chat/responses/anthropic/embeddings 上游请求前调用插件适配器（支持 `url/headers/removeHeaders/query/body` 补丁），供应商 `advanced.adapterId` 绑定插件适配器且插件停用/卸载后不静默回退；新增 `GET /api/d/provider-diagnostics`（`provider:view`）诊断既有供应商适配器不可用；`default-providers` 升级 0.3.0，提供 `azure-openai` 适配器（`api-key` 鉴权）并在 `azure.yaml` 绑定 `adapterId`；修复 Console HTTP 组件在运行时路由注册完成前启动的竞态（`after` 增加 `nexmux.runtime.gateway`）；新增 `provider-adapters.test.ts` 5 tests、console 端点测试与 console-app 断言；runtime 55 tests、nm-console 20 tests、console-app 10 tests 通过。同步更新 `docs/tech-design/{04,05,09}` 与 `plugins/default-providers/README.md`。待执行：3B-1~3B-3、3C~3E。
+- 2027-01-01：**阶段 3B-1 聚合读路径完成**——`RollupService` 指标升级 schemaVersion 2（`latencyCount/latencySum/ttftCount/attempts/latenciesUpstream/upstreamCount/cacheReadTokens/standard/billed/appKeys/labels`），新增 `MODEL_PROVIDER` 维度与 `labels`（name/route/model/provider/client），空窗口写 TOTAL 零值标记；新增 `rollupRange`、`missingBuckets`、`backfillMissing`（幂等补偿）；Console `StatsQueryService` 的 Dashboard/模型用量/供应商用量/客户端用量/可用性优先读取 `nm_metric_aggregate(DAY)`，缺失完整日窗口按需回补，仅当前未结束日读取 `nm_request_log`，聚合异常回退请求日志；错误明细仅按 `requested_at` 倒序取最近 50 条非 SUCCESS（`RequestLogFilter` 支持 `excludeStatus/statuses`）；`runNexmuxRollup` 增加整点 HOUR 与零点 DAY rollup，新增 `runNexmuxRollupReconcile` 补偿任务（15 分钟 Cron，回填最近 24h/7d 缺失窗口）；新增 `stats-aggregate.test.ts` 2 tests（按需回补/已聚合区间不再 `listAll` 与聚合 vs 原始日志全量口径一致）及 core/app 断言。nm-core 22、nm-console 22、console-app 10 tests 通过。待执行：3B-2、3B-3、3C~3E。
 
 ## 阶段 3A：数据面协议与计费补齐
 
@@ -27,7 +28,7 @@
 
 | 任务 | 交付 | 验收 |
 | --- | --- | --- |
-| 3B-1 聚合读路径 | Dashboard/模型用量/供应商用量/客户端用量/可用性优先查询 `nm_metric_aggregate`（缺失窗口按需回补）；分钟/小时/天 rollup 与补偿任务 | 聚合与请求日志口径一致性测试；大时间范围查询不再全表扫描 JSON |
+| ✅ 3B-1 聚合读路径 | Dashboard/模型用量/供应商用量/客户端用量/可用性优先查询 `nm_metric_aggregate`（缺失窗口按需回补）；分钟/小时/天 rollup 与补偿任务 | 聚合与请求日志口径一致性测试；大时间范围查询不再全表扫描 JSON |
 | 3B-2 实时看板完善 | HdrHistogram 实际用于实时看板 p50/p95/p99 与分钟直方图；Console 进程内短缓存；`DATABASE_ONLY` 多实例查询验收 | 实时与历史区间口径对照测试；HdrHistogram 单元测试 |
 | 3B-3 告警通知 | 告警通知通道（webhook/日志）与 `notifyStateJson` 记录、重试/去重；按规则评估、恢复通知 | 通知成功/失败/重试/幂等测试 |
 | ✅ 3B-4 统一保留清理 | `retention-cleanup` 覆盖 `nm_request_log`、`nm_metric_aggregate`、过期 `nm_limit_counter`、`nm_plugin_instance.auth_json.pendingAuth`；与 `detail-log-cleanup` 统一调度与指标 | 过期清理幂等测试、`detailLogRetentionDays` 生效测试 |

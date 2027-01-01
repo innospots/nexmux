@@ -108,18 +108,50 @@ describe('detail logs and maintenance', () => {
     const aggregates = await new MetricAggregateService(core.db).list({ bucket: 'MINUTE', dimensionType: 'TOTAL' })
     expect(aggregates).toHaveLength(1)
     expect(aggregates[0]!.metrics).toMatchObject({
+      schemaVersion: 2,
       requests: 3,
       success: 2,
       errors: 1,
       failovers: 1,
       totalTokens: 235,
       cost: '0.001',
-      billed: '0.002'
+      billed: '0.002',
+      latencyCount: 3,
+      ttftCount: 3,
+      attempts: 3,
+      appKeys: []
     })
     const routes = await new MetricAggregateService(core.db).list({ bucket: 'MINUTE', dimensionType: 'ROUTE' })
     expect(routes.map((row) => row.dimensionKey).sort()).toEqual(['general', 'other'])
+    const clients = await new MetricAggregateService(core.db).list({ bucket: 'MINUTE', dimensionType: 'CLIENT' })
+    expect(clients.map((row) => row.dimensionKey).sort()).toEqual(['clt_1', 'clt_2'])
+    const models = await new MetricAggregateService(core.db).list({ bucket: 'MINUTE', dimensionType: 'MODEL_PROVIDER' })
+    expect(models.map((row) => row.dimensionKey).sort()).toEqual(['anthropic:claude@prv_2', 'openai:gpt@prv_1'])
+    expect(models.find((row) => row.dimensionKey === 'openai:gpt@prv_1')?.metrics).toMatchObject({
+      labels: { modelKey: 'openai:gpt', providerKey: 'prv_1' },
+      latencySum: 400,
+      latencyCount: 2
+    })
     const recent = await rollup.rollupRecent({ bucket: 'MINUTE', at: new Date(now.getTime() + 60_000), lookbackBuckets: 1 })
     expect(recent[0]!.bucketStart).toBe(new Date(now.getTime() - (now.getTime() % 60_000)).toISOString())
+
+    // Empty windows persist a TOTAL marker so coverage checks do not recompute them forever.
+    const empty = await rollup.rollupWindow({ bucket: 'MINUTE', bucketStart: new Date('2027-01-01T13:00:00Z') })
+    expect(empty).toMatchObject({ requests: 0, aggregates: 1 })
+    const dayFrom = new Date('2027-01-01T00:00:00Z')
+    const dayTo = new Date('2027-01-02T00:00:00Z')
+    expect((await rollup.missingBuckets({ bucket: 'DAY', from: dayFrom, to: dayTo })).map((date) => date.toISOString())).toEqual([
+      '2027-01-01T00:00:00.000Z',
+      '2027-01-02T00:00:00.000Z'
+    ])
+    const backfilled = await rollup.backfillMissing({ bucket: 'DAY', from: dayFrom, to: dayTo })
+    expect(backfilled.map((item) => item.bucketStart)).toEqual(['2027-01-01T00:00:00.000Z', '2027-01-02T00:00:00.000Z'])
+    expect(backfilled[0]!.requests).toBe(3)
+    expect(backfilled[1]!.requests).toBe(0)
+    expect(await rollup.backfillMissing({ bucket: 'DAY', from: dayFrom, to: dayTo })).toHaveLength(0)
+    const dayTotals = await new MetricAggregateService(core.db).list({ bucket: 'DAY', dimensionType: 'TOTAL' })
+    expect(dayTotals).toHaveLength(2)
+    expect(dayTotals[0]!.metrics).toMatchObject({ requests: 3, latencySum: 600, latencyCount: 3, attempts: 3 })
   })
 
   it('reconciles stored costs against their frozen pricing snapshots', async () => {

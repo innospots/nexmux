@@ -31,7 +31,8 @@ export class RequestLogService {
     const payload = buildPayload(input)
     const existing = await this.repo.findByRequestId(input.requestId)
     if (existing) {
-      const updated = await this.repo.update(existing.requestLogId, payload)
+      const { requestId: _requestId, ...updatePayload } = payload
+      const updated = await this.repo.update(existing.requestLogId, updatePayload)
       return toRequestLogModel(updated)
     }
     return toRequestLogModel(await this.repo.create(payload))

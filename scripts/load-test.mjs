@@ -11,7 +11,6 @@ import { performance } from 'node:perf_hooks'
 import {
   DistributedQuotaService,
   DistributedRateLimiter,
-  GatewayPolicyEngine,
   GatewayService,
   InMemoryPolicyMetrics,
   ObserverDispatcher,

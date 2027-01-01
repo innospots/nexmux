@@ -27,6 +27,8 @@
 | 11 | [熔断、限流与配额设计](./11-circuit-breaker-and-rate-limiting.md) | 专项技术实现 | Cockatiel 熔断/重试/隔离、Undici 连接池与超时、单实例 rate-limiter-flexible 内存限流、多实例数据库 `nm_limit_counter` 计数与配额、P-Queue 并发队列、策略优先级、多实例一致性、观测与测试 |
 | 12 | [开发规范与质量门禁](./12-development-standards.md) | 开发规范 | 务实建模与基础框架复用边界、Comlino/Pactor 规范落地、目录与命名、后端/前端/函数式插件规范、测试体系、迁移规范、质量门禁与交付检查清单 |
 
+> 运维与发布：生产部署形态、环境变量、备份/迁移、插件 lock 分发、监控告警、发布门禁与回滚见[发布门禁与运维手册](../operations/release-and-runbook.md)；第三阶段验证证据见[验收报告](../reports/2027-01-02-phase3-acceptance.md)与[压测报告](../reports/2027-01-02-phase3-load-test.md)。
+
 ## 2. 推荐阅读顺序
 
 1. 先读 [整体架构设计](./01-overall-architecture.md) 了解运行面、包边界与配置快照机制。

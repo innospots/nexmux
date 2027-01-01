@@ -13,7 +13,7 @@
 > - 新增/真实化端点：`/api/d/model-catalog`、`/api/d/price-books*`、`/api/d/route-monitor(-live)`、`/api/d/alert-rules*`、`/api/d/alert-events`、`/api/d/alert-evaluate`、`/api/d/cost-reconciliation`、`/api/d/plugins*`、`/api/d/tools*`、`/api/d/debug/*`（走 Runtime 内部调试通道）；旧 `/api/d/models*` 保留兼容映射到 ProviderModel 目录聚合（不再有逻辑模型资产语义）。
 > - 运行时数据面（受控例外，经 `ApiRegistry.registerSystem` 注册为系统路由，AppKey 鉴权）：`POST /v1/chat/completions`、`POST /v1/responses`、`GET /v1/models`，以及按网关限定的 `/gw/:clientCode/v1/chat/completions`、`/gw/:clientCode/v1/responses`、`/gw/:clientCode/v1/models`；错误统一为 OpenAI 兼容 `{ error: { message, type, param, code } }`。`GET /metrics` 暴露 Prometheus 指标。
 > - 内部快照接口支持 `ETag: "<snapshotHash>"`、`If-None-Match` 304、原子替换与失败保留旧快照；Runtime 进程可通过 `HttpSnapshotSource` 条件拉取，内嵌挂载通过进程内快照源并在配置写后失效刷新。
-> - 兼容说明：列表/监控 DTO 在第二阶段保持旧 VO 字段（`page` 同时存在，目标 `pageNo` 仍按兼容策略输出 `total/page/pageSize`）；MySQL/PostgreSQL live 集成测试未执行（unverified）。
+> - 兼容说明：列表/监控 DTO 在第二阶段保持旧 VO 字段（`page` 同时存在，目标 `pageNo` 仍按兼容策略输出 `total/page/pageSize`）；SQLite 测试与 MySQL/PostgreSQL live 方言集成测试已于 2027-01-02 执行通过（见 `docs/superpowers/plans/2027-01-01-nexmux-phase3-production-plan.md`）。
 
 
 ## 1. 接口分层与通用约定

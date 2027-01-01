@@ -13,7 +13,7 @@
 > - 管理端所有业务端点通过 `ApiRegistry` 声明 `access`：`resource`（`nexmux.console.*` 资源码）或 `internal`（`/api/internal/config/snapshot`，`nexmux.console.internal:read`）；所有路由声明 `dataScope: { require: 'none', reason }`。健康检查 `/healthz`、`/readyz`、运行时 `/v1/**`、`/metrics` 属于显式系统路由；`/v1/**` 以 AppKey（HMAC-SHA-256 + pepper）鉴权并走客户端路由授权/配额/限流，不依赖管理员会话。
 > - 匿名访问管理 API 返回 401，已登录但缺少资源码返回 403（shell/console/gateway 集成测试覆盖）。`sys_admin` 启动引导不授予 `internal:read`；内部服务角色 `nexmux_internal_service` 仅绑定服务主体 `nexmux.runtime`，通过 `TokenService` HS256 签名的短片 service token（默认 300s，`COMLINO_MASTER_KEY` 派生或 `NEXMUX_SERVICE_TOKEN_KEY` 显式配置）访问内部快照；`ServiceTokenAuthProvider` 先校验签名的 `kind=service` 主体，再回退 identity 会话校验。
 > - CSRF：cookie 会话的写请求必须携带 `x-comlino-csrf`（双提交 CSRF cookie `nexmux_admin_csrf`）；Bearer 与服务 token 不受 cookie CSRF 限制；管理端浏览器 fetch 统一经 `csrfFetch`/`withCsrfHeader` 附加头。
-> - 密钥：Provider 凭证 AES-256-GCM 加密（`secretCipher`），AppKey 仅存 HMAC-SHA-256 哈希与掩码；插件 secret 经 `PluginInstanceService` 加密存 `secretCipherJson`，接口与诊断脱敏；凭证明文不进入日志、响应或快照（快照仅含 `secretEnvelope` 密文）。生产 Cookie `secure: true`；MySQL/PostgreSQL live 权限矩阵未执行（unverified）。
+> - 密钥：Provider 凭证 AES-256-GCM 加密（`secretCipher`），AppKey 仅存 HMAC-SHA-256 哈希与掩码；插件 secret 经 `PluginInstanceService` 加密存 `secretCipherJson`，接口与诊断脱敏；凭证明文不进入日志、响应或快照（快照仅含 `secretEnvelope` 密文）。生产 Cookie `secure: true`；MySQL/PostgreSQL live 核心方言集成测试已于 2027-01-02 通过（Console 全栈 live 权限矩阵仍以 SQLite/HTTP 测试为主，unverified）。
 
 
 ## 1. 安全目标与原则

@@ -379,7 +379,7 @@ function registerGatewayRoutes(api: ApiRegistry, gateway: GatewayService, teleme
           body: request.body,
           requestId: request.requestId,
           requestPath: path,
-          ...(request.signal !== undefined ? { signal: request.signal } : {}),
+          ...(request.signal !== undefined && !request.signal.aborted ? { signal: request.signal } : {}),
           ...(expectedClientCode !== undefined ? { expectedClientCode } : {}),
           params
         })

@@ -22,7 +22,9 @@ export async function executeWithTimeout<T>(
   if (options.timeoutMs <= 0) throw new PolicyTimeoutError(options.timeoutMs)
   const strategy =
     options.strategy === 'COOPERATIVE' ? TimeoutStrategy.Cooperative : TimeoutStrategy.Aggressive
-  const policy = timeout(options.timeoutMs, { strategy, abortOnReturn: true })
+  // Do not abort the returned response's body stream when the timed operation resolves:
+  // timeouts are cleared on return, while upstream streaming bodies continue with their own timeouts.
+  const policy = timeout(options.timeoutMs, { strategy, abortOnReturn: false })
   let timedOut = false
   const dispose = policy.onTimeout(() => {
     timedOut = true

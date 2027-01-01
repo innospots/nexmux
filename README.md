@@ -7,14 +7,14 @@ Nexmux 是一个企业级模型网关与 Model Console：统一管理上游模�
 本仓库正在基于 [Comlino](../comlino)（TypeScript 全栈扩展框架）与 [Pactor](../pactor)（Server-Driven UI 运行时）重构，分支为 `refactor/comlino`。
 
 - 旧 Java（Maven / Spring / H2）技术栈与 `nexmux-ui`（Next.js）已归档到 [`archive/legacy/`](./archive/legacy/)，**只读参考**，不参与构建、测试与发布。
-- 第一、第二阶段已完成：
-  - `packages/nm-core`：15 张 `nm_` 业务表、三方言迁移、仓储与领域服务、计费/对账/告警/rollup/明细日志/插件实例服务；
-  - `packages/nm-console`：真实 `/api/d/**` 端点、Comlino Admin IAM/Audit/Settings 鉴权、resource/internal 资源声明，已删除 MockStore 与 mock 端点；
-  - `packages/nm-runtime`：策略引擎、`/v1/chat/completions`、`/v1/responses`、`/v1/models` 网关、Undici/SSE/协议适配、快照/计费/遥测、函数式插件宿主与官方插件（`plugins/default-providers`、`plugins/tools`）；
+- 第一、第二、第三阶段已完成（2027-01-02）：
+  - `packages/nm-core`：15 张 `nm_` 业务表、SQLite/MySQL/PostgreSQL 三方言迁移与 live 实测、仓储与领域服务、计费/对账/告警/rollup/明细日志/插件实例服务；
+  - `packages/nm-console`：真实 `/api/d/**` 端点、Comlino Admin IAM/Audit/Settings 鉴权、resource/internal 资源声明、插件中心/诊断与导出能力，已删除 MockStore 与 mock 端点；
+  - `packages/nm-runtime`：策略引擎（熔断/限流/配额/队列）、`/v1/chat/completions`、`/v1/responses`、`/v1/messages`、`/v1/embeddings`、`/v1/models` 网关、多协议适配、快照/计费/遥测/Trace、函数式插件宿主（适配器/Prompt 技能/Hook 隔离与熔断/OAuth/API Key 轮换/安装升级卸载与 lock 诊断）及官方插件（`default-providers`、`tools/builtin`、`web-search`、`privacy-search`、`prompt-skills`、`mcp-connector`）；
   - `apps/console`：管理面应用（Admin preset + Pactor host + 默认内嵌 `nm-runtime` 提供 `/v1/**`），登录页使用框架 `comlino.admin.login`（`/login`）与强制改密页 `comlino.admin.change-password`；默认角色/用户初始化 YAML 位于 `apps/console/config/bootstrap/{roles,users}.yaml`；
-  - `apps/gateway`：独立数据面应用（仅装配 `nm-runtime`，通过服务 token 拉取内部配置快照）；
+  - `apps/gateway`：独立数据面应用（仅装配 `nm-runtime`，通过服务 token 拉取内部配置快照）；已完成 Console 单应用内嵌与 Console+Gateway 分离双形态 `/v1/**` 契约验收；
   - 旧过渡壳 `apps/shell` 已删除。
-- 第二阶段计划与执行记录见 [`docs/superpowers/plans/2027-01-01-nexmux-phase2-admin-plan.md`](./docs/superpowers/plans/2027-01-01-nexmux-phase2-admin-plan.md)；第三阶段将推进生产化收口、插件生态扩展、安全加固与 MySQL/PostgreSQL live 验证。
+- 第二阶段计划见 [`docs/superpowers/plans/2027-01-01-nexmux-phase2-admin-plan.md`](./docs/superpowers/plans/2027-01-01-nexmux-phase2-admin-plan.md)；第三阶段计划与勾选见 [`docs/superpowers/plans/2027-01-01-nexmux-phase3-production-plan.md`](./docs/superpowers/plans/2027-01-01-nexmux-phase3-production-plan.md)，验收记录见 [`docs/reports/2027-01-02-phase3-acceptance.md`](./docs/reports/2027-01-02-phase3-acceptance.md)，发布门禁与运维手册见 [`docs/operations/release-and-runbook.md`](./docs/operations/release-and-runbook.md)。仍为 `unverified` 的项目（Console 全栈真实 MySQL/PostgreSQL 权限矩阵、真实第三方 OAuth/MCP/搜索联调、真实网络容量压测、生产签名扩展制品流程）在验收报告第 5 节明确列明。
 
 ## 目标形态
 
@@ -121,7 +121,9 @@ pnpm test
 pnpm lint
 pnpm build          # setup + console/gateway 生产构建（dist/web + dist/server）
 pnpm start          # 生产模式启动 console dist/server/main.js（读取 config/extensions.admin.lock.yaml）
-pnpm db:migrate     # 执行本地 SQLite 迁移（15 张 nm_ 表）
+pnpm db:migrate     # 执行三方言迁移（按配置/COMLINO_PROFILE；生产使用编译产物 migrate-cli.js）
+pnpm plugins:lock   # 重新计算 plugins/plugins.lock.yaml 摘要
+pnpm load:test      # 运行压测与故障演练基线脚本（8 场景）
 pnpm exec comlino extension validate packages/nm-console
 pnpm exec comlino extension explain packages/nm-console
 ```
@@ -131,6 +133,9 @@ pnpm exec comlino extension explain packages/nm-console
 ## 文档与归档
 
 - 重构方案：[`docs/refactor-design.md`](./docs/refactor-design.md)
+- 发布门禁与运维手册：[`docs/operations/release-and-runbook.md`](./docs/operations/release-and-runbook.md)
+- 第三阶段验收报告：[`docs/reports/2027-01-02-phase3-acceptance.md`](./docs/reports/2027-01-02-phase3-acceptance.md)
+- 第三阶段压测与故障演练报告：[`docs/reports/2027-01-02-phase3-load-test.md`](./docs/reports/2027-01-02-phase3-load-test.md)
 - 旧代码归档：[`archive/legacy/code/`](./archive/legacy/code/)（只读）
 - 旧文档归档：[`archive/legacy/docs/`](./archive/legacy/docs/)（只读）
 

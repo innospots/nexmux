@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 已落地（第二阶段）：15 张 `nm_` 实体与 SQLite/MySQL/PostgreSQL 三方言迁移已实现；MySQL/PostgreSQL live 迁移未在本地执行（unverified） |
+| 状态 | 已落地（第二阶段）：15 张 `nm_` 实体与 SQLite/MySQL/PostgreSQL 三方言迁移已实现；MySQL/PostgreSQL live 迁移与核心集成测试已于 2027-01-02 本地双库执行通过（`packages/nm-core/test/live-dialects.test.ts` + CI live-dialects job） |
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [接口设计](./04-api-and-interface-design.md) · [数据采集与聚合](./08-data-collection-and-aggregation.md) · [安全与权限](./10-security-and-permissions.md) |
 | 数据库 | 本地开发/快速体验：嵌入式 SQLite 文件（单进程，仅 dev/本地 profile）；测试/多实例/正式生产：MySQL（推荐）或 PostgreSQL；MikroORM 三方言迁移（Comlino 规范要求三方言齐全） |

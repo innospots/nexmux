@@ -193,7 +193,8 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
       'comlino.console.iam',
       'comlino.console.login-audit',
       'comlino.console.audit',
-      'appearance-settings'
+      'appearance-settings',
+      'nexmux.console:plugin-center'
     ])
     expect(sitemap.menus.map((menu) => menu.id)).not.toContain('debug')
     const pluginCenterPage = await http.inject({

@@ -92,6 +92,17 @@ describe('detail logs and maintenance', () => {
     }
   })
 
+  it('upserts an existing request log by requestId without updating the immutable requestId field', async () => {
+    const logs = new RequestLogService(core.db)
+    await logs.record(logInput({ requestId: 'upsert-1', status: 'PENDING', totalTokens: 10 }))
+    const updated = await logs.record(
+      logInput({ requestId: 'upsert-1', status: 'SUCCESS', httpStatus: 200, totalTokens: 165, cost: '0.0015' })
+    )
+    expect(updated).toMatchObject({ requestId: 'upsert-1', status: 'SUCCESS', totalTokens: 165 })
+    expect(await logs.count()).toBe(1)
+    expect(await logs.getByIdOrRequestId('upsert-1')).toMatchObject({ status: 'SUCCESS', totalTokens: 165 })
+  })
+
   it('rolls request logs into idempotent metric aggregates per dimension', async () => {
     const logs = new RequestLogService(core.db)
     await logs.record(logInput({ requestId: 'r1', cost: '0.001', billed: '0.002', latencyMs: 100, ttftMs: 20 }))

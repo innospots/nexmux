@@ -23,6 +23,8 @@
 - 2027-01-02：**阶段 3E-1 日志与可观测完善完成**——新增 `ObserverDispatcher` 有界队列（按 observer 容量、超时、异常隔离、`observer_dropped_total{observer,reason}`/`observer_processed_total` 指标、`drain()`/`dispose()` 优雅停机排空），Runtime 插件将网关事件发布到 dispatcher 并在 disposer 先排空再关闭 transport；新增 W3C Trace Context（`parseTraceparent`/`resolveTraceContext`/`childTraceparent`），网关解析入站 `traceparent`、为上游生成新 span 头并在 `nm_request_log.trace_id`/`trace_json.traceContext` 记录；apps/console 与 apps/gateway dev/prod 配置追加 Pino `logging.redact` 敏感路径（api_key/secretCipher/pendingAuth/tokens/x-api-key/csrf/set-cookie/passwordHash 等）；新增 `observer-trace.test.ts` 4 tests、gateway trace 断言、`apps/console/test/logging.test.ts` 2 tests（配置路径与真实 Pino 脱敏）；nm-runtime 75 tests 通过。同步更新 `docs/tech-design/{07,08}`。待执行：3D-2、3D-3、3E-2、3E-3。
 - 2027-01-02：**阶段 3D-3 安全回归完成**——补充安全回归用例集：认证/AppKey（缺失/非法/吊销/多 AppKey 共享客户端限流不可绕过、错误不泄露 secret）、会话篡改无效、CSRF 缺失/错误 token 403、CORS 非白名单 Origin 不返回 ACAO、路径穿越请求 404 且不泄露文件、Provider/图标 SSRF、插件外连白名单、Webhook SSRF、审计 diff 脱敏、导出权限（viewer 403 / operator 200）与 CSV 脱敏/公式注入、插件诊断/告警/上游错误脱敏、Pino 配置冲突脱敏（`logging.test.ts`）；gateway 新增 AppKey/多 key 限流/trace 测试（nm-runtime 75 tests），app 新增安全回归/CORS/CSRF/穿越/logging 测试（console-app 13 tests）；全部通过。待执行：3D-2（MySQL/PostgreSQL live 需本地服务，当前未安装/unverified）、3E-2、3E-3。
 - 2027-01-02：**阶段 3E-2 压测与故障演练完成**——新增 `scripts/load-test.mjs`（`pnpm load:test`，默认输出 `docs/reports/phase3-load-test.json`），覆盖 8 个场景：并发 JSON（200 请求/并发 20，p95 9.96ms）、40 并发 SSE 流、500 chunk 长流、50% 上游 503 故障注入 failover（100% 成功/30 次切换）、队列满（429 `NMX_QUEUE_FULL`）、快照刷新失败保旧并恢复、Observer 队列满丢弃计数与优雅排空、DB 共享计数失败降级进程内限流/配额；全部 PASS，结果文档 `docs/reports/2027-01-02-phase3-load-test.md`。待执行：3D-2、3E-3。
+- 2027-01-02：**阶段 3D-2 MySQL/PostgreSQL 实测完成**——本地启动 MySQL 26.10.0 与 PostgreSQL 17.12，创建 `nexmux_test` 库，以 `COMLINO_TEST_MYSQL_URL` + `COMLINO_TEST_POSTGRES_URL` 执行 `packages/nm-core/test/live-dialects.test.ts`：**2 passed**（三方言迁移与重复执行幂等、15 张表、RequestLog 幂等更新/查询、MetricAggregate upsert、DAY rollup/missing、`nm_limit_counter` 20 并发原子计数、`nm_plugin_instance` 加密配置与 `pendingAuth` 跨实例单次消费、配置快照 hash）；CI 已配置 `live-dialects` job。修复实测发现的问题：`RequestLogService.record()` 幂等更新剔除不可更新字段 `requestId`（避免 `RESOURCE.CONFLICT`），live 断言对 PostgreSQL 定点小数字符串做数值比较，并新增 SQLite 同 requestId upsert 回归测试（`ops-monitor.test.ts`）。默认未提供 live URL 时 2 个 live 用例保持 `skipped`（33 passed / 2 skipped），不再将 3D-2 范围标注为 unverified。
+- 2027-01-02：**阶段 3E-3 浏览器验收与收口完成**——ego-browser 以管理员对 22 个关键页面验收（登录、改密、概览、供应商/供应商库/详情、路由/详情、网关/详情、路由监控、调用日志、模型/供应商/网关用量、可用性、插件中心、插件诊断、服务设置、用户/角色/登录日志/操作审计）：全部 h1 正常、无 404/403 误跳、无错误边界、控制台错误 0；补齐 `apps/console/src/server/yaml/sitemap.yaml` 插件中心与隐藏诊断菜单并更新 app 菜单断言。双形态实测（Console 内嵌 8082 + Gateway 分离 8083 拉取内部快照）：`/v1/models`、`/gw/demo-gw/v1/models`、`/v1/chat/completions` JSON 与 SSE（含 usage/`[DONE]`）、无效 AppKey 401 `NMX_AUTH_INVALID`、`/healthz`、`/readyz`、`/metrics` 全部一致（`/readyz` 内容：Console 仅 DB、Gateway 校验 snapshot+DB）。修复双形态发现的真实运行问题：Cockatiel 超时 `abortOnReturn: true` 提前 abort 响应流导致真实 Undici JSON/SSE 返回 `NMX_REQUEST_CANCELLED` → 改为 `abortOnReturn: false` 并新增真实 Undici 传输回归测试（`gateway.test.ts`，runtime 76 tests）；`apps/console/src/server/dev.ts` Vite 中间件放行 `/api`、`/v1`、`/gw`、`/metrics`、`/healthz`、`/readyz` 等后端路径；恢复 `runtime-plugin.ts` 的 `request.signal` 透传。新增发布门禁与运维手册 `docs/operations/release-and-runbook.md`、验收报告 `docs/reports/2027-01-02-phase3-acceptance.md`，同步更新 `docs/tech-design/{01,02,04,10,11}`。最终门禁：typecheck/lint/build/`git diff --check` 通过；nm-core 33 passed / 2 skipped（live 双库 2 passed）、nm-runtime 76、nm-console 30、console-app 13、gateway-app 3；`pnpm load:test` 复跑 8/8 PASS（p95 7.77ms）。仍标注 `unverified`：Console 全栈在真实 MySQL/PostgreSQL 的权限矩阵、真实第三方 OAuth/MCP/搜索联调、真实网络容量压测、生产签名扩展制品流程。
 
 ## 阶段 3A：数据面协议与计费补齐
 
@@ -57,7 +59,7 @@
 | 任务 | 交付 | 验收 |
 | --- | --- | --- |
 | ✅ 3D-1 安全加固 | SSRF 防护（Provider baseUrl / 图标抓取 / 插件外连白名单）、字段级权限与导出权限、审计 before/after diff 脱敏、密钥轮换策略 | SSRF 拒绝用例、敏感字段脱敏/导出权限/审计 diff 测试 |
-| 3D-2 MySQL/PostgreSQL 实测 | 启动本地 MySQL 与 PostgreSQL，执行三方言迁移、关键读写/事务/并发计数/快照/统计集成测试与 SQL 审查；CI 配置 live 方言任务 | MySQL/PostgreSQL live 迁移与集成测试通过，不再标记 unverified |
+| ✅ 3D-2 MySQL/PostgreSQL 实测 | 启动本地 MySQL 与 PostgreSQL，执行三方言迁移、关键读写/事务/并发计数/快照/统计集成测试与 SQL 审查；CI 配置 live 方言任务 | MySQL/PostgreSQL live 迁移与集成测试通过，不再标记 unverified |
 | ✅ 3D-3 安全回归 | 认证/会话/CSRF/CORS/限流绕过/密钥泄露/路径穿越安全用例集，日志脱敏检查 | 安全测试集全部通过 |
 
 ## 阶段 3E：性能、验收与发布门禁
@@ -66,7 +68,7 @@
 | --- | --- | --- |
 | ✅ 3E-1 日志与可观测完善 | Pino redact 敏感字段、OTel trace 兼容上下文、Observer 有界队列与 `observer_dropped_total` 指标、优雅停机排空 | 日志脱敏/队列丢弃/优雅停机测试 |
 | ✅ 3E-2 压测与故障演练 | 压测脚本与基线（并发/SSE/长流/故障注入/快照刷新/队列满/DB 断开降级）；结果记录文档 | 压测基线达标、故障演练通过并留存报告 |
-| 3E-3 浏览器验收与收口 | ego-browser 关键页面验收（登录/改密/概览/供应商/路由/网关/监控/插件/系统管理）；`apps/console` 单应用内嵌与 `apps/console`+`apps/gateway` 分离部署双形态验收；发布门禁与运维手册 | 两形态 `/v1/**` 契约一致；关键页面验收通过；文档与计划更新 |
+| ✅ 3E-3 浏览器验收与收口 | ego-browser 关键页面验收（登录/改密/概览/供应商/路由/网关/监控/插件/系统管理）；`apps/console` 单应用内嵌与 `apps/console`+`apps/gateway` 分离部署双形态验收；发布门禁与运维手册 | 两形态 `/v1/**` 契约一致；关键页面验收通过；文档与计划更新 |
 
 ## 每次改动质量门禁
 
@@ -84,4 +86,5 @@ git diff --check
 
 - 数据模型变化同步 `docs/tech-design/02` 与迁移校验测试。
 - 接口/资源码变化同步 `docs/tech-design/04`/`10` 与契约测试。
-- MySQL/PostgreSQL live 测试需真实执行（3D-2 前标注 skipped/unverified，完成后移除标注）。
+- MySQL/PostgreSQL live 测试已于 2027-01-02 本地真实执行通过（MySQL 26.10 / PostgreSQL 17，同时启用 `COMLINO_TEST_MYSQL_URL` 与 `COMLINO_TEST_POSTGRES_URL` 运行 `live-dialects.test.ts`：2 passed；CI 已配置 `live-dialects` job）；默认无 URL 时 live 用例仍按环境跳过。
+- 3E-3 验收证据见 `docs/reports/2027-01-02-phase3-acceptance.md`；发布门禁/环境变量/备份迁移/插件 lock/监控告警/回滚与已知限制见 `docs/operations/release-and-runbook.md`；仍为 `unverified` 的项目在验收报告第 5 节列明。

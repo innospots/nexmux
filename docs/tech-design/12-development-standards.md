@@ -241,6 +241,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 ## 11. 关联文档
 
+- [发布门禁与运维手册](../operations/release-and-runbook.md) · [第三阶段验收报告](../reports/2027-01-02-phase3-acceptance.md) · [压测与故障演练报告](../reports/2027-01-02-phase3-load-test.md)
 - [README 文档索引](./README.md) · [整体架构](./01-overall-architecture.md) · [模块与包结构](./03-module-and-package-structure.md) · [接口与契约](./04-api-and-interface-design.md)
 - [扩展与插件](./05-extension-and-plugin-system.md) · [监控体系](./06-monitoring-design.md) · [日志与审计](./07-logging-and-audit.md) · [数据采集与聚合](./08-data-collection-and-aggregation.md)
 - [模型调用技术方案](./09-model-invocation-design.md) · [安全与权限](./10-security-and-permissions.md) · [熔断、限流与配额](./11-circuit-breaker-and-rate-limiting.md)

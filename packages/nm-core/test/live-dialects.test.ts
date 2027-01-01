@@ -144,7 +144,9 @@ for (const spec of SPECS) {
       await logs.record({ requestId: 'live-1', status: 'SUCCESS', inputTokens: 110, outputTokens: 55, totalTokens: 165, cost: '0.0015', billed: '0.003', requestedAt: now, completedAt: now })
       const queried = await logs.query({ from: new Date(now.getTime() - 60_000), to: new Date(now.getTime() + 60_000) })
       expect(queried.total).toBe(1)
-      expect(queried.items[0]).toMatchObject({ requestId: 'live-1', totalTokens: 165, cost: '0.0015', billed: '0.003' })
+      expect(queried.items[0]).toMatchObject({ requestId: 'live-1', totalTokens: 165 })
+      expect(Number(queried.items[0]?.cost)).toBeCloseTo(0.0015, 8)
+      expect(Number(queried.items[0]?.billed)).toBeCloseTo(0.003, 8)
 
       // Metric aggregate unique upsert + day rollup.
       const aggregates = new MetricAggregateService(db)
@@ -166,7 +168,7 @@ for (const spec of SPECS) {
         Array.from({ length: 20 }, () => counters.consume({ key: 'live-concurrency', delta: 1, windowMs: 60_000, limit: 15, now }))
       )
       expect(results.filter((result) => result.allowed)).toHaveLength(14)
-      expect(await counters.used('live-concurrency')).toBe('21')
+      expect(Number(await counters.used('live-concurrency'))).toBe(21)
       expect(await counters.cleanupExpired(new Date(now.getTime() + 120_000))).toBe(1)
 
       // Plugin instance encrypted secrets + pendingAuth across two service instances.

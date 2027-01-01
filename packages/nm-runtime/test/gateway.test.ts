@@ -1,4 +1,6 @@
 import { Readable } from 'node:stream'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AppKeySecretHasher, CredentialCipher, type ConfigSnapshot } from '@nexmux/nm-core'
 import {
@@ -8,6 +10,7 @@ import {
   RuntimeDebugChannel,
   RuntimeTelemetry,
   SnapshotManager,
+  UndiciTransport,
   type UpstreamRequestOptions,
   type UpstreamTransport,
   type UpstreamTransportResponse
@@ -655,6 +658,76 @@ describe('GatewayService non-streaming', () => {
     const generatedTraceId = String(logs[1]?.traceId)
     expect(generatedTraceId).toMatch(/^[0-9a-f]{32}$/)
     expect(transport.calls[1]?.headers?.traceparent).toMatch(new RegExp(`^00-${generatedTraceId}-[0-9a-f]{16}-01$`))
+  })
+
+  it('parses real Undici JSON and SSE responses without aborting the body after timeout policy return', async () => {
+    const server = createServer((request, response) => {
+      let body = ''
+      request.on('data', (chunk) => {
+        body += String(chunk)
+      })
+      request.on('end', () => {
+        let parsed: { stream?: boolean } = {}
+        try {
+          parsed = JSON.parse(body) as { stream?: boolean }
+        } catch {
+          parsed = {}
+        }
+        if (parsed.stream === true) {
+          response.writeHead(200, { 'content-type': 'text/event-stream' })
+          response.write('data: {"id":"up","choices":[{"index":0,"delta":{"content":"streamed"}}]}\n\n')
+          response.write('data: {"id":"up","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}}\n\n')
+          response.end('data: [DONE]\n\n')
+          return
+        }
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(jsonBody(okChat()))
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+    const previous = process.env.NEXMUX_ALLOW_PRIVATE_OUTBOUND_URLS
+    process.env.NEXMUX_ALLOW_PRIVATE_OUTBOUND_URLS = 'true'
+    const port = (server.address() as AddressInfo).port
+    const snapshot = makeSnapshot((snap) => {
+      snap.providers.prv_1!.baseUrl = `http://127.0.0.1:${port}/v1`
+    })
+    const manager = new SnapshotManager({ source: { get: async () => snapshot } })
+    await manager.refresh()
+    const transport = new UndiciTransport()
+    const logs: Array<Record<string, unknown>> = []
+    const service = new GatewayService({
+      snapshotManager: manager,
+      transport,
+      cipher,
+      appKeyHasher: hasher,
+      requestLogWriter: (draft) => void logs.push(draft as unknown as Record<string, unknown>)
+    })
+    try {
+      const json = await service.handleChat({
+        headers: authHeaders,
+        body: { model: 'general', messages: [{ role: 'user', content: 'real transport' }] },
+        requestId: 'real-json-1'
+      })
+      expect(json.statusCode).toBe(200)
+      expect(parseBody(json)).toMatchObject({ choices: [{ message: { content: 'hello from upstream' } }] })
+      expect(logs[0]).toMatchObject({ status: 'SUCCESS', errorCode: null })
+
+      const stream = await service.handleChat({
+        headers: authHeaders,
+        body: { model: 'general', stream: true, messages: [{ role: 'user', content: 'real stream' }] },
+        requestId: 'real-stream-1'
+      })
+      expect(stream.statusCode).toBe(200)
+      const text = await collectStream(stream.body)
+      expect(text).toContain('streamed')
+      expect(text).toContain('[DONE]')
+      expect(logs[1]).toMatchObject({ status: 'SUCCESS', stream: true })
+    } finally {
+      await service.dispose()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      if (previous === undefined) delete process.env.NEXMUX_ALLOW_PRIVATE_OUTBOUND_URLS
+      else process.env.NEXMUX_ALLOW_PRIVATE_OUTBOUND_URLS = previous
+    }
   })
 
   it('maps upstream 4xx/5xx to sanitized gateway errors', async () => {

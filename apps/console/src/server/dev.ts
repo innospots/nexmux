@@ -18,8 +18,25 @@ async function main(): Promise<void> {
   const migration = await migrateNexmuxDatabase({ profile: 'dev' })
   console.log(`Database migrated: baseline=${migration.baseline} applied=${migration.applied} skipped=${migration.skipped}`)
   let viteMiddleware: Middleware | undefined
+  const isBackendPath = (request: unknown): boolean => {
+    const rawUrl = (request as { url?: string } | undefined)?.url ?? ''
+    const path = rawUrl.split('?')[0] ?? ''
+    return (
+      path === '/api' ||
+      path.startsWith('/api/') ||
+      path === '/v1' ||
+      path.startsWith('/v1/') ||
+      path === '/gw' ||
+      path.startsWith('/gw/') ||
+      path === '/metrics' ||
+      path === '/healthz' ||
+      path === '/readyz' ||
+      path.startsWith('/openapi') ||
+      path.startsWith('/docs')
+    )
+  }
   const delegate: Middleware = (request, response, next) => {
-    if (!viteMiddleware) {
+    if (!viteMiddleware || isBackendPath(request)) {
       next()
       return
     }

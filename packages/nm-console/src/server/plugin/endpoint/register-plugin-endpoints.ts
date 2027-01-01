@@ -14,6 +14,12 @@ import { registerUpgradePluginEndpoint } from './upgrade-plugin.endpoint.js'
 import { registerUninstallPluginEndpoint } from './uninstall-plugin.endpoint.js'
 import { registerReloadPluginsEndpoint } from './reload-plugins.endpoint.js'
 import { registerLockDiagnosticsPluginEndpoint } from './lock-diagnostics-plugin.endpoint.js'
+import { registerOAuthStartPluginEndpoint } from './oauth-start-plugin.endpoint.js'
+import { registerOAuthCallbackPluginEndpoint } from './oauth-callback-plugin.endpoint.js'
+import { registerOAuthPollPluginEndpoint } from './oauth-poll-plugin.endpoint.js'
+import { registerRefreshPluginAuthEndpoint } from './refresh-plugin-auth.endpoint.js'
+import { registerRevokePluginAuthEndpoint } from './revoke-plugin-auth.endpoint.js'
+import { registerRotatePluginApiKeyEndpoint } from './rotate-plugin-api-key.endpoint.js'
 
 /** Register plugin and tool registry endpoints. */
 export function registerPluginEndpoints(context: Context, runtime: ConsoleRuntime): void {
@@ -31,4 +37,10 @@ export function registerPluginEndpoints(context: Context, runtime: ConsoleRuntim
   registerUninstallPluginEndpoint(context, runtime)
   registerReloadPluginsEndpoint(context, runtime)
   registerLockDiagnosticsPluginEndpoint(context, runtime)
+  registerOAuthStartPluginEndpoint(context, runtime)
+  registerOAuthCallbackPluginEndpoint(context, runtime)
+  registerOAuthPollPluginEndpoint(context, runtime)
+  registerRefreshPluginAuthEndpoint(context, runtime)
+  registerRevokePluginAuthEndpoint(context, runtime)
+  registerRotatePluginApiKeyEndpoint(context, runtime)
 }

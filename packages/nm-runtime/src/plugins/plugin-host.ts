@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { access, readdir, readFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -343,7 +344,7 @@ export class PluginHost {
   providerTemplates(): Array<ProviderTemplateSeed & { pluginId: string }> {
     const result: Array<ProviderTemplateSeed & { pluginId: string }> = []
     for (const entry of this.entries) {
-      if (entry.status === 'DISABLED' || entry.status === 'ERROR' || entry.module === null) continue
+      if (!this.isEntryActive(entry)) continue
       for (const template of entry.templates) {
         result.push({ ...template, pluginId: entry.manifest.id })
       }
@@ -354,7 +355,7 @@ export class PluginHost {
   tools(): PluginToolDescriptor[] {
     const descriptors: PluginToolDescriptor[] = []
     for (const entry of this.entries) {
-      if (entry.status === 'DISABLED' || entry.status === 'ERROR' || entry.module === null) continue
+      if (!this.isEntryActive(entry)) continue
       for (const tool of entry.tools) {
         descriptors.push({
           name: tool.name,
@@ -374,7 +375,7 @@ export class PluginHost {
   promptSkills(): PluginPromptSkillDescriptor[] {
     const descriptors: PluginPromptSkillDescriptor[] = []
     for (const entry of this.entries) {
-      if (entry.status === 'DISABLED' || entry.status === 'ERROR' || entry.module === null) continue
+      if (!this.isEntryActive(entry)) continue
       for (const skill of entry.promptSkills) {
         descriptors.push({
           name: skill.name,
@@ -400,7 +401,7 @@ export class PluginHost {
   ): Promise<{ name: string; qualifiedName: string; pluginId: string; text: string; variables: Record<string, unknown> }> {
     let target: { entry: LoadedPlugin; skill: PluginPromptSkillDefinition; qualifiedName: string } | undefined
     for (const entry of this.entries) {
-      if (entry.status === 'DISABLED' || entry.status === 'ERROR' || entry.module === null) continue
+      if (!this.isEntryActive(entry)) continue
       for (const skill of entry.promptSkills) {
         const qualifiedName = `${entry.manifest.id}:${skill.name}`
         if (qualifiedName === name) {
@@ -732,9 +733,424 @@ export class PluginHost {
     }
     entry.secrets = { ...entry.secrets, ...(result.secrets ?? {}) }
     entry.authMethod = method
-    if (entry.status !== 'ERROR') entry.status = 'AUTHORIZED'
+    if (entry.status !== 'ERROR' && entry.status !== 'DISABLED') entry.status = 'AUTHORIZED'
     await this.refreshCapabilityLists(entry)
     return this.describe(entry)
+  }
+
+  private instanceServiceOrThrow(): PluginInstanceService {
+    if (this.options.instanceService === undefined) {
+      throw new PluginHostError('PLUGIN_AUTH_STORAGE_UNAVAILABLE', 'Plugin OAuth requires an instance service')
+    }
+    return this.options.instanceService
+  }
+
+  private oauthFetcher(): typeof fetch {
+    return this.options.oauthFetcher ?? fetch
+  }
+
+  private oauthClientId(entry: LoadedPlugin, input: Record<string, unknown> = {}): string {
+    if (typeof input.clientId === 'string' && input.clientId !== '') return input.clientId
+    if (typeof entry.config.clientId === 'string' && entry.config.clientId !== '') return entry.config.clientId
+    if (typeof entry.manifest.auth?.oauth?.clientId === 'string' && entry.manifest.auth.oauth.clientId !== '') {
+      return entry.manifest.auth.oauth.clientId!
+    }
+    return entry.manifest.id
+  }
+
+  private oauthClientSecret(entry: LoadedPlugin, input: Record<string, unknown> = {}): string {
+    if (typeof input.clientSecret === 'string' && input.clientSecret !== '') return input.clientSecret
+    if (typeof entry.secrets.clientSecret === 'string') return entry.secrets.clientSecret
+    if (typeof entry.config.clientSecret === 'string') return entry.config.clientSecret
+    return ''
+  }
+
+  private oauthAuthMetadata(
+    entry: LoadedPlugin,
+    method: string,
+    json: Record<string, unknown>,
+    extra: { scopes?: string[]; clientId?: string } = {}
+  ): Record<string, unknown> {
+    const now = this.now()
+    const expiresIn = typeof json.expires_in === 'number' && Number.isFinite(json.expires_in) && json.expires_in > 0 ? json.expires_in : null
+    return {
+      method,
+      tokenType: typeof json.token_type === 'string' && json.token_type !== '' ? json.token_type : 'Bearer',
+      authorizedAt: now.toISOString(),
+      ...(expiresIn !== null ? { expiresAt: new Date(now.getTime() + expiresIn * 1000).toISOString() } : {}),
+      scopes: extra.scopes ?? entry.manifest.auth?.oauth?.scopes ?? [],
+      ...(extra.clientId !== undefined && extra.clientId !== '' ? { clientId: extra.clientId } : {})
+    }
+  }
+
+  private async oauthFetchToken(
+    tokenUrl: string,
+    params: Record<string, string>,
+    clientId: string,
+    clientSecret: string
+  ): Promise<{ json: Record<string, unknown>; secrets: Record<string, string> }> {
+    const body = new URLSearchParams(params)
+    if (clientId !== '') body.set('client_id', clientId)
+    if (clientSecret !== '') body.set('client_secret', clientSecret)
+    const response = await this.oauthFetcher()(tokenUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: body.toString()
+    })
+    const json = (await response.json().catch(() => ({}))) as Record<string, unknown>
+    if (!response.ok || typeof json.access_token !== 'string') {
+      throw new PluginHostError('PLUGIN_AUTH_FAILED', `OAuth token exchange failed with HTTP ${response.status}`)
+    }
+    const secrets: Record<string, string> = { accessToken: json.access_token }
+    if (typeof json.refresh_token === 'string' && json.refresh_token !== '') secrets.refreshToken = json.refresh_token
+    if (clientSecret !== '') secrets.clientSecret = clientSecret
+    if (clientId !== '') secrets.clientId = clientId
+    return { json, secrets }
+  }
+
+  private async finalizeAuthorized(
+    entry: LoadedPlugin,
+    method: string,
+    auth: Record<string, unknown>,
+    secrets: Record<string, string>,
+    actorId: string | undefined,
+    instanceKey: string
+  ): Promise<PluginListDescriptor> {
+    if (this.options.instanceService !== undefined) {
+      await this.options.instanceService.authorize(entry.manifest.id, {
+        auth,
+        secrets,
+        ...(actorId !== undefined ? { actorId } : {}),
+        instanceKey
+      })
+    }
+    entry.secrets = { ...entry.secrets, ...secrets }
+    entry.authMethod = method
+    if (entry.status !== 'ERROR' && entry.status !== 'DISABLED') entry.status = 'AUTHORIZED'
+    await this.refreshCapabilityLists(entry)
+    return this.describe(entry)
+  }
+
+  /** Start OAuth2 authorization-code+PKCE or device-code flow; pending state is encrypted in nm_plugin_instance. */
+  async startOAuth(
+    pluginId: string,
+    input: { method?: string; redirectUri?: string; scopes?: string[]; actorId?: string; clientId?: string; clientSecret?: string; instanceKey?: string } = {}
+  ): Promise<Record<string, unknown>> {
+    const entry = this.requireEntry(pluginId)
+    if (entry.module === null) throw new PluginHostError('PLUGIN_UNAVAILABLE', entry.error ?? 'plugin module unavailable')
+    const methods = entry.manifest.auth?.methods ?? []
+    const oauth = entry.manifest.auth?.oauth ?? {}
+    const requested = typeof input.method === 'string' && input.method !== ''
+      ? input.method
+      : methods.includes('oauth2')
+        ? 'oauth2'
+        : methods.includes('device_code')
+          ? 'device_code'
+          : 'oauth2'
+    if (requested !== 'oauth2' && requested !== 'device_code') {
+      throw new PluginHostError('PLUGIN_AUTH_UNSUPPORTED', `Method ${requested} does not start an OAuth flow`)
+    }
+    if (!methods.includes(requested)) {
+      throw new PluginHostError('PLUGIN_AUTH_UNSUPPORTED', `Method ${requested} is not supported by plugin ${pluginId}`)
+    }
+    const instanceService = this.instanceServiceOrThrow()
+    const instanceKey = input.instanceKey ?? this.instanceKey
+    const actorId = typeof input.actorId === 'string' ? input.actorId : undefined
+    const clientId = this.oauthClientId(entry, input)
+    const clientSecret = this.oauthClientSecret(entry, input)
+    const scopes = Array.isArray(input.scopes) ? input.scopes.filter((item): item is string => typeof item === 'string' && item !== '') : oauth.scopes ?? []
+    const now = this.now()
+
+    if (requested === 'oauth2') {
+      if (typeof oauth.authorizeUrl !== 'string' || oauth.authorizeUrl === '' || typeof oauth.tokenUrl !== 'string' || oauth.tokenUrl === '') {
+        throw new PluginHostError('PLUGIN_AUTH_UNSUPPORTED', `plugin ${pluginId} does not configure an OAuth authorizeUrl/tokenUrl`)
+      }
+      const state = randomBytes(24).toString('base64url')
+      const codeVerifier = randomBytes(48).toString('base64url')
+      const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url')
+      const nonce = randomBytes(16).toString('base64url')
+      const redirectUri = typeof input.redirectUri === 'string' && input.redirectUri !== '' ? input.redirectUri : oauth.redirectUri ?? 'http://127.0.0.1/oauth/callback'
+      const expiresAt = new Date(now.getTime() + 10 * 60_000).toISOString()
+      await instanceService.setPendingAuth(
+        pluginId,
+        {
+          method: 'oauth2',
+          state,
+          codeVerifier,
+          nonce,
+          redirectUri,
+          scopes,
+          clientId,
+          tokenUrl: oauth.tokenUrl,
+          createdAt: now.toISOString(),
+          expiresAt
+        },
+        { instanceKey, ...(actorId !== undefined ? { actorId } : {}) }
+      )
+      const url = new URL(oauth.authorizeUrl)
+      url.searchParams.set('response_type', 'code')
+      url.searchParams.set('client_id', clientId)
+      url.searchParams.set('redirect_uri', redirectUri)
+      if (scopes.length > 0) url.searchParams.set('scope', scopes.join(' '))
+      url.searchParams.set('state', state)
+      url.searchParams.set('nonce', nonce)
+      url.searchParams.set('code_challenge', codeChallenge)
+      url.searchParams.set('code_challenge_method', 'S256')
+      return { kind: 'redirect', method: 'oauth2', url: url.toString(), state, redirectUri, expiresAt }
+    }
+
+    const deviceAuthorizeUrl = oauth.deviceAuthorizeUrl ?? ''
+    const deviceTokenUrl = oauth.deviceTokenUrl ?? oauth.tokenUrl ?? ''
+    if (deviceAuthorizeUrl === '' || deviceTokenUrl === '') {
+      throw new PluginHostError('PLUGIN_AUTH_UNSUPPORTED', `plugin ${pluginId} does not configure a device authorization endpoint`)
+    }
+    const params = new URLSearchParams({ client_id: clientId })
+    if (scopes.length > 0) params.set('scope', scopes.join(' '))
+    const response = await this.oauthFetcher()(deviceAuthorizeUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: params.toString()
+    })
+    const json = (await response.json().catch(() => ({}))) as Record<string, unknown>
+    if (!response.ok || typeof json.device_code !== 'string' || json.device_code === '') {
+      throw new PluginHostError('PLUGIN_AUTH_FAILED', `OAuth device authorization failed with HTTP ${response.status}`)
+    }
+    const expiresIn = typeof json.expires_in === 'number' && Number.isFinite(json.expires_in) && json.expires_in > 0 ? Math.min(json.expires_in, 600) : 600
+    const expiresAt = new Date(now.getTime() + expiresIn * 1000).toISOString()
+    const interval = typeof json.interval === 'number' && json.interval > 0 ? json.interval : 5
+    const userCode = typeof json.user_code === 'string' ? json.user_code : ''
+    const verificationUri =
+      typeof json.verification_uri === 'string'
+        ? json.verification_uri
+        : typeof json.verification_url === 'string'
+          ? json.verification_url
+          : ''
+    await instanceService.setPendingAuth(
+      pluginId,
+      {
+        method: 'device_code',
+        state: randomBytes(16).toString('base64url'),
+        deviceCode: json.device_code,
+        userCode,
+        verificationUri,
+        interval,
+        scopes,
+        clientId,
+        tokenUrl: deviceTokenUrl,
+        createdAt: now.toISOString(),
+        expiresAt
+      },
+      { instanceKey, ...(actorId !== undefined ? { actorId } : {}) }
+    )
+    return { kind: 'device_code', method: 'device_code', userCode, verificationUri, interval, expiresAt }
+  }
+
+  /** Complete OAuth2 authorization-code callback: validates state once, exchanges code with PKCE verifier and stores tokens encrypted. */
+  async completeOAuth(
+    pluginId: string,
+    input: { code?: string; state?: string; actorId?: string; instanceKey?: string; clientSecret?: string } = {}
+  ): Promise<PluginListDescriptor> {
+    const entry = this.requireEntry(pluginId)
+    if (entry.module === null) throw new PluginHostError('PLUGIN_UNAVAILABLE', entry.error ?? 'plugin module unavailable')
+    if (typeof input.code !== 'string' || input.code.trim() === '' || typeof input.state !== 'string' || input.state === '') {
+      throw new PluginHostError('PLUGIN_AUTH_INVALID', 'code and state are required')
+    }
+    const instanceService = this.instanceServiceOrThrow()
+    const instanceKey = input.instanceKey ?? this.instanceKey
+    const actorId = typeof input.actorId === 'string' ? input.actorId : undefined
+    const consumed = await instanceService.consumePendingAuth(pluginId, {
+      instanceKey,
+      state: input.state,
+      method: 'oauth2',
+      now: this.now(),
+      ...(actorId !== undefined ? { actorId } : {})
+    })
+    if (consumed.status === 'expired') {
+      throw new PluginHostError('PLUGIN_AUTH_EXPIRED', 'OAuth authorization state has expired')
+    }
+    if (consumed.status !== 'ok' || consumed.pending === undefined) {
+      throw new PluginHostError('PLUGIN_AUTH_STATE_INVALID', 'OAuth authorization state is invalid or already used')
+    }
+    const pending = consumed.pending
+    const tokenUrl = typeof pending.tokenUrl === 'string' ? pending.tokenUrl : entry.manifest.auth?.oauth?.tokenUrl ?? ''
+    if (tokenUrl === '') throw new PluginHostError('PLUGIN_AUTH_UNSUPPORTED', `plugin ${pluginId} does not configure an OAuth tokenUrl`)
+    const clientId = typeof pending.clientId === 'string' ? pending.clientId : this.oauthClientId(entry)
+    const clientSecret = this.oauthClientSecret(entry, input)
+    const scopes = Array.isArray(pending.scopes) ? pending.scopes.filter((item): item is string => typeof item === 'string') : []
+    const params: Record<string, string> = { grant_type: 'authorization_code', code: input.code.trim() }
+    if (typeof pending.redirectUri === 'string' && pending.redirectUri !== '') params.redirect_uri = pending.redirectUri
+    if (typeof pending.codeVerifier === 'string' && pending.codeVerifier !== '') params.code_verifier = pending.codeVerifier
+    const { json, secrets } = await this.oauthFetchToken(tokenUrl, params, clientId, clientSecret)
+    const auth = this.oauthAuthMetadata(entry, 'oauth2', json, { scopes, clientId })
+    return this.finalizeAuthorized(entry, 'oauth2', auth, secrets, actorId, instanceKey)
+  }
+
+  /** Poll the device authorization token endpoint; persists tokens on success and clears pending state. */
+  async pollDeviceCode(
+    pluginId: string,
+    input: { actorId?: string; instanceKey?: string; clientSecret?: string } = {}
+  ): Promise<Record<string, unknown>> {
+    const entry = this.requireEntry(pluginId)
+    if (entry.module === null) throw new PluginHostError('PLUGIN_UNAVAILABLE', entry.error ?? 'plugin module unavailable')
+    const instanceService = this.instanceServiceOrThrow()
+    const instanceKey = input.instanceKey ?? this.instanceKey
+    const actorId = typeof input.actorId === 'string' ? input.actorId : undefined
+    const peeked = await instanceService.peekPendingAuth(pluginId, { instanceKey, now: this.now(), ...(actorId !== undefined ? { actorId } : {}) })
+    if (peeked.status === 'expired') return { status: 'expired', expiresAt: peeked.expiresAt ?? null }
+    if (peeked.status !== 'ok' || peeked.pending === undefined || peeked.pending.method !== 'device_code') {
+      return { status: 'invalid' }
+    }
+    const pending = peeked.pending
+    const tokenUrl =
+      typeof pending.tokenUrl === 'string'
+        ? pending.tokenUrl
+        : entry.manifest.auth?.oauth?.deviceTokenUrl ?? entry.manifest.auth?.oauth?.tokenUrl ?? ''
+    if (tokenUrl === '') throw new PluginHostError('PLUGIN_AUTH_UNSUPPORTED', `plugin ${pluginId} does not configure a device token endpoint`)
+    const clientId = typeof pending.clientId === 'string' ? pending.clientId : this.oauthClientId(entry)
+    const clientSecret = this.oauthClientSecret(entry, input)
+    const body = new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+      device_code: typeof pending.deviceCode === 'string' ? pending.deviceCode : '',
+      client_id: clientId
+    })
+    if (clientSecret !== '') body.set('client_secret', clientSecret)
+    const response = await this.oauthFetcher()(tokenUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: body.toString()
+    })
+    const json = (await response.json().catch(() => ({}))) as Record<string, unknown>
+    if (response.ok && typeof json.access_token === 'string') {
+      await instanceService.clearPendingAuth(pluginId, { instanceKey, ...(actorId !== undefined ? { actorId } : {}) })
+      const scopes = Array.isArray(pending.scopes) ? pending.scopes.filter((item): item is string => typeof item === 'string') : []
+      const auth = this.oauthAuthMetadata(entry, 'device_code', json, { scopes, clientId })
+      const secrets: Record<string, string> = { accessToken: json.access_token }
+      if (typeof json.refresh_token === 'string' && json.refresh_token !== '') secrets.refreshToken = json.refresh_token
+      if (clientSecret !== '') secrets.clientSecret = clientSecret
+      if (clientId !== '') secrets.clientId = clientId
+      const plugin = await this.finalizeAuthorized(entry, 'device_code', auth, secrets, actorId, instanceKey)
+      return { status: 'authorized', expiresAt: pending.expiresAt, plugin }
+    }
+    const error = typeof json.error === 'string' ? json.error : ''
+    if (error === 'authorization_pending') {
+      return { status: 'pending', interval: typeof pending.interval === 'number' ? pending.interval : 5, expiresAt: pending.expiresAt }
+    }
+    if (error === 'slow_down') {
+      const interval = typeof json.interval === 'number' && json.interval > 0 ? json.interval : (typeof pending.interval === 'number' ? pending.interval : 5) + 5
+      return { status: 'pending', interval, expiresAt: pending.expiresAt }
+    }
+    if (error === 'access_denied' || error === 'expired_token') {
+      await instanceService.clearPendingAuth(pluginId, { instanceKey, ...(actorId !== undefined ? { actorId } : {}) })
+      return { status: error === 'access_denied' ? 'denied' : 'expired', expiresAt: pending.expiresAt }
+    }
+    throw new PluginHostError('PLUGIN_AUTH_FAILED', `OAuth device token request failed with HTTP ${response.status}`)
+  }
+
+  /** Refresh OAuth tokens using the stored refresh token. */
+  async refreshAuth(pluginId: string, input: { actorId?: string; instanceKey?: string; clientSecret?: string } = {}): Promise<PluginListDescriptor> {
+    const entry = this.requireEntry(pluginId)
+    if (entry.module === null) throw new PluginHostError('PLUGIN_UNAVAILABLE', entry.error ?? 'plugin module unavailable')
+    const instanceService = this.instanceServiceOrThrow()
+    const instanceKey = input.instanceKey ?? this.instanceKey
+    const actorId = typeof input.actorId === 'string' ? input.actorId : undefined
+    const instance = await instanceService.get(pluginId, instanceKey)
+    if (instance === null) throw new PluginHostError('PLUGIN_AUTH_INVALID', `plugin ${pluginId} is not configured`)
+    const secrets = await instanceService.resolveSecrets(pluginId, instanceKey)
+    if (typeof secrets.refreshToken !== 'string' || secrets.refreshToken === '') {
+      throw new PluginHostError('PLUGIN_AUTH_INVALID', `plugin ${pluginId} has no refresh token`)
+    }
+    const oauth = entry.manifest.auth?.oauth ?? {}
+    const tokenUrl = oauth.refreshUrl ?? oauth.tokenUrl ?? ''
+    if (tokenUrl === '') throw new PluginHostError('PLUGIN_AUTH_UNSUPPORTED', `plugin ${pluginId} does not configure an OAuth refreshUrl/tokenUrl`)
+    const clientId = this.oauthClientId(entry)
+    const clientSecret = this.oauthClientSecret(entry, input)
+    try {
+      const { json, secrets: nextSecrets } = await this.oauthFetchToken(
+        tokenUrl,
+        { grant_type: 'refresh_token', refresh_token: secrets.refreshToken },
+        clientId,
+        clientSecret
+      )
+      const previousAuth = (instance.auth ?? {}) as Record<string, unknown>
+      const method = typeof previousAuth.method === 'string' ? previousAuth.method : 'oauth2'
+      const scopes = Array.isArray(previousAuth.scopes)
+        ? previousAuth.scopes.filter((item): item is string => typeof item === 'string')
+        : oauth.scopes ?? []
+      const auth = {
+        ...previousAuth,
+        ...this.oauthAuthMetadata(entry, method, json, { scopes, clientId }),
+        refreshedAt: this.now().toISOString()
+      }
+      return await this.finalizeAuthorized(entry, method, auth, nextSecrets, actorId, instanceKey)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      await instanceService.setStatus(pluginId, 'ERROR', {
+        error: message,
+        ...(actorId !== undefined ? { actorId } : {}),
+        instanceKey
+      })
+      entry.status = 'ERROR'
+      throw error
+    }
+  }
+
+  /** Best-effort OAuth token revocation and local credential invalidation (NEEDS_AUTH). */
+  async revokeAuth(pluginId: string, input: { actorId?: string; instanceKey?: string } = {}): Promise<PluginListDescriptor> {
+    const entry = this.requireEntry(pluginId)
+    const instanceService = this.instanceServiceOrThrow()
+    const instanceKey = input.instanceKey ?? this.instanceKey
+    const actorId = typeof input.actorId === 'string' ? input.actorId : undefined
+    const secrets = await instanceService.resolveSecrets(pluginId, instanceKey).catch(() => ({} as Record<string, string>))
+    const revokeUrl = entry.manifest.auth?.oauth?.revokeUrl
+    const token = secrets.refreshToken ?? secrets.accessToken
+    if (typeof revokeUrl === 'string' && revokeUrl !== '' && typeof token === 'string' && token !== '') {
+      try {
+        const body = new URLSearchParams({
+          token,
+          token_type_hint: typeof secrets.refreshToken === 'string' ? 'refresh_token' : 'access_token'
+        })
+        const clientId = this.oauthClientId(entry)
+        const clientSecret = this.oauthClientSecret(entry)
+        if (clientId !== '') body.set('client_id', clientId)
+        if (clientSecret !== '') body.set('client_secret', clientSecret)
+        await this.oauthFetcher()(revokeUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+          body: body.toString()
+        })
+      } catch {
+        // best-effort revocation; local credentials are still removed
+      }
+    }
+    await instanceService.revoke(pluginId, { instanceKey, ...(actorId !== undefined ? { actorId } : {}) })
+    delete entry.secrets.accessToken
+    delete entry.secrets.refreshToken
+    delete entry.secrets.idToken
+    entry.authMethod = undefined
+    if (entry.status !== 'DISABLED') entry.status = 'NEEDS_AUTH'
+    await this.refreshCapabilityLists(entry)
+    return this.describe(entry)
+  }
+
+  /** Rotate an API key for a plugin authorized via apiKey. */
+  async rotateApiKey(
+    pluginId: string,
+    input: { apiKey?: string; actorId?: string; instanceKey?: string } = {}
+  ): Promise<PluginListDescriptor> {
+    const entry = this.requireEntry(pluginId)
+    if (entry.module === null) throw new PluginHostError('PLUGIN_UNAVAILABLE', entry.error ?? 'plugin module unavailable')
+    const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : ''
+    if (apiKey === '') throw new PluginHostError('PLUGIN_AUTH_INVALID', 'apiKey is required')
+    const instanceService = this.instanceServiceOrThrow()
+    const instanceKey = input.instanceKey ?? this.instanceKey
+    const actorId = typeof input.actorId === 'string' ? input.actorId : undefined
+    const auth = {
+      method: 'apiKey',
+      authorizedAt: this.now().toISOString(),
+      hint: apiKey.length > 4 ? `****${apiKey.slice(-4)}` : '****',
+      headerName: entry.manifest.auth?.apiKey?.headerName ?? 'Authorization'
+    }
+    return this.finalizeAuthorized(entry, 'apiKey', auth, { apiKey }, actorId, instanceKey)
   }
 
   async setStatus(pluginId: string, status: 'ENABLED' | 'DISABLED', actorId?: string): Promise<PluginListDescriptor> {
@@ -800,7 +1216,12 @@ export class PluginHost {
   }
 
   private isEntryActive(entry: LoadedPlugin): boolean {
-    return entry.module !== null && entry.status !== 'DISABLED' && entry.status !== 'ERROR'
+    return (
+      entry.module !== null &&
+      entry.status !== 'DISABLED' &&
+      entry.status !== 'ERROR' &&
+      entry.status !== 'NEEDS_AUTH'
+    )
   }
 
   private findAdapter(key: string): { entry: LoadedPlugin; adapter: PluginProviderAdapter } | undefined {

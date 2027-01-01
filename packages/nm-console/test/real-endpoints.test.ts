@@ -705,6 +705,39 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
       async reloadPlugins() {
         calls.push({ method: 'reloadPlugins', args: [] })
         return [{ id: 'demo-plugin' }]
+      },
+      async startOAuth(pluginId: string, input: Record<string, unknown>) {
+        calls.push({ method: 'startOAuth', args: [pluginId, input] })
+        return {
+          kind: 'redirect',
+          method: 'oauth2',
+          state: 'state-1',
+          url: 'https://auth.local/authorize?state=state-1',
+          expiresAt: '2027-01-01T00:10:00.000Z'
+        }
+      },
+      async completeOAuth(pluginId: string, input: Record<string, unknown>) {
+        calls.push({ method: 'completeOAuth', args: [pluginId, input] })
+        if (input.code === 'expired') {
+          throw Object.assign(new Error('OAuth authorization state has expired'), { code: 'PLUGIN_AUTH_EXPIRED' })
+        }
+        return { id: pluginId, status: 'AUTHORIZED', auth: { method: 'oauth2', authorized: true } }
+      },
+      async pollDeviceCode(pluginId: string, input: Record<string, unknown>) {
+        calls.push({ method: 'pollDeviceCode', args: [pluginId, input] })
+        return { status: 'authorized', plugin: { id: pluginId, status: 'AUTHORIZED' } }
+      },
+      async refreshAuth(pluginId: string, input: Record<string, unknown>) {
+        calls.push({ method: 'refreshAuth', args: [pluginId, input] })
+        return { id: pluginId, status: 'AUTHORIZED', auth: { method: 'oauth2', authorized: true } }
+      },
+      async revokeAuth(pluginId: string, input: Record<string, unknown>) {
+        calls.push({ method: 'revokeAuth', args: [pluginId, input] })
+        return { id: pluginId, status: 'NEEDS_AUTH', auth: null }
+      },
+      async rotateApiKey(pluginId: string, input: Record<string, unknown>) {
+        calls.push({ method: 'rotateApiKey', args: [pluginId, input] })
+        return { id: pluginId, status: 'AUTHORIZED', auth: { method: 'apiKey', authorized: true } }
       }
     }
     return { registry, calls }
@@ -862,6 +895,50 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
     await expect(
       h.call({ method: 'POST', path: '/api/d/plugins/install', body: { source: { type: 'denied' } } })
     ).rejects.toBeTruthy()
+  })
+
+  it('starts OAuth flows, polls device codes and rotates/revokes plugin credentials through the registry', async () => {
+    const { registry, calls } = installFakeRegistry()
+    h.hooks.plugins = registry as never
+    const started = await h.call({
+      method: 'POST',
+      path: '/api/d/plugins/demo-plugin/oauth/start',
+      body: { method: 'oauth2', redirectUri: 'https://app.local/cb', scopes: ['read', 'write'], clientSecret: 'cs-1' }
+    })
+    expect(started.result).toMatchObject({ kind: 'redirect', state: 'state-1' })
+    expect(calls).toContainEqual({
+      method: 'startOAuth',
+      args: ['demo-plugin', { method: 'oauth2', redirectUri: 'https://app.local/cb', scopes: ['read', 'write'], clientSecret: 'cs-1', actorId: 'test-admin' }]
+    })
+    const completed = await h.call({
+      method: 'POST',
+      path: '/api/d/plugins/demo-plugin/oauth/callback',
+      body: { code: 'code-1', state: 'state-1' }
+    })
+    expect(completed.result).toMatchObject({ id: 'demo-plugin', status: 'AUTHORIZED' })
+    expect(calls).toContainEqual({
+      method: 'completeOAuth',
+      args: ['demo-plugin', { code: 'code-1', state: 'state-1', actorId: 'test-admin' }]
+    })
+    await expect(
+      h.call({ method: 'POST', path: '/api/d/plugins/demo-plugin/oauth/callback', body: { code: 'expired', state: 's' } })
+    ).rejects.toBeTruthy()
+    const polled = await h.call({ method: 'POST', path: '/api/d/plugins/demo-plugin/oauth/poll', body: {} })
+    expect(polled.result).toMatchObject({ status: 'authorized' })
+    const refreshed = await h.call({ method: 'POST', path: '/api/d/plugins/demo-plugin/refresh', body: {} })
+    expect(refreshed.result).toMatchObject({ status: 'AUTHORIZED' })
+    const revoked = await h.call({ method: 'POST', path: '/api/d/plugins/demo-plugin/revoke', body: {} })
+    expect(revoked.result).toMatchObject({ status: 'NEEDS_AUTH', auth: null })
+    const rotated = await h.call({
+      method: 'POST',
+      path: '/api/d/plugins/demo-plugin/api-key/rotate',
+      body: { apiKey: 'sk-rotated-secret' }
+    })
+    expect(rotated.result).toMatchObject({ status: 'AUTHORIZED' })
+    expect(calls).toContainEqual({
+      method: 'rotateApiKey',
+      args: ['demo-plugin', { apiKey: 'sk-rotated-secret', actorId: 'test-admin' }]
+    })
   })
 
   it('manages plugin setup, authorization, status and diagnostics through the registry', async () => {

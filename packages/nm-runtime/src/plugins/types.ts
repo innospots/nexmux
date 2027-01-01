@@ -23,7 +23,14 @@ export interface JsonSchema {
 export interface PluginOAuthConfig {
   authorizeUrl?: string
   tokenUrl?: string
+  deviceAuthorizeUrl?: string
+  deviceTokenUrl?: string
+  refreshUrl?: string
+  revokeUrl?: string
+  redirectUri?: string
+  clientId?: string
   scopes?: string[]
+  pkce?: boolean
 }
 
 export interface PluginAuthManifest {

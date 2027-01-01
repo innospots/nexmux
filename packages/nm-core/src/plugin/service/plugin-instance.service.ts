@@ -28,15 +28,57 @@ export interface PluginAuthorizeInput {
   instanceKey?: string
 }
 
+export interface PluginPendingAuthPayload {
+  method?: string
+  state?: string
+  [key: string]: unknown
+  expiresAt: string
+}
+
+export interface PendingAuthResult {
+  status: 'ok' | 'missing' | 'expired' | 'invalid' | 'state_mismatch' | 'method_mismatch'
+  pending?: PluginPendingAuthPayload
+  expiresAt?: string
+}
+
 /** Plugin instance persistence: public config, encrypted secrets, auth state and diagnostics. */
 export class PluginInstanceService {
   private readonly repo: PluginInstanceRepository
+  private readonly pendingLocks = new Map<string, Promise<unknown>>()
 
   constructor(
     private readonly db: DatabaseService,
     private readonly cipher?: CredentialCipher
   ) {
     this.repo = new PluginInstanceRepository(db)
+  }
+
+  private async withPendingLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.pendingLocks.get(key) ?? Promise.resolve()
+    let release: () => void = () => undefined
+    const current = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    this.pendingLocks.set(key, previous.then(() => current))
+    await previous
+    try {
+      return await fn()
+    } finally {
+      release()
+      if (this.pendingLocks.get(key) === current) this.pendingLocks.delete(key)
+    }
+  }
+
+  private async updateAuthForActor(
+    pluginId: string,
+    instanceKey: string,
+    actorId: string | undefined,
+    patch: Record<string, unknown>
+  ): Promise<PluginInstanceModel> {
+    const repo = this.repoFor(actorId)
+    const entity = await this.requireEntity(pluginId, instanceKey, repo)
+    const updated = await repo.update(entity.pluginInstanceId, patch)
+    return toPluginInstanceModel(updated)
   }
 
   private repoFor(actorId?: string): PluginInstanceRepository {
@@ -143,6 +185,135 @@ export class PluginInstanceService {
     return secrets
   }
 
+
+  /** Persist encrypted single-flight OAuth pending state (TTL managed by caller, default 10 minutes). */
+  async setPendingAuth(
+    pluginId: string,
+    pending: PluginPendingAuthPayload,
+    options: { instanceKey?: string; actorId?: string } = {}
+  ): Promise<PluginInstanceModel> {
+    if (this.cipher === undefined) throw new Error('Plugin pending auth requires a credential cipher')
+    const instanceKey = options.instanceKey ?? 'default'
+    const entity = await this.requireEntity(pluginId, instanceKey, this.repoFor(options.actorId))
+    const encrypted = this.cipher.encrypt(JSON.stringify(pending))
+    const auth = { ...(entity.authJson ?? {}), pendingAuth: { cipher: encrypted.cipher, expiresAt: pending.expiresAt, method: pending.method ?? null } }
+    return this.updateAuthForActor(pluginId, instanceKey, options.actorId, {
+      authJson: auth,
+      status: 'AUTHORIZING',
+      lastError: null
+    })
+  }
+
+  private decryptPending(entity: { authJson?: Record<string, unknown> | null }): PendingAuthResult {
+    const raw = entity.authJson?.pendingAuth
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { status: 'missing' }
+    const record = raw as Record<string, unknown>
+    const cipherText = typeof record.cipher === 'string' ? record.cipher : ''
+    const expiresAt = typeof record.expiresAt === 'string' ? record.expiresAt : ''
+    if (cipherText === '' || expiresAt === '' || this.cipher === undefined) return { status: 'invalid', expiresAt }
+    try {
+      const parsed = JSON.parse(this.cipher.decrypt(cipherText)) as PluginPendingAuthPayload
+      if (parsed === null || typeof parsed !== 'object') return { status: 'invalid', expiresAt }
+      return { status: 'ok', pending: { ...parsed, expiresAt: typeof parsed.expiresAt === 'string' ? parsed.expiresAt : expiresAt }, expiresAt }
+    } catch {
+      return { status: 'invalid', expiresAt }
+    }
+  }
+
+  private async clearPendingAuthInternal(
+    pluginId: string,
+    instanceKey: string,
+    actorId: string | undefined,
+    nextStatus?: string
+  ): Promise<void> {
+    const repo = this.repoFor(actorId)
+    const entity = await repo.findByPlugin(pluginId, instanceKey)
+    if (entity === null) return
+    const auth = { ...(entity.authJson ?? {}) }
+    if (!('pendingAuth' in auth)) return
+    delete auth.pendingAuth
+    await repo.update(entity.pluginInstanceId, {
+      authJson: auth,
+      ...(nextStatus !== undefined ? { status: nextStatus } : {})
+    })
+  }
+
+  /** Read pending auth without consuming it (device-code polling). Expired state is cleared. */
+  async peekPendingAuth(
+    pluginId: string,
+    options: { instanceKey?: string; now?: Date; actorId?: string } = {}
+  ): Promise<PendingAuthResult> {
+    const instanceKey = options.instanceKey ?? 'default'
+    const lockKey = `${pluginId}:${instanceKey}`
+    return this.withPendingLock(lockKey, async () => {
+      const entity = await this.repo.findByPlugin(pluginId, instanceKey)
+      if (entity === null) return { status: 'missing' }
+      const result = this.decryptPending(entity)
+      if (result.status !== 'ok') return result
+      const now = options.now ?? new Date()
+      const expiresAtMs = Date.parse(result.expiresAt ?? '')
+      if (Number.isFinite(expiresAtMs) && expiresAtMs <= now.getTime()) {
+        await this.clearPendingAuthInternal(pluginId, instanceKey, options.actorId, 'NEEDS_AUTH')
+        return { status: 'expired', expiresAt: result.expiresAt }
+      }
+      return result
+    })
+  }
+
+  /**
+   * Atomically validate and consume pendingAuth once. State/method mismatch leaves the pending state
+   * intact (so a forged callback cannot invalidate a legitimate flow); success/expiry clears it.
+   */
+  async consumePendingAuth(
+    pluginId: string,
+    options: { instanceKey?: string; state?: string; method?: string; now?: Date; actorId?: string } = {}
+  ): Promise<PendingAuthResult> {
+    const instanceKey = options.instanceKey ?? 'default'
+    const lockKey = `${pluginId}:${instanceKey}`
+    return this.withPendingLock(lockKey, async () => {
+      const entity = await this.repo.findByPlugin(pluginId, instanceKey)
+      if (entity === null) return { status: 'missing' }
+      const result = this.decryptPending(entity)
+      if (result.status !== 'ok') return result
+      const pending = result.pending!
+      const now = options.now ?? new Date()
+      const expiresAtMs = Date.parse(result.expiresAt ?? pending.expiresAt)
+      if (Number.isFinite(expiresAtMs) && expiresAtMs <= now.getTime()) {
+        await this.clearPendingAuthInternal(pluginId, instanceKey, options.actorId, 'NEEDS_AUTH')
+        return { status: 'expired', expiresAt: result.expiresAt ?? pending.expiresAt }
+      }
+      if (options.method !== undefined && pending.method !== options.method) return { status: 'method_mismatch', expiresAt: pending.expiresAt }
+      if (options.state !== undefined && pending.state !== options.state) return { status: 'state_mismatch', expiresAt: pending.expiresAt }
+      await this.clearPendingAuthInternal(pluginId, instanceKey, options.actorId)
+      return { status: 'ok', pending, expiresAt: pending.expiresAt }
+    })
+  }
+
+  async clearPendingAuth(pluginId: string, options: { instanceKey?: string; actorId?: string } = {}): Promise<void> {
+    await this.clearPendingAuthInternal(pluginId, options.instanceKey ?? 'default', options.actorId)
+  }
+
+  /** Revoke OAuth tokens and reset the instance to NEEDS_AUTH (non-token secrets are preserved). */
+  async revoke(
+    pluginId: string,
+    options: { instanceKey?: string; actorId?: string } = {}
+  ): Promise<PluginInstanceModel> {
+    const instanceKey = options.instanceKey ?? 'default'
+    const repo = this.repoFor(options.actorId)
+    const entity = await this.requireEntity(pluginId, instanceKey, repo)
+    const secrets = { ...(entity.secretCipherJson ?? {}) }
+    delete secrets.accessToken
+    delete secrets.refreshToken
+    delete secrets.idToken
+    const updated = await repo.update(entity.pluginInstanceId, {
+      authJson: null,
+      secretCipherJson: secrets,
+      status: 'NEEDS_AUTH',
+      authorizedAt: null,
+      lastError: null
+    })
+    return toPluginInstanceModel(updated)
+  }
 
   /** Remove expired OAuth pendingAuth state from plugin instances; returns cleared count. */
   async cleanupExpiredPendingAuth(now: Date = new Date()): Promise<number> {

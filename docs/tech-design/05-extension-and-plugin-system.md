@@ -291,6 +291,15 @@ capabilities:
 - 管理端接口：`POST /api/d/plugins/install`、`POST /api/d/plugins/:id/upgrade`、`POST /api/d/plugins/:id/uninstall`、`POST /api/d/plugins/reload`、`GET /api/d/plugins/lock`（详见 04 文档）。
 - 测试：`plugin-installer.test.ts` 覆盖安装/升级/重启/重载/卸载/锁漂移/未入锁/白名单越界/固定版本校验/升级 id 冲突；console 端点与 console-app 权限矩阵测试覆盖 viewer 403、管理员 lock 诊断与非法安装路径拒绝。
 
+**阶段 3C-3 已落地完整授权流程**：
+
+- OAuth2 授权码 + PKCE（S256）：`PluginHost.startOAuth` 生成一次性 state、code_verifier/code_challenge、nonce、redirectUri，TTL 10 分钟；`PluginInstanceService.setPendingAuth` 使用 `CredentialCipher` 加密整个 pending 载荷存入 `nm_plugin_instance.auth_json.pendingAuth = { cipher, expiresAt, method }` 并置 `AUTHORIZING`（重开覆盖旧流程，多实例共享 DB）。`completeOAuth` 通过 `consumePendingAuth` 校验 state/method/过期：state 不匹配不消费、过期自动清除并返回 `PLUGIN_AUTH_EXPIRED`、成功后单次消费并以 `code_verifier` 换 Token；Token 加密写入 `secret_cipher_json`，明文不出现在 API/日志/DB。
+- 设备码：`startOAuth({ method:'device_code' })` 调用 `deviceAuthorizeUrl` 保存加密 `device_code`，返回 `user_code/verification_uri/interval/expiresAt`；`pollDeviceCode` 支持 `authorization_pending` / `slow_down`（增加 interval）/ 成功 / `access_denied` / `expired_token` / 过期清理 / 成功后单次清除 pending。
+- Refresh/Revoke：`refreshAuth` 使用加密保存的 refreshToken 调 `refreshUrl/tokenUrl` 更新 Token 与 `expiresAt/refreshedAt`，失败置 `ERROR`；`revokeAuth` 尽力调用 `revokeUrl`，随后清除 access/refresh/id token（保留 clientSecret），auth 置空、状态 `NEEDS_AUTH`、注销工具/技能能力。
+- API Key 轮换：`rotateApiKey` 覆盖加密保存新 key，`auth.hint` 仅后四位，返回描述不含明文；空 key 拒绝。
+- 管理端点：`POST /api/d/plugins/:id/oauth/start`、`/oauth/callback`、`/oauth/poll`、`/refresh`、`/revoke`、`/api-key/rotate`（均 `plugin:manage` + 框架审计，详见 04）；viewer 只读用户全部 403。
+- 测试：`plugin-oauth.test.ts` 覆盖 PKCE 校验、pendingAuth 加密落库、过期、state 不匹配不消费、重放拒绝、多实例共享 DB 跨节点回调、设备码 pending/slow_down/成功/过期/拒绝、refresh/revoke/API Key 轮换；console 端点与 console-app 权限矩阵补充断言。
+
 ### 4.3 监控（`capabilities.monitors`）
 
 ```yaml

@@ -76,6 +76,12 @@ export interface RuntimePluginRegistry {
   invokeTool(name: string, args: Record<string, unknown>): Promise<unknown>
   setup(pluginId: string, input: Record<string, unknown>): Promise<unknown>
   authorize(pluginId: string, input: Record<string, unknown>): Promise<unknown>
+  startOAuth?(pluginId: string, input: Record<string, unknown>): Promise<Record<string, unknown>>
+  completeOAuth?(pluginId: string, input: Record<string, unknown>): Promise<unknown>
+  pollDeviceCode?(pluginId: string, input: Record<string, unknown>): Promise<Record<string, unknown>>
+  refreshAuth?(pluginId: string, input: Record<string, unknown>): Promise<unknown>
+  revokeAuth?(pluginId: string, input: Record<string, unknown>): Promise<unknown>
+  rotateApiKey?(pluginId: string, input: Record<string, unknown>): Promise<unknown>
   setStatus(pluginId: string, status: 'ENABLED' | 'DISABLED', actorId?: string): Promise<unknown>
   diagnostics(pluginId?: string): Promise<Record<string, unknown>>
   lockDiagnostics?(): Record<string, unknown>

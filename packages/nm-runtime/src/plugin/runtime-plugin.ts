@@ -279,6 +279,12 @@ export function createNexmuxRuntimeComponent(
         invokeTool: (name: string, args: Record<string, unknown>) => pluginHost.invokeTool(name, args),
         setup: (pluginId: string, input: Record<string, unknown>) => pluginHost.setup(pluginId, input),
         authorize: (pluginId: string, input: Record<string, unknown>) => pluginHost.authorize(pluginId, input),
+        startOAuth: (pluginId: string, input: Record<string, unknown>) => pluginHost.startOAuth(pluginId, input),
+        completeOAuth: (pluginId: string, input: Record<string, unknown>) => pluginHost.completeOAuth(pluginId, input),
+        pollDeviceCode: (pluginId: string, input: Record<string, unknown>) => pluginHost.pollDeviceCode(pluginId, input),
+        refreshAuth: (pluginId: string, input: Record<string, unknown>) => pluginHost.refreshAuth(pluginId, input),
+        revokeAuth: (pluginId: string, input: Record<string, unknown>) => pluginHost.revokeAuth(pluginId, input),
+        rotateApiKey: (pluginId: string, input: Record<string, unknown>) => pluginHost.rotateApiKey(pluginId, input),
         setStatus: (pluginId: string, status: 'ENABLED' | 'DISABLED', actorId?: string) =>
           pluginHost.setStatus(pluginId, status, actorId),
         diagnostics: (pluginId?: string) => pluginHost.diagnostics(pluginId),

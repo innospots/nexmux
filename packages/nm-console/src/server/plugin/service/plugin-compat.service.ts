@@ -20,7 +20,14 @@ function mapRegistryError(error: unknown): never {
       (candidate.fields ?? []).map((field) => ({ field: field.field, code: candidate.code ?? 'INVALID', message: field.message }))
     )
   }
-  if (candidate?.code === 'PLUGIN_AUTH_INVALID' || candidate?.code === 'PLUGIN_AUTH_UNSUPPORTED' || candidate?.code === 'PLUGIN_AUTH_FAILED') {
+  if (
+    candidate?.code === 'PLUGIN_AUTH_INVALID' ||
+    candidate?.code === 'PLUGIN_AUTH_UNSUPPORTED' ||
+    candidate?.code === 'PLUGIN_AUTH_FAILED' ||
+    candidate?.code === 'PLUGIN_AUTH_EXPIRED' ||
+    candidate?.code === 'PLUGIN_AUTH_STATE_INVALID' ||
+    candidate?.code === 'PLUGIN_AUTH_STORAGE_UNAVAILABLE'
+  ) {
     throw new BusinessError(BusinessCodes.RULE_VIOLATION, { code: candidate.code, message: candidate.message })
   }
   if (
@@ -97,6 +104,99 @@ export class PluginCompatService {
     }
     try {
       return await registry.authorize(pluginId, input)
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async startOAuth(pluginId: string, rawBody: unknown): Promise<Record<string, unknown>> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.startOAuth === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    const body = asRecord(rawBody)
+    const input: Record<string, unknown> = { actorId: this.actorId }
+    for (const key of ['method', 'redirectUri', 'clientId', 'clientSecret', 'instanceKey']) {
+      if (body[key] !== undefined) input[key] = body[key]
+    }
+    if (Array.isArray(body.scopes)) input.scopes = body.scopes.filter((item): item is string => typeof item === 'string')
+    try {
+      return await registry.startOAuth(pluginId, input)
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async completeOAuth(pluginId: string, rawBody: unknown): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.completeOAuth === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    const body = asRecord(rawBody)
+    try {
+      return await registry.completeOAuth(pluginId, {
+        ...(typeof body.code === 'string' ? { code: body.code } : {}),
+        ...(typeof body.state === 'string' ? { state: body.state } : {}),
+        ...(typeof body.clientSecret === 'string' ? { clientSecret: body.clientSecret } : {}),
+        ...(typeof body.instanceKey === 'string' ? { instanceKey: body.instanceKey } : {}),
+        actorId: this.actorId
+      })
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async pollDeviceCode(pluginId: string, rawBody: unknown): Promise<Record<string, unknown>> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.pollDeviceCode === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    const body = asRecord(rawBody)
+    try {
+      return await registry.pollDeviceCode(pluginId, {
+        ...(typeof body.clientSecret === 'string' ? { clientSecret: body.clientSecret } : {}),
+        ...(typeof body.instanceKey === 'string' ? { instanceKey: body.instanceKey } : {}),
+        actorId: this.actorId
+      })
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async refreshAuth(pluginId: string, rawBody: unknown): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.refreshAuth === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    const body = asRecord(rawBody)
+    try {
+      return await registry.refreshAuth(pluginId, {
+        ...(typeof body.clientSecret === 'string' ? { clientSecret: body.clientSecret } : {}),
+        ...(typeof body.instanceKey === 'string' ? { instanceKey: body.instanceKey } : {}),
+        actorId: this.actorId
+      })
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async revokeAuth(pluginId: string, rawBody: unknown): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.revokeAuth === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    const body = asRecord(rawBody)
+    try {
+      return await registry.revokeAuth(pluginId, {
+        ...(typeof body.instanceKey === 'string' ? { instanceKey: body.instanceKey } : {}),
+        actorId: this.actorId
+      })
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async rotateApiKey(pluginId: string, rawBody: unknown): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.rotateApiKey === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    const body = asRecord(rawBody)
+    const apiKey = typeof body.apiKey === 'string' ? body.apiKey : ''
+    try {
+      return await registry.rotateApiKey(pluginId, {
+        apiKey,
+        ...(typeof body.instanceKey === 'string' ? { instanceKey: body.instanceKey } : {}),
+        actorId: this.actorId
+      })
     } catch (error) {
       mapRegistryError(error)
     }

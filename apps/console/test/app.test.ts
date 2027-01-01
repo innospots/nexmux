@@ -886,7 +886,13 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
       { method: 'POST', url: '/api/d/plugins/install', payload: { source: { type: 'local', path: '/tmp/denied' } } },
       { method: 'POST', url: '/api/d/plugins/demo-plugin/upgrade', payload: { source: { type: 'local', path: '/tmp/denied' } } },
       { method: 'POST', url: '/api/d/plugins/demo-plugin/uninstall', payload: {} },
-      { method: 'POST', url: '/api/d/plugins/reload', payload: {} }
+      { method: 'POST', url: '/api/d/plugins/reload', payload: {} },
+      { method: 'POST', url: '/api/d/plugins/demo-plugin/oauth/start', payload: { method: 'oauth2' } },
+      { method: 'POST', url: '/api/d/plugins/demo-plugin/oauth/callback', payload: { code: 'c', state: 's' } },
+      { method: 'POST', url: '/api/d/plugins/demo-plugin/oauth/poll', payload: {} },
+      { method: 'POST', url: '/api/d/plugins/demo-plugin/refresh', payload: {} },
+      { method: 'POST', url: '/api/d/plugins/demo-plugin/revoke', payload: {} },
+      { method: 'POST', url: '/api/d/plugins/demo-plugin/api-key/rotate', payload: { apiKey: 'sk-denied' } }
     ]) {
       const denied = await http.inject({ ...request, headers: viewerHeaders })
       expect(denied.statusCode, `${request.method} ${request.url}`).toBe(403)

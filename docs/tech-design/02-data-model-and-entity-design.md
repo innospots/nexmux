@@ -93,7 +93,7 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 #### Q7：外观与服务设置为什么不用自己的表？
 
 - 直接使用 Comlino 框架 **Settings** 能力（框架设置表 + 服务/API），按 key 保存 Nexmux 业务设置：
-  - 服务设置：`nexmux.service.timezone/language/displayName/currency/currencyDecimals/tokenDisplay/dateFormat/timeFormat/logContentPolicy/logRetentionDays/detailLogRetentionDays/defaultRequestTimeoutMs/upstreamConnectTimeoutMs/debugEnabled/debugDailyQuota` 等（可按分组键或单 key JSON）；
+  - 服务设置：`nexmux.service.timezone/language/displayName/currency/currencyDecimals/tokenDisplay/dateFormat/timeFormat/logContentPolicy/logRetentionDays/detailLogRetentionDays/liveMonitorMode/defaultRequestTimeoutMs/upstreamConnectTimeoutMs/debugEnabled/debugDailyQuota` 等（可按分组键或单 key JSON）；
   - 外观与导航：`nexmux.appearance`（Pactor Appearance 配置：colorMode/theme/density/font/navigation 等）。
 - Nexmux 不再建 `service_setting` / `appearance_setting` 表；运行时快照与页面通过框架 Settings 服务读取（可缓存），修改走框架 Settings API/审计；Nexmux 只保留 `nm_plugin_instance`（插件配置/授权状态），不建设置修订表。
 

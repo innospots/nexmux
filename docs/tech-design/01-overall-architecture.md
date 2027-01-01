@@ -116,7 +116,7 @@ flowchart TB
 | Ops / 观测 | `nm-core` | RequestLog（标量 + usage/cost/trace/meta JSON + detailRef 来源引用）、MetricAggregate、AlertRule/Event；正文明细不落库（FULL 时 Runtime 本地明细日志文件，由独立清理任务按最大归档天数清理） | 查询/聚合/采集入口；明细按来源引用从 Runtime 本地存储按需拉取 |
 | Audit / IAM | **Comlino 基础框架**（不在 `nm-core` 重复定义） | Identity/User/Role/Grant/Binding/ResourceCatalog/LoginAudit/Audit | 框架 API/UI；Nexmux 仅注册资源码并调用框架审计服务提交业务事件 |
 | Settings | `nm-core` + 框架 Settings | 服务设置/外观设置复用 Comlino 框架 Settings 表与服务；不建自有设置表/配置修订表 | 设置读写（框架）、配置快照构建（内容 hash 标识） |
-| Runtime | `nm-runtime` | Gateway pipeline、ProtocolAdapter、StrategyExecutor、PolicyEngine、遥测采集（prom-client/可选 HdrHistogram 内部诊断） | `/v1/**`、内部插件 registry、指标/事件异步写入 |
+| Runtime | `nm-runtime` | Gateway pipeline、ProtocolAdapter、StrategyExecutor、PolicyEngine、LiveTelemetry（内存实时统计，MEMORY_FIRST 优先） | `/v1/**`、内部插件 registry、实时内存快照/指标与异步写入 |
 
 ## 3. 核心链路
 
@@ -171,16 +171,20 @@ Pactor 页面
 
 ```text
 Runtime 请求完成/失败/切换
+  → Runtime LiveTelemetry 内存实时统计（5s 桶/路由实时表/事件环；单实例有效）
   → 异步批量写入中心库 nm_request_log（摘要/usage/cost/trace/detailRef；FULL 时写本地明细文件）
-  → prom-client 指标（/metrics 供 Prometheus 抓取/告警；HdrHistogramJS 可选内部诊断）
-  → 查询侧（Console 直接查询 DB）：
-      ├─ `/api/d/route-monitor-live`：查询 `nm_request_log` 最近 60s 窗口聚合并返回 summary/buckets/routes/events/streamRanges（短 TTL 缓存可选）
-      ├─ 目标：`/api/d/route-monitor/stream`（SSE）周期执行同一查询推送，或 `route-monitor-live` 每 3s 拉取
+  → prom-client 指标（/metrics 供 Prometheus 抓取/告警；HdrHistogramJS 供内存窗口 P95）
+  → 查询侧（Console，按 `nexmux.service.liveMonitorMode` 开关；不使用 Redis）：
+      ├─ MEMORY_FIRST（默认，单实例）：`/api/d/route-monitor-live` 优先读 Runtime 内存快照（同进程/internal API）；
+      │    内存不可用/无数据 → 回退查询 `nm_request_log` 最近窗口聚合（source=DATABASE）
+      ├─ DATABASE_ONLY（分布式多实例必须）：直接查询 `nm_request_log` 最近 60s 窗口/日期流水聚合并返回
+      │    summary/buckets/routes/events/streamRanges
+      ├─ 目标：`/api/d/route-monitor/stream`（SSE）周期执行同一查询/读取推送，或 `route-monitor-live` 每 3s 拉取
       └─ 历史区间/日期流水（今天/昨天/日期）→ `nm_request_log` / `nm_metric_aggregate` 查询
   → 页面：实时看板（RPM/成功率/P95 + 60s 趋势）、路由执行状态（含查看规则）、实时流水（胶囊筛选）
 ```
 
-多实例时：多副本 Gateway 共享中心 MySQL，Console 直接聚合 `nm_request_log`（最近窗口/日期范围）即自然合并全部实例数据，无需 Runtime 内存实时缓冲/Redis Collector；高负载可加短 TTL 缓存/只读副本/覆盖索引，详见 [监控体系设计](./06-monitoring-design.md) 与 [数据采集与聚合](./08-data-collection-and-aggregation.md)。
+多实例时：多副本 Gateway 共享中心 MySQL，部署配置必须设 `nexmux.service.liveMonitorMode=DATABASE_ONLY`，Console 直接聚合 `nm_request_log`（最近窗口/日期范围）即可覆盖全部实例数据，不读取单个 Runtime 内存，也不使用 Redis；高负载可加 Console 进程内短 TTL 缓存/只读副本/覆盖索引，详见 [监控体系设计](./06-monitoring-design.md) 与 [数据采集与聚合](./08-data-collection-and-aggregation.md)。
 
 ## 4. 配置快照（Config Snapshot）机制
 
@@ -237,7 +241,7 @@ interface ConfigSnapshot {
 | --- | --- | --- |
 | 本地开发/测试 | 当前第一阶段：单进程过渡壳 `apps/shell`（Vite middleware + Fastify + SQLite 嵌入式数据库/Mock）；目标：`apps/console` + `apps/gateway` 两应用 | 开发测试环境统一使用嵌入式 SQLite（文件/内存）；当前第一阶段为 SQLite 基线 + Mock，便于调试 |
 | 生产最小部署 | `console` 1~N 副本 + `gateway` 1~N 副本 + MySQL | 正式环境数据库统一使用 MySQL；管理面无状态（session 存共享存储），网关无状态（配置快照内存，指标/日志外发） |
-| 多实例网关 | 多 gateway 副本 + 共享 MySQL + 可选 Redis | 限流/配额可用 Redis 共享；配置快照按 `snapshotHash` 条件拉取刷新；实时监控/流水由 Console 直接查询共享 `nm_request_log` 聚合（短 TTL 缓存/只读副本可选） |
+| 多实例网关 | 多 gateway 副本 + 共享 MySQL + 可选 Redis | 限流/配额可用 Redis 共享（实时监控不使用 Redis）；配置快照按 `snapshotHash` 条件拉取刷新；设置 `liveMonitorMode=DATABASE_ONLY`，实时监控/流水由 Console 直接查询共享 `nm_request_log` 聚合（进程内短 TTL 缓存/只读副本可选） |
 
 ### 5.2 职责与状态
 
@@ -257,7 +261,7 @@ interface ConfigSnapshot {
 | Console 不可用 | 配置不可修改、管理查询不可用 | Gateway 继续以内存快照提供服务；已发布配置不丢失 |
 | DB 不可用 | 管理写/读失败，日志异步落库积压 | Gateway 热路径不依赖 DB；Observer 有界队列，超限丢弃并计数 `observer_dropped_total`；恢复后可重放/补偿 |
 | 上游 Provider 故障/限流 | 该模型/供应商调用失败或延迟升高 | Cockatiel 熔断/超时/重试（仅可重试场景）+ 路由 Failover 下一候选；`429/5xx` 返回 OpenAI 兼容错误；指标/告警 |
-| Redis 不可用（可选依赖） | 共享限流/多实例实时事件降级 | 本地限流兜底（策略可配置 fail-open/fail-closed），记录降级指标；不阻塞核心调用路径 |
+| Redis 不可用（可选依赖） | 共享限流/配额降级（实时监控不使用 Redis） | 本地限流兜底（策略可配置 fail-open/fail-closed），记录降级指标；不阻塞核心调用路径 |
 | 插件异常/超时 | 可能拖慢/污染请求 | Hook 分阶段超时 + 隔离 + 熔断/禁用（连续失败）；Observer 异步有界队列；插件失败不改变核心鉴权/计费 |
 | 配置快照更新失败 | 新配置不生效 | 保留旧快照并通过指标/日志/诊断告警；已发布配置不丢失；不影响在途/新请求 |
 | 流式响应中断 | 客户端收到不完整流/错误事件 | 记录 unfinished/cancelled 与用量（已产生部分），释放上游连接与并发名额；不允许首 token 后重试/切换 |

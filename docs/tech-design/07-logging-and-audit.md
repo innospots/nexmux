@@ -95,7 +95,7 @@
   → Observer 有界队列 → 写库 Writer 批量写入 nm_request_log（request_id 幂等 upsert，含 detail_ref_json）
   → 若 FULL 策略 → 本地明细 Writer 写 Runtime 本地明细日志文件（JSONL/压缩，按天/实例分区），
                    成功引用写入 detail_ref_json（storage=LOCAL_FILE/nodeId/file/size/sha256/expiresAt）
-  → 同时：Prometheus 指标、Pino 摘要；实时监控由 Console 直接查询 `nm_request_log` 最近窗口聚合（短 TTL 缓存可选）
+  → 同时：Runtime 内存 `LiveTelemetry`（MEMORY_FIRST 优先）、Prometheus 指标、Pino 摘要；Console 实时监控按 `liveMonitorMode` 优先读 Runtime 内存快照，不可用/无数据或 `DATABASE_ONLY` 时查询 `nm_request_log` 最近窗口聚合（不使用 Redis）
 ```
 
 - 写入不阻塞客户端响应（见 [08 数据采集与聚合](./08-data-collection-and-aggregation.md)）；Writer 失败重试并记录指标/告警；`request_id` 唯一键保证重放幂等；本地明细写失败只影响明细可用性，不影响 `nm_request_log` 摘要/计费记录。

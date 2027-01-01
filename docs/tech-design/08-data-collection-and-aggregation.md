@@ -10,7 +10,7 @@
 
 1. 将模型调用产生的用量、延迟、状态、尝试、路由决策、成本/计费数据可靠采集、聚合、存储并可追溯。
 2. 同时服务四类消费方：
-   - **实时监控**：`/api/d/route-monitor-live`（直接查询 `nm_request_log` 最近 60s 窗口聚合 + 最近流水，短 TTL 缓存可选；不依赖 Runtime 内存实时缓冲或 Redis/Collector）；
+   - **实时监控**：`/api/d/route-monitor-live`（`MEMORY_FIRST` 默认优先读 Runtime 内存实时快照，内存不可用/无数据时回退查询 `nm_request_log` 最近窗口聚合；`DATABASE_ONLY` 直接查库；不使用 Redis）；
    - **Prometheus 指标**：`/metrics`（prom-client，用于外部监控/告警）；
    - **历史看板/用量页面**：Dashboard、模型/供应商/网关/会话用量、可用性（`nm_metric_aggregate` + 明细表）；
    - **账务与成本明细**：`nm_request_log` 的成本标量 + `cost_json.pricingSnapshot`（精确到单次请求的定价快照与拆分）。
@@ -21,6 +21,11 @@ Gateway 请求完成（成功/失败/取消/流中断）
    │
    ├─ RequestContext 生成 UsageRow / Attempt[] / Decision / Billing（nm-core 类型）
    │
+   ├─▶ Runtime LiveTelemetry（内存，仅 MEMORY_FIRST）
+   │      ├─ 最近 60s 5s 桶 / 路由实时统计 / 最近 N 条事件环
+   │      └─ 快照 → Console /api/d/route-monitor-live（同进程/internal API）
+   │            └─ 内存不可用/无数据 → 回退查询 nm_request_log 聚合；DATABASE_ONLY 直接查 DB
+   │
    ├─▶ MetricRegistry（prom-client）
    │      └─ /metrics ← Prometheus scrape
    │
@@ -30,8 +35,8 @@ Gateway 请求完成（成功/失败/取消/流中断）
    │      ├─ 内置 Observer：日志 Pino 摘要（可选）
    │      └─ 插件 Observer：导出/通知/第三方（异步、丢弃可计数）
    │
-   ├─▶ Console / 管理查询（不阻塞请求）
-   │      ├─ 实时监控：直接查询 `nm_request_log` 最近窗口聚合（5s 桶/路由统计/最近流水；短 TTL 缓存可选）
+   ├─▶ Console / 管理查询（不阻塞请求，不使用 Redis）
+   │      ├─ 实时监控：`liveMonitorMode=MEMORY_FIRST` 优先查 Runtime 内存快照（失败/无数据回退 DB）；`DATABASE_ONLY` 直接查询 `nm_request_log` 最近窗口聚合
    │      ├─ 历史看板：查询 `nm_metric_aggregate`（Croner rollup）或回退 `nm_request_log`
    │      └─ 明细：按 `detail_ref_json` 从 Runtime 本地明细日志按需拉取
    │
@@ -76,7 +81,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 `requestId`, `routeId/routeCode/routeName/routeGroupCode/routeGroupName/routeVersionId`, `gatewayEntrance`, `strategy`, `ruleCode/ruleName/ruleSummary/ruleDetail`, `steps[]`, `matchedRuleId`, `candidates[]`（摘要：providerModelId/provider/modelFamily）, `selectedProviderModel`, `fallbackChain[]`, `outcome`, `httpStatus`, `latencyMs`, `ttftMs`, `summary`, `createdAt`。
 
-- 实时流水所需规则字段（ruleName/ruleSummary/ruleDetail/steps）在请求执行时由路由引擎与策略确定（不事后推断）；持久化到 `nm_request_log.trace_json.decision`，实时流水直接查询 `nm_request_log` 最近记录即可，不依赖进程内事件环。
+- 实时流水所需规则字段（ruleName/ruleSummary/ruleDetail/steps）在请求执行时由路由引擎与策略确定（不事后推断）；持久化到 `nm_request_log.trace_json.decision`，同时写入 Runtime 内存事件环。`liveMonitorMode=MEMORY_FIRST` 优先读内存快照；`DATABASE_ONLY` 或内存不可用/无数据时直接查询 `nm_request_log` 最近记录。
 
 ### 2.4 `BillingEvent`（计费）
 
@@ -107,40 +112,57 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | 后台 Writer（同进程异步）/ 外部 Collector | 批量持久化 `nm_request_log`、写本地明细日志文件（FULL）、Observer 插件派发 | 影响客户端响应 |
 | Croner 任务 | 定期聚合、清理、对账、探测、告警评估 | 参与请求同步路径 |
 
-## 4. 实时监控查询设计（基于 `nm_request_log` 聚合）
+## 4. 实时监控查询设计（Runtime 内存优先、数据库回退、不使用 Redis）
 
-实时路由监控（实时看板 + 实时流水）**直接查询中心数据库 `nm_request_log` 最近时间窗口并聚合**，不依赖 Runtime 进程内实时缓冲或 Redis/Collector 聚合；多实例 Gateway 共享同一中心库，天然合并所有实例数据。请求完成由写库 Writer 异步批量写入（延迟通常约 100~200ms），因此“实时”口径为最近已落库请求；页面每 3s 轮询即可获得秒级数据。
+实时路由监控（`/api/d/route-monitor-live` 的 `streamRange=live` 实时看板与实时流水）按配置开关 `nexmux.service.liveMonitorMode` 选择数据源：
 
-### 4.1 快照查询与聚合（`/api/d/route-monitor-live`）
+| 模式 | 适用部署 | 数据源策略 |
+| --- | --- | --- |
+| `MEMORY_FIRST`（默认） | 单实例/单 Runtime 部署 | 优先读 Runtime 进程内 `LiveTelemetry` 内存快照；内存不可用/无数据时回退查询数据库 `nm_request_log` 最近窗口聚合 |
+| `DATABASE_ONLY` | 分布式多实例部署（必须开启） | Console 始终直接查询中心库 `nm_request_log` 最近窗口/日期流水聚合，**不再请求 Runtime 内存**；多副本 Gateway 共享 MySQL，结果覆盖全部实例 |
 
-以查询时刻 `now`（UTC）为基准，`windowSeconds=60`，`streamRange=live|YYYY-MM-DD`：
+- **不使用 Redis**：实时监控的数据源、聚合、缓存均不使用 Redis；可选性能优化仅限 Console 进程内短 TTL 缓存（1~3s，回源内存/DB）、DB 覆盖索引或只读副本。
+- **日期流水与历史计数始终查 DB**：`streamRange=YYYY-MM-DD` 始终查 `nm_request_log`（计数用 `nm_metric_aggregate(DAY)`），不依赖内存。
+- **响应标识**：`LiveSnapshot` 可带 `source: 'MEMORY' | 'DATABASE'`（及可选 `fallback: boolean`、`generatedAt`）便于前端/排障识别当前来源；数据延迟：内存路径为实时（请求完成即更新），DB 路径为写库 Writer 批量延迟（约 100~200ms）。
+
+### 4.1 Runtime 内存快照（`MEMORY_FIRST` 优先路径）
+
+`nm-runtime/src/telemetry/live-buffer.ts`（内存，单实例有效）：
+
+- **全局窗口**：当前 5s 桶 + 最近 12 桶（60s）；每桶统计 `requests/errors/latency`；延迟直方图可用 HdrHistogramJS（或桶内样本近似）计算 P95。
+- **路由实时表**：`routeCode -> { rolling window (requests/success/failover/latency histogram/token), last update }`。
+- **事件环**：容量 N=200，存储 `RouteDecisionEvent` 精简对象（rule/steps/ttft/fallbackLabel 等）；按秒清理过期，实时模式保留最近 60s。
+- **5s 桶**：`bucketStart = floor(epochMs / 5000) * 5000`；查询最近 12 桶，不足补 0。
+- **线程安全**：Node 单线程事件循环，入队/聚合同步更新（避免异步竞态）；多实例场景不使用本路径，改用 `DATABASE_ONLY`。
+- **读取方式**：Console 与 Runtime 同进程时直接调用 Runtime `LiveTelemetry` 服务；分离部署（单实例）时由 Console 调用 Gateway 内部只读快照接口（如 `GET /internal/live/route-monitor`，内部鉴权、短超时如 200ms、不经过 Redis）。返回 `summary/buckets/routes/events` 与 `streamRanges`（live 无计数）。
+- **回退条件**：Runtime 服务不存在/未初始化、调用超时/失败、开关非 `MEMORY_FIRST`，或内存快照在窗口内无数据（如刚重启）→ 走 4.2 数据库查询；查询结果标记 `source='DATABASE'`（`fallback=true` 若因内存失败/无数据回退）。
+
+### 4.2 数据库聚合查询（回退路径 / `DATABASE_ONLY`）
+
+`MEMORY_FIRST` 回退或 `DATABASE_ONLY` 时，Console 直接查询中心数据库 `nm_request_log` 并聚合：
 
 1. **最近窗口聚合**：查询 `nm_request_log` 中 `requested_at ∈ [now-60s, now]` 的记录（走 `idx_rlog_time` 时间索引/分区裁剪；按需评估覆盖索引如 `(requested_at, route_code, status, latency_ms, failover)` 或只读副本）：
-   - `summary`：总请求数、RPM、成功率、`latency_ms` 样本 P95（对窗口样本排序或近似计算，SQLite/MySQL 语义一致）、failover 数、Token/成本汇总（可选）；
+   - `summary`：总请求数、RPM、成功率、`latency_ms` 样本 P95（样本排序或近似计算，SQLite/MySQL 语义一致）、failover 数、Token/成本汇总（可选）；
    - `buckets`：按 `requested_at` 对齐 5s 桶（`floor(epoch/5000)*5000`）聚合 12 个桶的 `requests/errors/latency`，无数据补 0；
    - `routes`：按 `route_code` 聚合窗口内请求数/失败数/成功率/P95/failover/平均延迟等；路由基础信息、策略、规则、模型权重仍从 ConfigSnapshot 取；health 由窗口成功率/最近错误/状态推导；
    - `events`：按 `requested_at DESC` 查询最近 `N=200` 条 `nm_request_log` 记录；事件 `ruleName/ruleSummary/ruleDetail/steps/ttft/fallback` 取自 `trace_json.decision` 与标量列（查询先按时间+limit 裁剪，避免解析大量 JSON）。
 2. **日期流水与计数**：`streamRange=YYYY-MM-DD` 查询该日期范围 `nm_request_log`（按 `requested_at` 日期过滤、倒序 LIMIT N）并转换为同一 DTO，规则/步骤取 `trace_json.decision`；`streamRanges` 日期胶囊计数来自 `nm_metric_aggregate(DAY)` 的请求数（或 `nm_request_log` 索引 COUNT，按数据量评估）。
-3. **输出**：`generatedAt`（UTC/展示时区由前端/设置决定）、`windowSeconds=60`、`streamRange`、`streamRanges`、`summary`、`buckets`、`routes`、`events`。
-4. **性能与缓存**：
-   - 查询只扫描最近 60s 或指定日期窗口，避免全表扫描与无界 JSON 解析；
-   - 查询结果可加短 TTL 缓存（建议 1~3s，key 含 `streamRange`/5s 桶对齐值/快照版本），合并多页面轮询压力；缓存失效/不可用时回源数据库；
-   - 高吞吐场景可按压测结果增加覆盖索引、只读副本或独立汇总缓存（可选优化），但**页面实时监控的权威数据来源始终是落库的 `nm_request_log`**，不依赖某个 Runtime 实例内存；
-   - 查询失败返回明确错误（不伪造数据）；`generatedAt` 标注生成时间；写库队列积压时前端可展示数据延迟状态。
+3. **输出**：`generatedAt`、`windowSeconds=60`、`streamRange`、`streamRanges`、`summary`、`buckets`、`routes`、`events`、`source`。
 
-### 4.2 查询服务与多实例
+### 4.3 查询服务、配置开关与多实例
 
-- `route-monitor-live` 由 Console 的 monitor feature 直接查询 DB（`nm_request_log` + 当前配置快照），不调用 Runtime 内部实时接口；独立部署/多副本 Gateway 共享同一中心 MySQL，自动看到全部实例请求，无需 Redis Stream/PubSub 或中心 Collector 统计链路。
-- 时间统一 UTC，5s 桶对齐；请求时间戳记录在 `requested_at`/`completed_at`，跨实例时钟差异在秒级监控可接受，响应 `generatedAt` 告知数据生成时间。
-- **目标 SSE 模式（可选）**：`GET /api/d/route-monitor/stream` 由 Console 周期执行同一 `nm_request_log` 查询并推送 `snapshot`/增量事件，schema 与轮询一致；不引入独立实时存储。
-- 多实例写入压力由批量写库 Writer + 分区/索引控制；需要隔离查询负载时可使用只读副本/短缓存，不作为第一阶段前置条件。
+- **配置开关**：框架 Settings `nexmux.service.liveMonitorMode` = `MEMORY_FIRST`（默认） | `DATABASE_ONLY`。分布式多实例部署必须设为 `DATABASE_ONLY`（部署配置/设置校验提示或强制；`DATABASE_ONLY` 下任何实时查询都不会请求 Runtime 内存）。
+- **`MEMORY_FIRST` 查询流程**：Console monitor feature 先取 Runtime 内存快照（同进程服务/internal HTTP，超时短）；成功且有数据 → 直接返回 `source='MEMORY'`；服务不可用/超时/异常/无数据 → 查询 `nm_request_log` 聚合返回 `source='DATABASE'`（不缓存失败状态）。
+- **`DATABASE_ONLY` 查询流程**：Console 直接查询 DB，`nm_request_log` 最近 60s/日期窗口聚合 + ConfigSnapshot；多副本 Gateway 共享中心 MySQL，天然覆盖全部实例，无需 Redis/Collector/跨实例调用。
+- **性能保护**：只扫描最近 60s/指定日期窗口（索引/分区裁剪、先 LIMIT 再解析 JSON）；查询可加 Console 进程内短 TTL 缓存（1~3s，key 含 `liveMonitorMode`/`streamRange`/5s 桶对齐值/快照版本），不持久化、不使用 Redis；高吞吐按压测增加覆盖索引、只读副本（可选）。
+- **时间与一致性**：统一 UTC、5s 桶对齐；内存路径单实例数据，DB 路径为最近已落库数据（批量写延迟约 100~200ms）；`generatedAt` 标注生成时间，前端可展示来源/延迟状态。
+- **目标 SSE 模式（可选）**：`GET /api/d/route-monitor/stream` 由 Console 周期按当前模式执行同一查询/内存读取并推送 `snapshot`/增量事件，schema 与轮询一致；不使用 Redis。
 
-### 4.3 与历史指标/聚合的关系
+### 4.4 与历史指标/聚合的关系
 
-- 实时监控（最近 60s / 最近 N 条流水）直接查 `nm_request_log` 最近窗口聚合，不依赖 `nm_metric_aggregate` 的分钟级延迟。
+- 实时监控（最近 60s / 最近 N 条流水）数据源为 Runtime 内存（`MEMORY_FIRST` 优先）或 `nm_request_log` 最近窗口聚合（回退/`DATABASE_ONLY`）；不依赖 `nm_metric_aggregate` 的分钟级延迟。
 - 历史看板/Dashboard/用量/可用性优先查询 `nm_metric_aggregate`（由 Croner rollup-minute/hour/day 生成）；自定义长区间精度不足时回退 `nm_request_log`。
 - 日期流水胶囊（今天/昨天/近 5 天）直接查询 `nm_request_log`（事件含 `trace_json.decision`），计数可用 `nm_metric_aggregate(DAY)`。
-- 实时查询索引建议：`nm_request_log` 已有 `idx_rlog_time(requested_at)` 及路由/状态索引；高频实时查询可按压测评估增加覆盖索引（不改变表语义，不新增实时表）。
 
 ## 5. 用量与成本核算
 
@@ -174,7 +196,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 | 查询场景 | 数据来源 | 说明 |
 | --- | --- | --- |
-| 实时监控（最近 60s） | `nm_request_log` 最近窗口聚合查询（短 TTL 缓存可选） | 查最近窗口（`requested_at` 索引/分区裁剪）并聚合；不依赖 Runtime 内存实时缓冲；页面 3s 轮询 |
+| 实时监控（最近 60s） | `MEMORY_FIRST`：优先 Runtime 内存快照，不可用/无数据回退 DB；`DATABASE_ONLY`：`nm_request_log` 最近窗口聚合 | 不使用 Redis；内存路径单实例有效，分布式多实例设 `DATABASE_ONLY`；Console 进程内短 TTL 缓存可选 |
 | Dashboard / 用量页（按周期：今天/昨日/7/14/30/自定义） | `nm_metric_aggregate(MINUTE/HOUR/DAY)` 优先；区间精度不足时回退 `nm_request_log` 聚合 | 7 天用 DAY + HOUR 边界；自定义 ≤90 天；查询结果短 TTL 缓存（如 10~30s，按 snapshotHash/时间） |
 | 调用日志/成本明细/详情 | `nm_request_log`（标量 + `trace_json`/`cost_json`） | 精确明细/分页；索引按时间+过滤维度；无独立 billing/attempt/decision 表 |
 | 可用性监控 | `nm_metric_aggregate(DAY/HOUR)` + `nm_request_log` 错误明细 | 供应商/模型维度聚合 + 最近错误 |
@@ -217,7 +239,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 - **`nm_request_log`**：请求级一行，保留来源记录与摘要：标量（时间/状态/延迟/TTFT/Token/成本/计费/维度）+ `subject_json`/`usage_json`/`cost_json`/`trace_json`/`meta_json` + `detail_ref_json`（明细来源引用，仅 FULL 时非空）。不保存 Prompt/Response 正文大字段；估算约 1.5KB/请求，100 QPS ≈ 13GB/天，需按月分区/归档并按 `logRetentionDays` 清理；`trace_json` 建议大小上限（如 32KB）并截断标记。
 - **`nm_metric_aggregate`**：指标预聚合（指标本身），数据量小（维度 × 时间桶），保留长期（分钟桶如 7~30 天，小时桶 90~180 天，日桶长期），由 `retention-cleanup` 按策略清理。
 - **不再保留 `nm_request_payload` 表**：Prompt/Response 明细正文不落 MySQL；数据库只保留来源记录（`detail_ref_json`）、聚合与摘要信息，明细过期/节点不可用后数据库记录仍可查询摘要与成本。
-- 实时监控直接查询 `nm_request_log` 最近窗口聚合，查询结果短 TTL 缓存有上限、不长期存储；不维护常驻内存事件环/实时库。
+- 实时监控使用 Runtime 内存快照（`MEMORY_FIRST`，容量固定、按时间清理）或 `nm_request_log` 最近窗口聚合（回退/`DATABASE_ONLY`）；不使用 Redis；Console 进程内短 TTL 缓存有上限、不长期存储。
 - 写入压力：批量写入、连接池限流、失败重试；高峰期可降级非关键遥测（明细日志/插件 observer）而不影响 `nm_request_log` 计费记录。
 
 ### 7.2 Runtime 本地明细日志（非权威、可清理）
@@ -246,9 +268,9 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | 阶段 | 数据采集与聚合 |
 | --- | --- |
 | 第一阶段（当前） | MockStore 统计 fixtures 直接生成 dashboard/usage/availability/route-monitor-live 数据，无真实采集；页面/接口形态已定型 |
-| 第二阶段 | 请求管线产生 UsageRow/Attempt/Decision/Billing/DetailLog 事件；内置 Writer 合并写入 `nm_request_log`（含 trace/cost/meta/detailRef JSON）与 FULL 时写 Runtime 本地明细日志文件；`route-monitor-live` 直接查询 `nm_request_log` 最近窗口聚合（替代 Mock）；Pino/prom-client 基础采集 |
-| 第三阶段 | Croner 聚合任务（minute/hour/day）、nm_metric_aggregate 查询替换 Mock 统计；计费 Decimal 与 `cost_json` 定价快照；`retention-cleanup` 与独立 `detail-log-cleanup` 任务（`detailLogRetentionDays` 最大归档清理天数）；配额窗口同步；对账任务；告警评估 |
-| 第四/五阶段 | 实时查询索引/只读副本/短缓存与 SSE 优化；Observer 插件接入；对象存储明细扩展/分区优化；容量压测与数据质量告警运营 |
+| 第二阶段 | 请求管线产生 UsageRow/Attempt/Decision/Billing/DetailLog 事件；内置 Writer 合并写入 `nm_request_log`（含 trace/cost/meta/detailRef JSON）与 FULL 时写 Runtime 本地明细日志文件；Runtime `LiveTelemetry` 与 `liveMonitorMode` 开关、`route-monitor-live` 内存优先/DB 回退真实数据；Pino/prom-client 基础采集 |
+| 第三阶段 | Croner 聚合任务（minute/hour/day）、nm_metric_aggregate 查询替换 Mock 统计；计费 Decimal 与 `cost_json` 定价快照；`retention-cleanup` 与独立 `detail-log-cleanup` 任务（`detailLogRetentionDays` 最大归档清理天数）；分布式多实例 `DATABASE_ONLY` 查询验收；配额窗口同步；对账任务；告警评估 |
+| 第四/五阶段 | 实时内存/DB 查询索引、只读副本与 SSE 优化（不使用 Redis）；Observer 插件接入；对象存储明细扩展/分区优化；容量压测与数据质量告警运营 |
 
 ## 9. 关联文档
 

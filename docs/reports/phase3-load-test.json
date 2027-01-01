@@ -1,0 +1,84 @@
+{
+  "generatedAt": "2027-01-01T16:02:57.769Z",
+  "node": "v24.18.0",
+  "platform": "darwin/arm64",
+  "scenarios": [
+    {
+      "scenario": "concurrent_json",
+      "passed": true,
+      "requests": 200,
+      "concurrency": 20,
+      "durationMs": 23,
+      "rps": 8682,
+      "p50": 1.39,
+      "p95": 9.96,
+      "p99": 10.01,
+      "baseline": "200 concurrent requests 100% success, p95 < 2000ms"
+    },
+    {
+      "scenario": "sse_streams",
+      "passed": true,
+      "streams": 40,
+      "durationMs": 6,
+      "p50": 5.55,
+      "p95": 5.61,
+      "p99": 5.63,
+      "baseline": "40 concurrent SSE streams complete with [DONE] and usage frame"
+    },
+    {
+      "scenario": "long_stream",
+      "passed": true,
+      "chunks": 500,
+      "frames": 503,
+      "durationMs": 4,
+      "baseline": "500-chunk SSE stream completes with usage and [DONE]"
+    },
+    {
+      "scenario": "failover_fault_injection",
+      "passed": true,
+      "requests": 60,
+      "upstreamCalls": 90,
+      "failovers": 30,
+      "baseline": "50% primary 503 injections fail over to backup with 100% success"
+    },
+    {
+      "scenario": "queue_full",
+      "passed": true,
+      "rejectedStatus": 429,
+      "rejectedCode": "NMX_QUEUE_FULL",
+      "baseline": "concurrency=1/maxQueue=1 rejects overflow with 429 NMX_QUEUE_FULL"
+    },
+    {
+      "scenario": "snapshot_refresh_failure",
+      "passed": true,
+      "retainedHash": "load-A",
+      "failuresAfterFault": 1,
+      "refreshedHash": "load-B",
+      "sourceCalls": 3,
+      "baseline": "Failed snapshot refresh keeps last good snapshot and recovers on next refresh"
+    },
+    {
+      "scenario": "observer_queue_overflow",
+      "passed": true,
+      "dropped": 7,
+      "drained": true,
+      "baseline": "Capacity=2 observer drops overflow events, counts observer_dropped_total and drains"
+    },
+    {
+      "scenario": "db_down_degradation",
+      "passed": true,
+      "rateFallbackAllowed": true,
+      "rateFallbackRejectedSecond": true,
+      "quotaFallbackChecked": true,
+      "quotaFallbackExceeded": true,
+      "degradedRate": true,
+      "degradedQuota": true,
+      "metrics": {
+        "rateStoreErrors": 1,
+        "quotaStoreErrors": 1
+      },
+      "baseline": "DB store failure degrades to in-process rate limit/quota and still enforces limits"
+    }
+  ],
+  "allPassed": true
+}

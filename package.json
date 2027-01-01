@@ -29,7 +29,8 @@
     "lint": "eslint .",
     "lint:files": "eslint",
     "dev:console": "pnpm setup && pnpm --filter @nexmux/console-app dev",
-    "dev:gateway": "pnpm --filter @nexmux/gateway-app dev"
+    "dev:gateway": "pnpm --filter @nexmux/gateway-app dev",
+    "load:test": "node scripts/load-test.mjs"
   },
   "dependencies": {
     "@comlino/base": "catalog:",

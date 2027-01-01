@@ -22,6 +22,7 @@
 - 2027-01-01：**阶段 3D-1 安全加固完成**——新增 `nm-core` `ssrf-guard`（`assertSafeOutboundUrl/privateOutboundAllowed`：仅 http/https、拒绝凭据 URL/回环/私网/链路本地/元数据/IPv6 内网/组播，`NEXMUX_ALLOW_PRIVATE_OUTBOUND_URLS` 可显式放开私网但 metadata 始终拒绝），接入 Provider baseUrl 创建/更新、quick-test/discover/icon、Gateway 上游目标、Alert webhook 与插件 `context.fetch`；`PluginHost` 新增 `outboundAllowlist`/env `NEXMUX_PLUGIN_OUTBOUND_ALLOWLIST`，官方 web-search/privacy-search/mcp-connector 改用受控 fetch；新增 `audit-diff`（`redactForAudit`/`diffForAudit`/`recordAuditDiff`）并接入 Provider 创建/更新审计；新增字段级策略 `field-policy`、资源码 `nexmux.console.ops:export`（operator 授权、viewer 不授权，更新 resource-catalog 与 bootstrap roles）与 `GET /api/d/call-logs-export`（脱敏 CSV、31 天/5000 行限制、公式注入防护、字段 omit/mask、审计）；新增 `ssrf-guard.test.ts` 3、`outbound.test.ts` 1、`security.test.ts` 3 及 alert/app 断言；nm-core 31、nm-runtime 69、nm-console 30、console-app 10 tests 通过。同步更新 `docs/tech-design/{04,10}`。待执行：3D-2、3D-3、3E。
 - 2027-01-02：**阶段 3E-1 日志与可观测完善完成**——新增 `ObserverDispatcher` 有界队列（按 observer 容量、超时、异常隔离、`observer_dropped_total{observer,reason}`/`observer_processed_total` 指标、`drain()`/`dispose()` 优雅停机排空），Runtime 插件将网关事件发布到 dispatcher 并在 disposer 先排空再关闭 transport；新增 W3C Trace Context（`parseTraceparent`/`resolveTraceContext`/`childTraceparent`），网关解析入站 `traceparent`、为上游生成新 span 头并在 `nm_request_log.trace_id`/`trace_json.traceContext` 记录；apps/console 与 apps/gateway dev/prod 配置追加 Pino `logging.redact` 敏感路径（api_key/secretCipher/pendingAuth/tokens/x-api-key/csrf/set-cookie/passwordHash 等）；新增 `observer-trace.test.ts` 4 tests、gateway trace 断言、`apps/console/test/logging.test.ts` 2 tests（配置路径与真实 Pino 脱敏）；nm-runtime 75 tests 通过。同步更新 `docs/tech-design/{07,08}`。待执行：3D-2、3D-3、3E-2、3E-3。
 - 2027-01-02：**阶段 3D-3 安全回归完成**——补充安全回归用例集：认证/AppKey（缺失/非法/吊销/多 AppKey 共享客户端限流不可绕过、错误不泄露 secret）、会话篡改无效、CSRF 缺失/错误 token 403、CORS 非白名单 Origin 不返回 ACAO、路径穿越请求 404 且不泄露文件、Provider/图标 SSRF、插件外连白名单、Webhook SSRF、审计 diff 脱敏、导出权限（viewer 403 / operator 200）与 CSV 脱敏/公式注入、插件诊断/告警/上游错误脱敏、Pino 配置冲突脱敏（`logging.test.ts`）；gateway 新增 AppKey/多 key 限流/trace 测试（nm-runtime 75 tests），app 新增安全回归/CORS/CSRF/穿越/logging 测试（console-app 13 tests）；全部通过。待执行：3D-2（MySQL/PostgreSQL live 需本地服务，当前未安装/unverified）、3E-2、3E-3。
+- 2027-01-02：**阶段 3E-2 压测与故障演练完成**——新增 `scripts/load-test.mjs`（`pnpm load:test`，默认输出 `docs/reports/phase3-load-test.json`），覆盖 8 个场景：并发 JSON（200 请求/并发 20，p95 9.96ms）、40 并发 SSE 流、500 chunk 长流、50% 上游 503 故障注入 failover（100% 成功/30 次切换）、队列满（429 `NMX_QUEUE_FULL`）、快照刷新失败保旧并恢复、Observer 队列满丢弃计数与优雅排空、DB 共享计数失败降级进程内限流/配额；全部 PASS，结果文档 `docs/reports/2027-01-02-phase3-load-test.md`。待执行：3D-2、3E-3。
 
 ## 阶段 3A：数据面协议与计费补齐
 
@@ -64,7 +65,7 @@
 | 任务 | 交付 | 验收 |
 | --- | --- | --- |
 | ✅ 3E-1 日志与可观测完善 | Pino redact 敏感字段、OTel trace 兼容上下文、Observer 有界队列与 `observer_dropped_total` 指标、优雅停机排空 | 日志脱敏/队列丢弃/优雅停机测试 |
-| 3E-2 压测与故障演练 | 压测脚本与基线（并发/SSE/长流/故障注入/快照刷新/队列满/DB 断开降级）；结果记录文档 | 压测基线达标、故障演练通过并留存报告 |
+| ✅ 3E-2 压测与故障演练 | 压测脚本与基线（并发/SSE/长流/故障注入/快照刷新/队列满/DB 断开降级）；结果记录文档 | 压测基线达标、故障演练通过并留存报告 |
 | 3E-3 浏览器验收与收口 | ego-browser 关键页面验收（登录/改密/概览/供应商/路由/网关/监控/插件/系统管理）；`apps/console` 单应用内嵌与 `apps/console`+`apps/gateway` 分离部署双形态验收；发布门禁与运维手册 | 两形态 `/v1/**` 契约一致；关键页面验收通过；文档与计划更新 |
 
 ## 每次改动质量门禁

@@ -12,7 +12,7 @@
 2. **快速失败、可控降级**：超时、重试、熔断、并发上限、排队等待与拒绝策略可配置；不让慢上游拖垮整个网关。
 3. **多实例一致性**：单实例默认进程内内存计数（零外部依赖）；多实例关键限流/配额通过共享数据库 `nm_limit_counter` 原子计数同步，误差受控并显式声明；不依赖 Redis 等中间件。
 4. **可观测可审计**：每次拒绝/重试/熔断切换/降级都有指标/日志/原因；策略变更提交框架审计并触发配置快照刷新。
-5. **指定库分工**：Cockatiel（熔断/重试/超时/回退）、P-Queue（队列/并发/优先级；避免再叠一套 Bulkhead）、Undici（连接池/超时/取消）、Croner（窗口重置/探测/清理）、prom-client + HdrHistogramJS（观测）、Decimal.js（配额/成本数值）；限流/配额单实例用进程内计数器、多实例用数据库原子计数（不引入 Redis 等中间件）。
+5. **指定库分工**：Cockatiel（熔断/重试/超时/回退）、P-Queue（队列/并发/优先级；避免再叠一套 Bulkhead）、Undici（连接池/超时/取消）、Croner（窗口重置/探测/清理）、prom-client + HdrHistogramJS（观测）、Decimal.js（配额/成本数值）；限流/配额单实例使用 `rate-limiter-flexible` 的进程内 `RateLimiterMemory` 计数器，多实例改用数据库 `nm_limit_counter` 原子计数（不引入 Redis 等中间件）。
 
 ## 2. 策略层次与执行顺序
 
@@ -48,7 +48,7 @@
 | 并发隔离 | P-Queue（默认唯一并发/排队实现） | `policy/concurrency-queue.ts` | 按 provider/route/credential 限制在途与排队；不再额外叠 Bulkhead，减少重复限制 |
 | 回退 | Cockatiel `FallbackPolicy`（可选） | `policy/` | 回退下一候选/错误映射；不做缓存假响应 |
 | 队列 | P-Queue | `policy/concurrency-queue.ts` | 按 provider/credential/route/global 分组队列；并发上限、最大等待队列、优先级（如按请求/用户/交互）与超时拒绝 |
-| 限流/配额 | `nm-core` 计数仓储 + 内存计数器 | `policy/rate-limit.ts` / `policy/quota.ts` | 单实例：进程内窗口计数器；多实例：数据库 `nm_limit_counter` 原子计数（条件 upsert/更新，不依赖 Redis）；TPM/配额使用 points 消耗；窗口键含规则+维度+窗口起点 |
+| 限流/配额 | `nm-core` 计数仓储 + 进程内 `RateLimiterMemory`（单实例） | `policy/rate-limit.ts` / `policy/quota.ts` | 单实例：`rate-limiter-flexible` `RateLimiterMemory` 进程内窗口计数器；多实例：数据库 `nm_limit_counter` 原子计数（条件 UPSERT/更新，不依赖 Redis 与进程内 limiter）；TPM/配额使用 points 消耗；窗口键含规则+维度+窗口起点 |
 | 上游连接/超时 | Undici `Agent`/`Pool` | `provider/upstream-client.ts` | keep-alive、连接数、headersTimeout/bodyTimeout、AbortSignal；网络诊断指标 |
 | 定时恢复/清理 | Croner | `jobs/*` | 熔断半开探测（或由请求触发）、配额窗口状态同步、清理过期备用键、健康探测 |
 | 观测 | prom-client + HdrHistogramJS + Pino | `telemetry/*` | 拒单/重试/熔断/队列/配额指标；日志不记录 key/正文 |
@@ -117,14 +117,14 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 - 重试记录：每次尝试写入 `nm_request_log.trace_json.attempts[]`（请求结束时统一落库）、指标 `nexmux_gateway_attempts_total`/`nexmux_retry_total`；错误分类用于熔断计数。
 - 幂等说明：LLM POST 非幂等，仅在未收到任何上游响应/未向客户端发送内容前的连接失败/5xx/429 重试；请求体可能产生多次上游调用，需在日志/计费体现 attempts；不对已成功输出内容的流重试。
 
-## 6. 限流与配额设计（rate-limiter-flexible）
+## 6. 限流与配额设计（单实例 rate-limiter-flexible；多实例数据库 nm_limit_counter）
 
 ### 6.1 客户端限流（RPM / TPM / 并发）
 
 | 类型 | 规则字段 | 判定 | 消耗/回补 |
 | --- | --- | --- | --- |
-| RPM（每分钟请求数） | `limit_type=RPM`, `limit_value`, `burst` | 每次请求 `consume(1)`；窗口按分钟/滚动窗口（rate-limiter-flexible `duration=60`，可配置） | 固定/滑动窗口由 limiter 配置；burst 允许短时突发（points 上限+补充速率或额外 token bucket，按库能力实现） |
-| TPM（每分钟 Token） | `limit_type=TPM`, `limit_value` | 请求前按估算输入+max_tokens（或估算输出）预扣 points；响应后按实际 usage 差量调整（多退少补/追加） | 估算误差处理：若实际超限，下一次请求受限/记超限；流式最终 usage 补记；无法获取 usage 用估算 |
+| RPM（每分钟请求数） | `limit_type=RPM`, `limit_value`, `burst` | 单实例 `RateLimiterMemory.consume(1)`（`duration=60`，可配置滚动/固定窗口）；多实例按 `counter_key` 对 `nm_limit_counter` 做原子条件 UPSERT（`used + delta <= limit`），窗口按分钟/配置周期 | `burst` 仅单实例内存 limiter 使用；多实例以数据库计数与窗口为准，不依赖进程内 limiter；多实例不做跨请求精确突发，部署可设置窗口容量/告警 |
+| TPM（每分钟 Token） | `limit_type=TPM`, `limit_value` | 请求前按估算输入+max_tokens（或估算输出）预扣 points；响应后按实际 usage 差量调整（多退少补/追加）；单实例用 `RateLimiterMemory`，多实例用 `nm_limit_counter` 原子调整 | 估算误差处理：若实际超限，下一次请求受限/记超限；流式最终 usage 补记；无法获取 usage 用估算 |
 | 并发 | `limit_type=CONCURRENCY`, `limit_value` | 请求开始 `acquire`，结束/取消/错误 `release`；配合 P-Queue/Bulkhead | 并发槽位必须有 finally 释放；泄漏检测（超时释放/指标） |
 
 - 规则可多条（RPM+TPM+并发同时生效）；按 client 聚合所有 AppKey；作用范围 `scope`（CLIENT/ROUTE/MODEL）决定计数桶维度（`MODEL` 按 `model_family` 聚合；均含 clientId 作为主键的一部分：`rl:{ruleId}:{clientId}[:route/modelFamily]`）。
@@ -142,7 +142,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
   2. 请求结束后按实际 usage 累加已用量（token/请求数）；对 HARD 若允许并发超额（在途请求未结算）需在请求前预留估算/或在并发控制下接受少量超限；要求严格不超限时可预扣估算输入+输出 token max，结束后按实际差量调整（需综合 TPM/配额一致策略）；
   3. 周期滚动：新窗口自动从 0 开始；单实例窗口计数用进程内内存（重启丢失，可由 `nm_request_log` 重建近似）；多实例共享计数写 `nm_limit_counter`（`counter_key` 含规则+维度+窗口起点，`expires_at` 到期由清理任务删除）；历史用量/对账从 `nm_request_log`/`nm_metric_aggregate` 重算；Croner 定期从日志重算核对/重建计数；
   4. 禁用/删除规则后不再参与新请求判定；在途请求按开始快照规则结算。
-- 多实例一致性：共享限流/配额状态存于数据库 `nm_limit_counter`，以单条原子条件 UPSERT（如 `used = used + delta WHERE used + delta <= limit` 或事务/行锁）实现并发安全；不引入 Redis 等外部中间件。数据库不可用时：单机/本地内存限流可继续兜底（按配置 fail-open/fail-closed）并记录降级指标；数据库恢复后按窗口重建/对账；SQLite 仅支持单进程部署，多实例必须使用共享数据库（MySQL）。
+- 多实例一致性：共享限流/配额状态存于数据库 `nm_limit_counter`，以单条原子条件 UPSERT（如 `used = used + delta WHERE used + delta <= limit` 或事务/行锁）实现并发安全；不引入 Redis 等外部中间件。数据库不可用时：单机/本地内存限流可继续兜底（按配置 fail-open/fail-closed）并记录降级指标；数据库恢复后按窗口重建/对账；SQLite 仅支持本地 dev 单进程部署，多实例/生产必须使用共享数据库（MySQL 或 PostgreSQL）。
 - 幂等：同一请求 ID 的 usage 只结算一次（结算键 requestId）；重复事件去重；窗口边界/时区以 UTC 存储、按配置时区计算业务周期。
 - 与成本/预算：配额当前基于 token/请求计量；预算（金额）可作为后续扩展（`nm_request_log` 成本标量/`cost_json` 聚合 + 规则），本设计预留接口。
 
@@ -153,7 +153,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 - 数据库故障降级（多实例）：捕获 DB 计数错误，切换进程内本地限流兜底（按配置 fail-open/fail-closed）并记录指标/日志告警；设置查询/更新超时，不因 DB 抖动无限阻塞请求；恢复后按窗口重建计数；单实例无共享 DB 计数依赖。
 - 测试：固定时间/假时钟测试窗口重置、边界（正好 limit）、突发、多实例共享（数据库并发原子计数/SQLite 单实例模拟）、TPM 估算差量、并发释放、DB 计数故障降级。
 
-## 7. 并发隔离与队列（P-Queue + Bulkhead）
+## 7. 并发隔离与队列（P-Queue；不叠加 Bulkhead）
 
 - **并发上限**：
   - 全局在途（可配置）与按 provider/credential/route 的在途上限；
@@ -182,7 +182,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 ## 10. 测试与演练
 
 - 单元：Cockatiel 策略参数/状态机（CLOSED→OPEN→HALF_OPEN→CLOSED/OPEN）、失败分类、重试退避/预算/取消、超时层次、限流窗口/突发/多规则、配额 HARD/SOFT/周期滚动/时区、并发 acquire/release 无泄漏、队列上限/优先级/取消。
-- 集成：Mock 上游故障注入（超时/503/429/断流）→ 熔断打开/半开恢复/候选切换/错误映射；数据库 `nm_limit_counter` 并发原子计数/多实例限流一致性（SQLite 单实例 + MySQL 并发测试）；DB 计数故障降级与恢复；流式首 token 前/后失败行为；客户端取消释放资源。
+- 集成：Mock 上游故障注入（超时/503/429/断流）→ 熔断打开/半开恢复/候选切换/错误映射；数据库 `nm_limit_counter` 并发原子计数/多实例限流一致性（SQLite 单实例本地测试 + MySQL/PostgreSQL live 并发测试，未跑标注 skipped/unverified）；DB 计数故障降级与恢复；流式首 token 前/后失败行为；客户端取消释放资源。
 - 性能/压测：高并发下的队列深度/尾延迟/内存；限流计数开销（单实例内存 / 多实例数据库计数延迟）；熔断状态读取开销；观测指标基数。
 - 演练：上游全故障、慢上游（队列/熔断）、数据库计数不可用降级、配置规则错误（非法值被校验拒绝）、多实例策略刷新。
 

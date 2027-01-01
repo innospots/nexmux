@@ -33,7 +33,7 @@
 - 后端：Comlino（Cordis、Fastify、ApiRegistry、MikroORM）、Zod；前端：Pactor（DSL、Module、Navigation）。
 - 不拷贝/fork Comlino/Pactor 源码；框架依赖以发布版本接入；不引入额外包管理器/运行时（Bun 等）。
 - `nm-console` 与 `nm-runtime` 互不依赖；`nm-core` 不依赖 HTTP/UI；目标阶段 `apps/*` 只包含 `apps/console` 与 `apps/gateway` 两个应用组合根（不设 `apps/shell` 壳；当前第一阶段 `apps/shell` 为待移除过渡壳）。**运行时全部逻辑/功能在 `packages/nm-runtime`**；`apps/gateway` 只是超轻量启动/装配壳，不得含业务逻辑；`nm-runtime` 可同时装配进 `apps/gateway` 与 `apps/console`，不部署 gateway 时 console 内嵌 runtime 对外提供完整 `/v1/**` 能力，两种部署形态共用同一实现与契约测试。
-- 新增依赖需说明用途/体积/维护状态/版本锁定；优先使用本设计指定的运行库（Pino、prom-client、HdrHistogramJS、Cockatiel、Croner、Undici、P-Queue、rate-limiter-flexible、eventsource-parser、systeminformation、decimal.js、Zod）。
+- 新增依赖需说明用途/体积/维护状态/版本锁定；优先使用本设计指定的运行库（Pino、prom-client、HdrHistogramJS、Cockatiel、Croner、Undici、P-Queue、rate-limiter-flexible（仅单实例内存限流）、eventsource-parser、systeminformation、decimal.js、Zod）。
 
 ### 2.1 常用命令（当前仓库）
 
@@ -52,7 +52,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 ## 3. 仓库与目录规范
 
-- **feature-first**：`nm_provider`、`model`（只读模型目录聚合，无实体/表）、`pricing`、`nm_route`、`access`、`ops`、`monitor`、`stats`、`audit`、`settings`、`debug`、`plugin` 等；禁止全局 `components/`、`endpoints/`、`services/`、`pages/` 大桶（当前 `nm-console/src/client/shared` 为第一阶段共享目录，新增优先按 feature 分目录）。
+- **feature-first**：`provider`、`model`（只读模型目录聚合，无实体/表）、`pricing`、`route`、`access`、`ops`、`monitor`、`stats`、`settings`、`debug`、`plugin`、`shared` 等；用户/角色/登录日志/操作审计不是业务 feature（复用 Comlino 框架，最多薄页面适配）；禁止全局 `components/`、`endpoints/`、`services/`、`pages/` 大桶（当前 `nm-console/src/client/shared` 为第一阶段共享目录，新增优先按 feature 分目录）。
 - 文件/目录命名 kebab-case；类/类型 PascalCase；函数/变量 camelCase；常量 UPPER_SNAKE_CASE。
 - 命名模板（详见 AGENTS）：
   - 实体 `<Feature>Entity`、模型 `<Feature>Model`、请求 `<Action><Feature>Request`、VO `<Feature>Vo`；
@@ -80,7 +80,7 @@ pnpm exec comlino extension explain packages/nm-console
 拆分要求：
 
 - **Service 按能力/用例拆分**：禁止一个模块只有一个"上帝 Service"。以 provider 为例拆为 `ProviderQueryService`（查询）、`ProviderLifecycleService`（新建/更新/启停/删除）、`ProviderCredentialService`（凭证与连通性）、`ProviderModelSyncService`（模型目录同步）；一个文件一个 Service，只依赖所需 Repository/领域对象；跨 Service 复用通过构造注入，不互相 `new`。
-- **Repository 按聚合/查询职责拆分**：一个聚合一个 `XxxRepository`（基础读写、按 ID/唯一键读取）；复杂只读查询、统计聚合、跨表列表拆到独立的 `XxxQueryRepository` / `XxxStatsRepository` 或 `<feature>/domain/repository/` 同目录的 `queries/<name>.query.ts` 独立文件；不得把几十个查询方法塞进一个 Repository；查询条件构建放同目录独立 `*.query.ts` 辅助文件。
+- **Repository 按聚合/查询职责拆分**：位于 `<feature>/repository/`（不在 `domain/` 下）；一个聚合一个 `XxxRepository`（基础读写、按 ID/唯一键读取）；复杂只读查询、统计聚合、跨表列表拆到独立的 `XxxQueryRepository` / `XxxStatsRepository` 或 `repository/queries/<name>.query.ts` 独立文件；不得把几十个查询方法塞进一个 Repository；查询条件构建放同目录独立 `*.query.ts` 辅助文件。
 - **Endpoint 一文件一路由且只做边界**：`endpoint/<verb>-<name>.endpoint.ts` 每个文件仅注册一个路由，handler 只做解包 → 调 Service → Mapper → VO，不写业务分支；`register-<feature>-endpoints.ts` 只做注册清单聚合，端点较多时按子资源拆多个注册文件（如 `register-provider-endpoints.ts`、`register-provider-model-endpoints.ts`），聚合文件不得包含 handler/schema 细节；请求/响应 schema 与 request/vo 定义放各自独立文件，不内联大段 schema。
 - **定义类/类型一文件一个主题**：实体、Model、Request、VO、Mapper、状态码、常量分别按 Comlino 约定独立文件，禁止一个文件堆多个实体定义或多个无关 DTO；同主题的小枚举/字面量可随主类型放一个文件。
 - **辅助代码禁止大杂烩**：不新建全局 `utils.ts` / `helpers.ts` / `common.ts`；辅助函数按领域命名放同 feature 目录（如 `provider-url.policy.ts`、`route-match.helper.ts`），被 2 个以上 feature 使用才提升到 `shared/`。
@@ -108,32 +108,34 @@ pnpm exec comlino extension explain packages/nm-console
 - 三类边界：Contribution（启动前纯声明，无副作用）/ Component（`apply(ctx)` 创建服务、注册端点、持有清理）/ Extension（`extension.yaml` 打包、targets、依赖、入口）。
 - `inject` 声明真实 Cordis 服务键；`provides`/`ctx.provide` 发布服务；启动失败传播；定时器/监听器/连接必须在 disposer 清理。
 - 每个 feature 有 `component.ts`；包级只做组合（`nm-console` 为 `src/server/component.ts`；`nm-runtime` 仅服务端、不设 `src/server/`，为 `src/component.ts`）；不把业务逻辑写进 `apps/console`、`apps/gateway` 或当前过渡 `apps/shell` 等应用入口。`apps/gateway` 只装配/启动 `nm-runtime` 与加载配置；`apps/console` 可在组合根按需装配 `nm-console` + `nm-runtime`（单应用模式），不得在应用内复制端点/管线/适配/计费等 runtime 实现。
-- `extension.yaml`、`package.json`、`pactor.module.json`、`resource-catalog.yaml` 四文件一致；改名同步 `comlino extension explain`；版本/ID/资源码前缀一致。
+- 平台 fullstack 扩展（`nm-console`）的 `extension.yaml`、`package.json`、`pactor.module.json`、`resource-catalog.yaml` 四文件一致；backend-only 扩展（`nm-core`/`nm-runtime`）按实际声明 `backend`/`persistence`（无前端模块时不建 `pactor.module.json`；无对外资源目录时不建 `resource-catalog.yaml`）；改名同步 `comlino extension explain`；版本/ID/资源码前缀一致。
 - 扩展生命周期固定 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用；`apply` 只写 lock；不在线热装；启动不自动迁移。
 - 新功能需要被其他扩展消费时，只导出必要服务接口/模型/契约（保持公开 API 最小），消费者通过 `ctx.get(key)` 使用契约接口，不引用内部实现。
 
 ### 4.3 端点与数据域
 
-- 统一 `ApiRegistry` 注册；禁止裸 Fastify 路由；Handler 顺序：认证 → 数据域/归属校验 → 资源授权 → schema/参数校验 → handler → 字段策略/脱敏 → 审计（按框架管线执行；业务补充校验在 Service）。
-- 显式 `access`：`public`（匿名）/`authenticated`（仅登录）/`resource`（登录+资源）/`service`/`internal`。管理面新端点默认 `resource`；`public` 仅登录等必要场景。
+- 管理面与内部业务路由统一经 `ApiRegistry` 注册；禁止裸 Fastify 路由；显式声明 `id/method/path/access/schema/dataScope`，补 `summary/tags/successStatus`。Handler 顺序：认证 → 数据域/归属校验 → 资源授权 → schema/参数校验 → handler → 字段策略/脱敏 → 审计（按框架管线执行；业务补充校验在 Service）。**`/v1/**` 外部协议入口**因 `ApiRegistry` 要求 `/api/` 前缀，由 `nm-runtime` 声明式 `GatewayRouteRegistry` 注册（统一 id/method/path/access/responseMode/schema/契约测试，受控架构例外，需评审）；**不得**用裸 Fastify 路由绕过声明与审计。`/api/d/**`、`/api/internal/**` 必须走 `ApiRegistry`。
+- 显式 `access`：`public`（匿名）/`authenticated`（仅登录）/`resource`（登录+资源）/`service`/`internal`。管理面新端点默认 `resource`；`authenticated` 仅表示已登录、不代表业务/租户授权；`public` 仅显式匿名场景（如依赖签名 state 的 OAuth 回调）；Console↔Runtime 内部接口使用 `internal`（service 主体 + 资源码 + 网络策略），不以 `authenticated` 代替。
 - 数据域：Nexmux 平台全局表路由声明 `dataScope: { require: 'none', reason: '...' }` 并使用 `globalRepository`；不得绕过仓储直接使用 `EntityManager`/`db.raw`；租户过滤（如需）显式写。
 - 请求校验：请求 DTO + JSON Schema（ApiRegistry `schema`）与 Zod/领域校验一致；外部输入不信任；错误使用 `ValidationError`/领域状态码。
-- 错误：业务错误用 `<Feature>Codes`（`domain/status/`）与统一 HTTP 映射；框架码不重复定义；错误消息面向用户可读但不泄露内部/密钥/上游敏感信息。
-- 写操作：事务包裹业务写 + 框架审计；影响运行时配置的写成功后使配置快照缓存失效（`snapshotHash` 变化），不设 `config_revision` 表/全局修订号；幂等/乐观锁按接口设计（`version`/`Idempotency-Key`）；冲突返回 409 `RESOURCE.VERSION_CONFLICT`；删除/停用前引用校验。
+- 错误：业务错误用 `<Feature>Codes`（`domain/status/<feature>.status.ts`，`defineCodes('NEXMUX_<FEATURE>', ...)`，含 `httpStatus`/`messageKey`/可选 `retryable`，全部语言文案齐备）与统一 HTTP 映射；框架码（`AUTH.*`/`RESOURCE.*`/`COMMON.*`/`SERVICE.*`/`SYSTEM.*`）不重复定义；Runtime 对外错误保持 `NMX*` 语义兼容；`retryable: true` 仅用于瞬时可重试失败；错误消息不泄露内部/密钥/上游敏感信息。
+- 写操作：事务包裹业务写 + 框架审计；影响运行时配置的写成功后使配置快照缓存失效（`snapshotHash` 变化），不设 `config_revision` 表/全局修订号；幂等/乐观锁按接口设计（配置实体用 `updated_at` 条件更新 + `If-Match`/`Idempotency-Key`；不设通用 `version` 列）；冲突返回 409 `RESOURCE.VERSION_CONFLICT`；删除/停用前引用校验，无通用软删除列（先停用，无引用物理删除并审计）。
 - 观测：端点错误/耗时统一日志/指标；密钥/正文不可进日志；审计写失败必须使业务失败/回滚（强一致场景）或可靠补偿。
 
 ### 4.4 数据与迁移
 
-- 实体位于 `nm-core`；表名/列名 snake_case，**所有业务表统一 `nm_` 前缀**（如 `nm_provider`、`nm_request_log`）；**遵循 Comlino 库表结构规范**：业务命名主键 `<entity>_id`（禁止裸 `id`），`varchar(32)`（`FIELD_LENGTH.id`），值为 `<3 位 prefix>_<12 位 Base36 Snowflake>`（总长 16，每个实体唯一 3 位 `static idPrefix()`）；字符串长度仅 2 的幂（`8/16/32/64/128/256/512/1024`）；外键/引用列 `<entity>_id` + 逻辑关联（无物理 FK）；审计列、状态字段、JSON 类型按 [02 文档](./02-data-model-and-entity-design.md)。
-- 迁移位于 `nm-core/migrations/{sqlite,mysql}/`；**默认单机/快速拉起/开发测试使用嵌入式 SQLite 文件数据库（单进程），多实例/生产部署使用共享 MySQL**；双引擎迁移同步并保持语义一致；禁止修改已发布迁移；命名/执行遵循 Comlino 数据库迁移规范；迁移独立部署执行（生产禁止启动自动建表/迁移）。不在本项目引入 PostgreSQL，也不把 Redis/MQ/独立 Collector 等外部中间件作为运行必需依赖。
-- 索引/约束：唯一索引覆盖业务唯一键；外键关联尽量用应用层 + 查询索引（或按框架规范）；大表时间索引/分区；新增查询必须评估执行计划/索引。
-- repository 单元测试使用 SQLite 内存/临时文件库；CI 使用 MySQL 容器验证 MySQL 迁移与关键查询；测试数据隔离/回滚；同一查询/约束在 SQLite 与 MySQL 双引擎测试通过。
+- 实体位于 `nm-core`；表名/列名 snake_case，**所有业务表统一 `nm_` 前缀**（如 `nm_provider`、`nm_request_log`）；**遵循 Comlino 库表结构规范**：业务命名主键 `<entity>_id`（禁止裸 `id`），`varchar(32)`（`FIELD_LENGTH.id`），值为 `<3 位 prefix>_<12 位 Base36 Snowflake>`（总长 16，每个实体唯一 3 位 `static idPrefix()`）；字符串长度仅 2 的幂（`8/16/32/64/128/256/512/1024`）；外键/引用列 `<entity>_id` + 逻辑关联（无物理 FK）；审计列、状态字段、JSON/时间/布尔类型按 [02 文档](./02-data-model-and-entity-design.md) 与方言映射。
+- **平台全局表**继承 Comlino 全局基类（`BaseEntity`/`AuditableEntity`），不声明 `tenant_id`/`workspace_id`/`project_id` 作用域列；路由声明 `dataScope: { require: 'none', reason }`，Repository 使用 `globalRepository` 显式过滤，禁止 `db.em()`/`db.raw`/空作用域边界仓储；系统/启动任务需 `runAsSystem({reason, actor})` 或显式边界仓储并审计。
+- 迁移位于 `nm-core/migrations/{sqlite,mysql,postgresql}/`：**三方言必须齐全**（共享 logical migration id 与变更意图，SQL 按方言分别实现）；扩展迁移由 `comlino db migrate` 独立执行并记录到 `cm_extension_migration`（校验和不可变、已发布迁移不可编辑/删除/重排、修正追加新迁移、MySQL 部分失败标 DIRTY 不盲目重试）；`schemas/database/latest|versions` 属于框架默认 schema，Nexmux 业务表迁移不混入其中。
+- 环境分工：**本地 dev/原型/单机快速体验使用嵌入式 SQLite 文件（单进程）**；**测试、多实例与生产使用共享 MySQL（推荐）或 PostgreSQL**（Comlino 方言规范与配置守卫拒绝 SQLite 用于 `test`/`prod`）；三方言在类型/JSON/时间/布尔/索引长度（MySQL 64、PostgreSQL 63）/事务语义上保持一致。禁止把 Redis/MQ/独立 Collector 等外部中间件作为运行必需依赖。从 SQLite 切换 MySQL/PostgreSQL 不是只改配置：需新建库、执行三方言迁移并使用独立数据迁移工具导入数据（如需）。
+- 索引/约束：唯一索引覆盖业务唯一键；外键关联用应用层 + 查询索引；大表时间索引/分区；新增查询必须评估执行计划/索引；PostgreSQL `jsonb` 也不建 JSON 路径索引（与三方言一致，保持标量列）。
+- 测试：repository 单元测试使用 SQLite 内存/临时文件库；CI 运行三方言迁移目录/索引/长度/命名 catalog 测试；真实 MySQL/PostgreSQL 迁移与关键查询由 live dialect 测试验证（如 `COMLINO_TEST_MYSQL_URL`/`COMLINO_TEST_POSTGRES_URL` 提供时），未运行时必须报告 `skipped/unverified`，不得声称已验证；测试数据隔离/回滚。
 
 ## 5. 前端开发规范（Pactor + Comlino Page）
 
 - 页面 YAML 只存在服务端；不拷贝到 `public`/`dist`/静态目录；`src/pages/sitemap.yaml` 只声明页面路由，菜单由应用 sitemap 定义。
 - 页面契约：
-  - 一级页面首块 `PageHeader`（不写页面级面包屑）；详情页返回按钮放在 PageHeader 右侧/规范位置；页面显式 `access`（`public` / `resource`；缺省私有/需登录；当前第一阶段 mock 页面多为 public，目标迁移）。
+  - 一级页面首块 `PageHeader`（不写页面级面包屑）；详情页返回按钮放在 PageHeader 右侧/规范位置；页面显式 `access`（`public` / `resource`；缺省私有/需登录；显式页面 `authenticated` 未实现；当前第一阶段 mock 页面多为 public，目标迁移）；页面 DataSource 只引用真实注册端点，页面授权与 API 授权分别校验。
   - 表单：一组「字段 + 校验 + 提交」用 `Form` + `Field`（搜索区 `Form layout: inline`）；字段 `props.name` + `rules`；不散放控件手写校验；弹窗表单 `name` 供 `overlay.open`/`form.setValues`/提交使用。
   - 列表：操作列用 `Button variant: link`（`size: small`，`fitContent: true` 居中）；空态/loading 明确；分页与筛选参数进 `dataSources`。
   - 动作：`request`/`util.request` 结果语义注意：Pactor 命名 action `id` 成功时记录 `result.data`（可直接 `actions.x.field` 访问），失败记录 `{ok:false,error}`（判断 `.error != null`）；`util.request` 返回 `{ok,data|error}` 用 `.ok`/`.data` 判断。弹窗/流程动作 `overlay.open` 会等待关闭，链内顺序需注意；跨组件状态用页面 state。
@@ -144,29 +146,29 @@ pnpm exec comlino extension explain packages/nm-console
   - 样式：使用主题 CSS 变量（`var(--...)`）和现有类名前缀（如 `.rlb`/`.rlm`/`.dash-*`/`.cl-*`）；支持浅/深色主题；新增组件样式放对应 feature `styles.css` 或共享 styles；避免硬编码颜色（除语义色）。
   - 文案：feature `.messages.ts` 与服务端 `resources/i18n`；DSL `$i18n{}` 只用已登记字段；普通 props 用 `t()`/文本；不把未解析 `$i18n` 对象传给普通组件。
   - 客户端 actions：仅浏览器侧需要（复杂交互、流式模拟、图表/剪贴板等）；无状态优先，注意清理定时器/监听器；不要绕过 API 直接读 mock 数据。
-- 模块与打包：`pactor.module.json` 的 `id`/`basePath`/`targets` 与扩展一致；`pactor module build` 产物 `dist-module/`；修改后运行 `pactor module validate`/契约测试；模块页面 basePath 稳定。
+- 模块与打包：`pactor.module.json` 的 `id`/`basePath` 与扩展 `frontend.modules[].id`/路由一致；`extension.yaml.frontend.modules[].targets` 必须为 `extension.targets` 的子集；`pactor.module.json` 的 `target` 是 Pactor 底座 profile（如 `innospots-web-shell@3`），不是 realm target；`pactor module build` 产物 `dist-module/`；修改后运行 `pactor module validate`/契约测试；模块页面 basePath 稳定。
 
 ## 6. 扩展/插件开发规范
 
 - **两类交付物区分**：平台扩展（`nm-console`/`nm-runtime` 等）仍按 Comlino 扩展规范（四文件、Cordis Component、Pactor Module、`comlino generate extension`/`pactor-module`）；可选能力插件（`plugins/` 或第三方插件包）采用**函数式插件契约**，不需要 Comlino Extension、Cordis Component、`@nexmux/plugin-sdk` 或任何宿主包依赖。
-- **函数式插件包结构（必需/可选）**：`manifest.yaml`（描述文件：`apiVersion`/`id`/`version`/`entry`/`capabilities`/`configSchema`/`setup`/`auth`/可选 `ui`）；入口 ESM 文件（导出标准函数 `(input, ctx) => output`，可为 `.js`/`.mjs`，TS 自行编译）；`schemas/*.yaml`（标准 Schema，YAML：入参/出参/config）；可选模板/提示词/数据文件与 `test/`。不需要 `extension.yaml`/`pactor.module.json`/`resource-catalog.yaml`/`nexmux.plugin.ts`。
+- **函数式插件包结构（必需/可选）**：`manifest.yaml`（唯一必需描述文件：`apiVersion`/`id`/`name`/`version`/`description`/`targets`/`entry`/`capabilities`/`configSchema`/`setup`/`auth`；**v1 不含 `ui`**，meta-schema `plugin-manifest.v1.schema.yaml` 严格校验未知字段/必填/能力约束/路径）；入口 ESM 文件（有函数能力时导出标准函数 `(input, ctx) => output`，可为 `.js`/`.mjs`，TS 自行编译；纯数据插件可无 `entry`）；`schemas/*.yaml`（标准 Schema，YAML：入参/出参/config）；可选模板/提示词/数据文件与 `test/`。不需要 `extension.yaml`/`pactor.module.json`/`resource-catalog.yaml`/`nexmux.plugin.ts`。
 - **插件代码约束**：不 import `@nexmux/*`、`@comlino/*`、Cordis、宿主内部或应用代码；输入/输出只用 JSON-like 普通数据；入参/出参必须由 `manifest.yaml` 声明的标准 Schema（YAML 表达）描述并由宿主校验；尊重 `ctx.signal`；错误用普通 Error（可选 `code`）；不直接访问数据库/仓储/其他插件状态；不读取未声明 secret；有状态的连接/定时器在 `activate(ctx)`/`deactivate(ctx)` 中创建/清理（`ctx.state` 保存实例状态）；不依赖全局单例。
-- **能力与描述文件保持最小**：插件只声明真实需要的四类能力（`providers` / `tools`+`promptSkills` / `monitors` / `middleware`）；资源码由宿主按 `nexmux.plugin.<id>:view|invoke|manage` 自动注册；配置/授权由宿主 `manifest.yaml` 的 `configSchema`/`setup`/`auth` 渲染与保存（落 `nm_plugin_instance`/SecretStore），插件不自定义配置表/授权表；页面/插槽只通过可选 `ui` 声明静态资源，不 import 宿主内部。
+- **能力与描述文件保持最小**：插件只声明真实需要的四类后端能力（`providers` / `tools`+`promptSkills` / `monitors` / `middleware`），并声明 `targets`（`console`/`gateway`；依赖数据面的适配器/监控/中间件必须含 `gateway`）；权限使用宿主固定静态资源码（`nexmux.console.plugin:view`/`manage`、`nexmux.console.tool:view`/`invoke`），不按插件动态追加资源码；配置/授权由宿主 `manifest.yaml` 的 `configSchema`/`setup`/`auth` 渲染与保存（落 `nm_plugin_instance`/SecretStore；OAuth 临时状态存 `auth_json.pendingAuth`，TTL/一次性/共享 DB），插件不自定义配置表/授权表；**v1 不含插件 UI/页面/插槽**（`ui` 为 v2 规划）。
 - **分层职责**：外部插件 = 纯 JS 函数与 `manifest.yaml`/YAML Schema；宿主内部（`nm-core` 插件契约/加载、`nm-runtime`/`nm-console` 的 `FunctionPluginAdapter` Cordis Component 包装）负责生命周期、Cordis 注入/清理、Schema 校验、超时/取消/错误隔离、权限/审计/限流/计费约束、配置/授权/诊断；宿主内部代码仍遵循 Cordis 组件规范，插件不感知 Cordis。
 - **官方插件放置**：仓库根 `plugins/<type>/<name>/`：`providers/`、`tools/`（工具/技能/提示词/MCP）、`monitors/`、`middleware/`；插件类型仍为四类，MCP/搜索/PromptSkill 不是独立类型。每个插件独立包/目录，可纳入 pnpm workspace `plugins/*/*` 统一测试；所有插件（官方/第三方）使用同一契约/宿主包装/权限约束，无特权。
 - **核心包零内置可选能力**：`nm-core`/`nm-console`/`nm-runtime` 只提供插件描述/函数契约、宿主加载/适配、registry、调用入口与通用页面容器，不定义具体工具、技能、提示词、搜索、MCP、默认供应商模板、监控或可选中间件实现；`plugins/` 全部停用/移除后系统仍能启动、配置、路由与基础模型调用。
 - **插件内定义拆分（最小模块原则）**：一个插件可含相关多个定义，但每个工具/技能/提示词/供应商模板独立文件，配置/Schema 按能力域拆文件，`manifest.yaml` 只做声明聚合、`index.js` 只导出/转导出；禁止单文件堆大量定义与配置（遵循 3.1）。不相关能力拆独立插件；不按“一个外部服务一个插件包”或“一条提示词一个插件包”机械拆分。
 - **MCP 插件**：核心不内置 MCP 宿主；通用接入放 `plugins/tools/mcp-connector/`，需要特殊鉴权/精选工具/领域提示词时才拆 `mcp-<name>/`；通过动态能力函数 `listHandler`/`invokeHandler` 将 MCP tools/prompts 映射到宿主 `tools`/`promptSkills` 注册表，配置/授权走 `setup`/`auth`，不新增核心表/接口。
-- **安装/配置/授权**：宿主 PluginManager 支持本地目录/NPM/Git 固定 tag/tgz 安装（安装到宿主插件目录，校验 manifest/入口导出/Schema/摘要/签名）；状态 `INSTALLED → NEEDS_CONFIG → NEEDS_AUTH → AUTHORIZING → READY/ERROR` 存 `nm_plugin_instance`；密钥/Token 存 SecretStore/加密列，日志/响应/页面不回显明文；OAuth 由宿主校验 state、redirect 白名单、PKCE；配置/授权/启停写框架审计；插件代码不热替换（重新加载适配器或重启）。
+- **安装/配置/授权**：宿主 PluginManager 支持本地目录/NPM/Git 固定 tag/tgz 安装（校验 manifest meta-schema/`targets`/入口导出/标准 Schema/路径/摘要/签名，写入内容摘要寻址的不可变插件目录与 `config/plugins.lock.yaml`）；`plugin-lock` 记录 `id/version/digest/targets/source`，Console/Gateway 各节点启动/加载校验一致，漂移在诊断报告；Runtime 缺失快照所需 `gateway` 插件时对应能力不可用并明确诊断（不静默降级）；状态 `INSTALLED → NEEDS_CONFIG → NEEDS_AUTH → AUTHORIZING → READY/ERROR` 存 `nm_plugin_instance`（含 `plugin_version`/`artifact_digest`）；密钥/Token 存 SecretStore/加密列，日志/响应/页面不回显明文；OAuth 由宿主校验一次性签名 state（绑定 operator/实例/过期）、redirect 白名单、PKCE（verifier 加密存 `pendingAuth`），回调事务消费并清除；配置/授权/启停写框架审计；插件代码不热替换（重新加载适配器或重启）。
 - **插件执行约束**：宿主包装层统一 Schema 校验、超时/取消、有界队列/Observer 丢弃计数、错误隔离、权限/配额/审计/脱敏；插件不得绕过鉴权/限流/计费/审计。
-- **测试**：函数式插件可脱离宿主用 Node 直接单测（纯函数 + mock ctx）；宿主侧测 manifest/Schema 校验、函数导出匹配、激活/停用清理、超时/取消/异常隔离、配置/授权状态、资源码、页面声明；命名冲突（禁止覆盖官方/已有插件，第三方 `<plugin>/<name>`）；无需 SDK 的纯 JS 示例插件通过加载/卸载测试。
+- **测试**：函数式插件可脱离宿主用 Node 直接单测（纯函数 + mock ctx）；宿主侧测 manifest meta-schema 正/负例（未知字段、缺 targets、能力约束、路径穿越、纯数据插件无 entry）、标准 Schema 校验、函数导出匹配、targets 过滤、plugin-lock digest/target 漂移、激活/停用清理、超时/取消/异常隔离、配置/授权状态、OAuth pendingAuth 单次消费/TTL、宿主固定资源码；命名冲突（禁止覆盖官方/已有插件）；无需 SDK 的纯 JS 示例插件通过加载/卸载测试。
 
 ## 7. 安全与日志规范（开发视角）
 
 - 凭证/密钥（Provider API Key、AppKey Secret、密码、Token）：不落日志/事件/监控标签/Trace；不以明文入库；响应只展示一次或掩码；`redact` 清单与脱敏工具统一使用；代码评审必查。
 - 权限：每个新端点/页面必须同时声明并测试 access/资源码；禁止用菜单/前端隐藏代替服务端授权；权限矩阵测试覆盖未登录/无权限/有权限。
-- 审计：所有管理写操作（创建/更新/启停/删除/发布/设置/插件变更、AppKey 轮换等）通过 Comlino Audit 服务记录（脱敏 before/after、diff、context、requestId/IP/UA）；敏感操作确认弹窗与提示；Nexmux 不建审计表/审计接口，登录日志/用户/角色/权限同样复用基础框架。
-- 输入与输出：校验 schema/Zod；限制 body 大小/字符串长度/数值范围；日志/错误脱敏；避免在日志记录完整 prompt/response（`logContentPolicy=FULL` 时明细写入 Runtime 本地明细日志，受单条上限/截断/脱敏/`detailLogRetentionDays` 策略与独立清理任务控制，不落 MySQL）。
+- 审计：所有管理写操作（创建/更新/启停/删除/发布/设置/插件变更、AppKey 轮换等）通过 Comlino Audit 服务记录（`eventId` 幂等、脱敏 before/after、diff、context、requestId/IP/UA）；关键操作审计失败 fail closed；敏感操作确认弹窗与提示；Nexmux 不建审计表/审计接口，登录日志/用户/角色/权限同样复用基础框架。
+- 输入与输出：校验 schema/Zod；限制 body 大小/字符串长度/数值范围；日志/错误脱敏；避免在日志记录完整 prompt/response（`logContentPolicy=FULL` 时明细写入 Runtime 本地明细日志，受单条上限/截断/脱敏/`detailLogRetentionDays` 策略与独立清理任务控制，不落数据库）；内部接口 `internal` access（service 主体 + 静态内部资源码 + 网络策略）不暴露公网。
 - SSRF/外链：Provider URL/图标/模型拉取/Webhook 等外部请求做 URL 校验（协议/内网拒绝/重定向限制）；出站代理/超时/取消。
 - 依赖安全：lockfile 固定版本；新增依赖评估/审计；生产扩展签名/lock 校验，`allowUnsigned` 仅限本地/非生产。
 
@@ -175,14 +177,15 @@ pnpm exec comlino extension explain packages/nm-console
 | 层级 | 范围 | 工具/位置 | 要求 |
 | --- | --- | --- | --- |
 | 单元测试 | 领域 Model/Service 规则、计费/路由策略/协议转换、客户端组件逻辑 | Vitest，`test/` 与源码同包 | 覆盖边界/错误分支；纯函数优先；不依赖网络/真实时钟（假时钟/注入） |
-| 契约测试 | 页面 YAML ↔ `/api/d/**` 端点、资源目录/打包、扩展四文件一致性、OpenAPI schema | `nm-console/test/contract.test.ts`、`mock-endpoints.test.ts`、schema 测试 | 新页面/端点必须更新契约；页面引用的所有 API 必须注册；权限声明存在 |
-| 集成测试 | 网关管线（Mock 上游 SSRF/流式/错误/超时/重试/熔断/限流/配额）、快照发布刷新、DB 仓储/迁移（SQLite 内存 + MySQL 容器） | `nm-runtime/test`、`nm-core/test` | 覆盖成功/失败/取消/边界；`snapshotHash` 条件拉取/原子切换/失败保留旧快照 |
-| 端到端/浏览器 | 关键页面流程（登录、供应商接入、路由编排、网关创建/对话、监控看板、框架用户/角色页面复用） | Playwright/ego-browser 或现有验收脚本 | 至少验证页面可加载、关键交互/文案/无控制台错误；SSE/长流场景稳定 |
+| 契约测试 | 页面 YAML ↔ `/api/d/**` 端点、资源目录/打包、扩展四文件一致性、插件 manifest meta-schema/标准 Schema/lock 摘要、`/v1/**` GatewayRouteRegistry 路由契约、OpenAPI schema | `nm-console/test/contract.test.ts`、`mock-endpoints.test.ts`、`nm-core/test`、schema/插件契约测试 | 新页面/端点必须更新契约；页面引用的所有 API 必须注册；权限声明存在；插件 manifest 正/负例与 targets 过滤覆盖；`comlino extension explain` 通过 |
+| 集成测试 | 网关管线（Mock 上游 SSRF/流式/错误/超时/重试/熔断/限流/配额）、快照发布刷新、DB 仓储/三方言迁移（SQLite 本地 + MySQL/PostgreSQL live 条件执行）、内部接口（快照/实时监控/明细拉取）、多节点插件 lock 一致性 | `nm-runtime/test`、`nm-core/test`、`nm-console/test` | 覆盖成功/失败/取消/边界；`snapshotHash` 条件拉取/原子切换/失败保留旧快照；内部接口超时/回退/降级；未跑 live 方言测试标注 `skipped/unverified` |
+| 端到端/浏览器 | 关键页面流程（登录、供应商接入、路由编排、网关创建/对话、监控看板、框架用户/角色页面复用） | 统一使用 `ego-browser` 技能（先加载并按技能要求操作） | 至少验证页面可加载、关键交互/文案/无控制台错误；分别验证匿名/受限/有权限主体与 API 拒绝（401/403/400 无副作用）；SSE/长流场景稳定 |
 | 性能/压测 | 网关吞吐/延迟/并发/内存、SSE 并发、限流开销、聚合查询/索引 | k6/autocannon 等（可选） | 建立基线并纳入发布前检查；回归对比 |
 | 安全测试 | 权限矩阵、密钥不泄漏（日志/响应/监控）、SSRF、越权、脱敏、注入/超长输入 | 单测 + 手工/扫描 | 每次权限/认证/凭证改动必跑；生产前渗透自测 |
 
 - 测试原则：确定性（固定 fixtures/时间/随机种子）、隔离（每个用例独立状态/无残留定时器）、快速（单测毫秒级）、失败可诊断（断言信息明确）。
 - 覆盖率：核心领域/计费/路由/策略/安全路径高覆盖（目标行覆盖≥80%，关键模块≥90%）；不以覆盖率为唯一标准，重点路径/边界/异常必须有断言。
+- 必测负例：权限矩阵（匿名 401、无资源 403、有资源成功，拒绝时 handler 未执行/无副作用）；页面 `public`/缺省私有/`resource` 与 `pageResources` 仅收紧；跨域数据访问拒绝；迁移校验和/三方言文件齐全/日期版本连续（框架默认 schema）；插件 manifest 非法/路径穿越/targets 不匹配/lock digest 漂移；OAuth state 重放/过期/跨实例；扩展 lock/target 不匹配；内部接口无 service 身份/网络策略拒绝。
 - 现有测试保持绿色：`packages/nm-console/test/contract.test.ts`、`mock-endpoints.test.ts`、当前过渡壳 `apps/shell/test/app.test.ts`（目标阶段改为 `apps/console`/`apps/gateway` 测试）；新增功能同步新增测试；修改契约/资源/打包后更新对应断言。
 
 ## 9. 质量门禁与提交流程
@@ -191,9 +194,9 @@ pnpm exec comlino extension explain packages/nm-console
 
 1. `pnpm typecheck` 全仓通过（ESLint 接入后追加 `pnpm lint`，含 3.1 文件粒度规则）；
 2. 相关包 `vitest run`（当前根 `pnpm test` 含 setup 构建/安装 + 29 测试）；
-3. `pnpm build:console` / 目标 `pnpm build` 通过；扩展 `comlino extension validate/explain` 通过；`node scripts/install-extension.mjs` 安装并 lock 更新（若扩展/前端/服务端产物变更）；
+3. `pnpm build:console` / 目标 `pnpm build` 通过；扩展 `comlino extension validate/explain` 通过；`node scripts/install-extension.mjs` 安装并 lock 更新（若扩展/前端/服务端产物变更）；涉及迁移时执行 `pnpm schema:test` 或等价三方言迁移/catalog 测试；
 4. 页面/API 变更：契约测试通过；浏览器验收关键页面；
-5. 数据模型/迁移：SQLite/MySQL 双引擎迁移测试与审查；权限/审计影响评估；
+5. 数据模型/迁移：SQLite/MySQL/PostgreSQL 三方言迁移测试与审查（live 未跑标注 skipped/unverified）；权限/审计影响评估；
 6. 观测/日志/敏感数据：隐私与脱敏自检；
 7. 文档：更新对应 `docs/tech-design/*` 与 `docs/product-features.md`（如功能变化）；`AGENTS.md` 如规范变化同步（经确认）。
 
@@ -201,8 +204,9 @@ pnpm exec comlino extension explain packages/nm-console
 
 - 边界：是否放在正确包/feature？是否引入禁止依赖（console↔runtime、core→HTTP/UI、client→server）？runtime 功能是否全部在 `nm-runtime`、`apps/gateway` 是否保持超轻量壳？`nm-runtime` 双挂载（gateway / console）是否都可装配且契约测试覆盖？
 - 粒度：新增/改动文件是否满足 3.1 阈值（单文件 ≤ 300 行、单方法 ≤ 50 行、一文件一实现类/一路由）？Service/Repository/Endpoint 是否按能力拆分，而非一个大文件堆多个实现类/定义类？是否存在超长方法、过多方法或 `utils.ts` 大杂烩？
-- 架构：是否以 Cordis component/extension 方式接入？端点是否走 ApiRegistry 并声明 access/schema/resource？配置变更是否提交审计并正确触发快照失效/刷新？
-- 数据：实体/索引/迁移 SQLite/MySQL 双引擎？事务/并发/幂等？查询是否走索引/避免 N+1？大表/分区/清理？
+- 架构：平台功能是否以 Cordis component/extension 接入、函数式插件是否按 `manifest.yaml`（meta-schema + targets）+ 标准函数 + 标准 Schema 交付？端点是否走 ApiRegistry（`/v1/**` 是否走 GatewayRouteRegistry 受控例外）并声明 access/schema/dataScope/资源码？配置变更是否提交审计并正确触发快照失效/刷新？
+- 数据：实体/索引/迁移三方言齐全（SQLite/MySQL/PostgreSQL）？全局表不声明 tenant_id 作用域列且 dataScope none？事务/并发/幂等？查询是否走索引/避免 N+1？大表/分区/清理？
+- 架构例外：`/v1/**` 是否经 GatewayRouteRegistry 声明且未散落裸 Fastify 路由？`/api/d/**` 与 `/api/internal/**` 是否全部经 ApiRegistry 且 `internal` 声明正确？插件 manifest 是否含 targets、通过 v1 meta-schema 且无 `ui`（v1）？plugin-lock/digest 是否校验？
 - 运行时：热路径是否零 DB？超时/取消/资源释放？熔断/重试/限流语义与错误映射？流式首 token 后不重试？并发/队列有界？
 - 安全：密钥/凭证不泄漏？权限四层？SSRF/输入校验/脱敏/审计？AppKey 生命周期正确？
 - 观测：指标标签基数可控？日志结构化且无敏感信息？Trace/requestId 关联？告警/健康检查？
@@ -213,12 +217,12 @@ pnpm exec comlino extension explain packages/nm-console
 ### 9.3 新功能交付检查清单
 
 - [ ] 文件粒度：新增/改动文件满足 3.1 阈值（单文件 ≤ 300 行、单方法 ≤ 50 行、一文件一实现类/一路由），超限已拆分
-- [ ] 可选能力边界：工具/技能/提示词/搜索/MCP 等功能以 `plugins/` 函数式插件交付（`manifest.yaml` + 标准函数 + 标准 Schema），未写入 `nm-core`/`nm-console`/`nm-runtime` 包内；插件不依赖宿主/Cordis/Comlino；插件内定义/配置按文件拆分、入口只声明/转导出；移除插件不影响核心运行
+- [ ] 可选能力边界：工具/技能/提示词/搜索/MCP 等功能以 `plugins/` 函数式插件交付（`manifest.yaml` 含 `targets` 并通过 v1 meta-schema + 标准函数 + 标准 Schema），未写入 `nm-core`/`nm-console`/`nm-runtime` 包内；v1 无 `ui`；插件不依赖宿主/Cordis/Comlino；plugin-lock 摘要/targets 校验；插件内定义/配置按文件拆分、入口只声明/转导出；移除插件不影响核心运行
 - [ ] 设计文档（本目录对应文档）已更新并评审
 - [ ] 包/feature 目录骨架完整（feature-first）
 - [ ] Cordis component/extension 装配与清理正确
 - [ ] 端点：ApiRegistry、access/schema/resource、错误码、审计、快照刷新（`snapshotHash`）
-- [ ] 数据：实体/仓储/服务/迁移（SQLite 单机/快速启动 + MySQL 多实例生产）/索引
+- [ ] 数据：实体/仓储/服务/迁移（SQLite 本地 dev/快速体验 + MySQL/PostgreSQL 测试与生产，三方言齐全）/索引
 - [ ] 前端：页面 YAML、客户端组件/样式/文案、权限声明、空态/loading
 - [ ] 测试：单元/契约/集成/权限/浏览器验收通过
 - [ ] 观测：指标/日志/Trace 接入，无敏感信息
@@ -230,8 +234,8 @@ pnpm exec comlino extension explain packages/nm-console
 | 阶段 | 规范/质量重点 |
 | --- | --- |
 | 第一阶段（当前） | 保持现有页面 + mock 绿色：`pnpm typecheck`、`pnpm test`（29）、扩展 validate/explain；新页面/端点同步契约测试与 `product-features.md`；禁止把阶段一 mock 逻辑当目标实现（后续替换） |
-| 第二阶段 | 建 `nm-core` 完整骨架（实体/迁移/仓储/服务/契约）；`nm-console` 端点接真实 Service/IAM；`nm-runtime` 网关骨架；严格按 feature-first/分层规范与 3.1 最小模块原则（Service/Repository 按能力拆分）；接入 ESLint 文件粒度门禁；权限矩阵与迁移测试；开始替换 mock |
-| 第三阶段 | 计费/监控/日志/清理/告警按 06/07/08/11 落地；性能基线与测试；SQLite/MySQL 双引擎迁移与 SQL 审查；运行库接入（Pino/prom-client/Cockatiel 等） |
+| 第二阶段 | 建 `nm-core` 完整骨架（实体/三方言迁移/仓储/服务/契约）；`nm-console` 端点接真实 Service/IAM；`nm-runtime` 网关骨架；严格按 feature-first/分层规范与 3.1 最小模块原则（Service/Repository 按能力拆分）；接入 ESLint 文件粒度门禁；权限矩阵与三方言迁移测试；开始替换 mock |
+| 第三阶段 | 计费/监控/日志/清理/告警按 06/07/08/11 落地；性能基线与测试；SQLite/MySQL/PostgreSQL 三方言迁移与 SQL 审查（live 方言按环境执行/标注）；运行库接入（Pino/prom-client/Cockatiel 等） |
 | 第四阶段 | 扩展/插件规范与示例插件；插件配置注入/诊断；权限/安全评审；第三方扩展接入流程 |
 | 第五阶段 | 落地 Console/Gateway 应用并移除过渡 shell；验证 `nm-runtime` 双挂载（gateway 独立数据面 + console 单应用内嵌 runtime 无 gateway）与部署规范/灰度回滚/容量与故障演练；生产签名/lock 校验；运维手册与安全合规检查；发布门禁 |
 

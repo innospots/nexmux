@@ -12,9 +12,10 @@
 
 | 分区 | 前缀 | 调用方 | 说明 |
 | --- | --- | --- | --- |
-| 管理面 API（Console API） | `/api/d/**`（保持现有页面契约路径） | 管理控制台（Comlino Admin 会话）、内部调用 | CRUD、查询、配置发布、观测查询、I/O（SSE/长轮询） |
-| 数据面 API（Gateway API） | `/v1/**` | 外部应用（AppKey） | OpenAI/Responses/Anthropic 兼容协议、`/v1/models`；由 `nm-runtime` 提供，可通过 `apps/gateway` 或 `apps/console`（单应用内嵌 runtime）对外暴露，路径/契约完全一致 |
-| 内部/运维接口 | `/healthz`、`/readyz`、`/metrics`、`/internal/config/snapshot` | 运维/K8s/Prometheus、Runtime | 仅内网/service 身份访问；不对外暴露；快照接口按 `snapshotHash` 条件返回（ETag/If-None-Match） |
+| 管理面 API（Console API） | `/api/d/**`（保持现有页面契约路径） | 管理控制台（Comlino Admin 会话） | CRUD、查询、配置发布、观测查询、I/O（SSE/长轮询）；全部经 `ApiRegistry` 注册并声明 `access`/`schema`/`dataScope` |
+| 内部接口（Internal API） | `/api/internal/**` | Console ↔ Runtime（服务身份） | 配置快照、实时监控内存快照、明细日志拉取等；走 `ApiRegistry`，`access: internal`（service 主体 + 资源码 + 网络策略），不对外暴露（详见 2.9） |
+| 数据面 API（Gateway API） | `/v1/**` | 外部应用（AppKey） | OpenAI/Responses/Anthropic 兼容协议、`/v1/models`；由 `nm-runtime` 提供，可通过 `apps/gateway` 或 `apps/console`（单应用内嵌 runtime）对外暴露，路径/契约完全一致；因前缀非 `/api/`，采用 `nm-runtime` 声明式 `GatewayRouteRegistry`（受控例外，见 §3 与 12 §4.3），仍禁止散落裸 Fastify 路由 |
+| 运维/系统接口 | `/healthz`、`/readyz`、`/metrics` | 运维/K8s/Prometheus | 由宿主系统路由或 `ApiRegistry` 显式 `system` 路由注册；`/metrics` 仅内网/服务身份；不对外暴露 |
 | IAM 复用接口 | `/api/iam/users`、`/api/iam/roles`、`/api/iam/roles/options` 等 | 控制台用户/角色页面 | 复用 Comlino Admin IAM 能力（用户/角色/绑定/选项），Nexmux 不重复造账号接口 |
 
 > **运行时 API 双挂载**：`/v1/**`（以及 `/metrics`、`/healthz`、`/readyz`）由 `nm-runtime` 组件提供；`apps/gateway` 只是超轻量壳，`apps/console` 也可在同一应用内装配 `nm-runtime`（单应用部署，不部署 gateway），两者使用同一实现与同一 API 契约。Console 单应用形态下 `/api/d/**` 仍按管理面访问策略保护，`/v1/**` 作为外部运行时接口按网关鉴权（AppKey/限流/配额）工作，部署层按路径/端口/Ingress 规则隔离管理面与数据面访问。
@@ -27,21 +28,21 @@
   - `X-Request-Id`（可选，客户端传入；服务端未传时生成 ULID，响应回传）
   - `traceparent`（W3C Trace Context，OTel 兼容）
   - `Idempotency-Key`（写操作可选，用于重试幂等，保留 24h）
-  - `If-Match` / `version`（配置写操作乐观锁，可选字段）
+  - `If-Match: <updatedAt>`（配置写操作 `updated_at` 乐观锁，条件更新；冲突返回 409）
 - 响应头：
   - `X-Request-Id`、`traceparent`
   - Console API 响应 JSON；Gateway API 按 OpenAI 协议响应，附加 `x-nexmux-request-id`、`x-nexmux-route`（可选）、`x-nexmux-config-hash`（可选，当前快照 hash）
 - 状态码：遵循 HTTP 语义 + Comlino `StatusCode`（`RESOURCE.NOT_FOUND`→404、`RESOURCE.CONFLICT`→409、`COMMON.VALIDATION_FAILED`→400、`BUSINESS.RULE_VIOLATION`→422、`AUTH.*`→401/403、`SERVICE.RATE_LIMITED`→429、5xx 服务错误）。
 - 时间：所有时间字段 ISO 8601 UTC（如 `2026-12-31T08:30:00.000Z`）；页面按框架 Settings 中 `nexmux.service.timezone`（快照内设置）本地化展示；日期范围筛选 query 使用 `start`/`end`（`YYYY-MM-DD`，含端点）。
-- 分页：
-  - 请求：`pageNo`（默认 1）、`pageSize`（默认 20，最大 200；用量明细可用 50/100）；
+- 分页与排序：
+  - 请求：`pageNo`（默认 1）、`pageSize`（默认 20，最大 200；用量明细可用 50/100）；`sortBy`/`sortOrder` 仅在端点白名单内允许，未列入白名单直接 400，并追加稳定 tie-breaker（如 `requested_at DESC, request_log_id DESC`）保证分页稳定；
   - 响应：`{ items: T[], total: number, pageNo: number, pageSize: number }`；当前 mock 返回 `total/page/pageSize`（`page` 保留兼容，目标统一 `pageNo`，旧字段过渡期内同时返回）。
 - 错误响应（Comlino Result 封装）：
 
 ```json
 {
   "success": false,
-  "code": "BUSINESS.RULE_VIOLATION",
+  "code": "NEXMUX_PROVIDER.IN_USE",
   "message": "存在 2 个关联模型，不可删除",
   "requestId": "req_01J...",
   "details": [{ "field": "code", "code": "DUPLICATE", "message": "供应商标识已存在" }]
@@ -49,18 +50,18 @@
 ```
 
 - 成功响应：`{ "success": true, "code": "OK", "data": ..., "requestId": "..." }`（列表 `data` 为分页对象/数组按约定）。
-- 幂等与并发：配置更新（如启用/停用/发布/保存）支持 `version`（或 `updatedAt`）乐观锁，冲突返回 409 `RESOURCE.VERSION_CONFLICT`；发布路由/配置变更附带 `changeSummary` 写入框架审计，并在写成功后使配置快照缓存失效（快照以 `snapshotHash` 标识，无全局修订号）。
+- 幂等与并发：配置更新（如启用/停用/发布/保存）使用 `updated_at` 乐观锁（`If-Match` 或请求体携带旧 `updatedAt`，服务端条件更新；不另加通用 `version` 列），影响 0 行返回 409 `RESOURCE.VERSION_CONFLICT`；发布路由/配置变更附带 `changeSummary` 写入框架审计，并在写成功后使配置快照缓存失效（快照以 `snapshotHash` 标识，无全局修订号）。
 - 内容类型与大小限制：JSON body 默认 ≤1MB（图片/多模态走上传或 base64 限制单请求 ≤20MB，按部署配置）；拒绝未知 Content-Type。
 
 ### 1.3 资源命名与访问声明
 
 - 端点通过 `ApiRegistry` 注册，`id` 命名 `<extension>.<feature>.<action>`（如 `nexmux.console.provider.list`、`nexmux.console.route.publish`、`nexmux.console.monitor.read-route-monitor-live`）。
-- 每个端点必须声明 `access`（`public` / `authenticated` / `resource` / `service` / `internal`）；管理页面多数接口为 `resource`（登录 + 资源码）；健康检查/`/metrics` 可用 `service`/内网保护；公开页面仅登录等显式 `public`。
+- 每个端点必须声明 `access`（`public` / `authenticated` / `resource` / `service` / `internal`）；管理面业务接口默认 `resource`（登录 + 资源码）；`authenticated` 仅表示已登录、不代表业务授权；`public` 仅显式匿名场景（如 OAuth 回调依赖签名 state）；健康检查/`/metrics` 用 `service`/`internal`/系统路由 + 内网策略；Console↔Runtime 内部接口使用 `internal`（service 主体 + 资源码 + 网络策略），不得使用 `authenticated` 代替。
 - 路由声明 `dataScope: { require: 'none', reason: 'Nexmux platform global table' }` 的场景按 Comlino 规范显式标注，并使用 `globalRepository` 显式过滤。
 
 ## 2. 管理面接口设计（`/api/d/**`）
 
-> 第一阶段 mock 端点已实现页面所需契约（下表“现状”多数可由当前 `packages/nm-console/src/server` 找到对应 mock），目标阶段由 `nm-console` 调用 `nm-core` Service 实现；路径保持兼容或显式版本迁移。所有 `/api/d/**` 列表默认支持统一分页与排序参数（`sortBy`/`sortOrder` 可选）。
+> 第一阶段 mock 端点已实现页面所需契约（下表“现状”多数可由当前 `packages/nm-console/src/server` 找到对应 mock），目标阶段由 `nm-console` 调用 `nm-core` Service 实现；路径保持兼容或显式版本迁移。所有 `/api/d/**` 列表默认支持统一分页与排序参数（`sortBy`/`sortOrder` 可选，白名单）。下表资源码中 `provider:view` 等简写均指 `nexmux.console.<entity>:<action>` 完整资源码（如 `nexmux.console.provider:view`）。所有 `/api/d/**` 路由声明 `dataScope: { require: 'none', reason }`（平台全局表）并使用 `globalRepository`。
 
 ### 2.1 概览与统计（Stats）
 
@@ -147,11 +148,11 @@
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
 | GET | `/api/d/route-monitor` | 路由执行状态/历史汇总（保留第一阶段契约） | `start,end,route`；返回 `summary,groups,routes,focusRoute,focusDecisions,routeOptions,decisions`；目标由 `nm_request_log`/`nm_metric_aggregate` 聚合；历史决策读取 `nm_request_log.trace_json.decision` |
-| GET | `/api/d/route-monitor-live` | 实时路由监控快照 | query `streamRange=live|YYYY-MM-DD`；返回 `generatedAt,windowSeconds,streamRange,streamRanges,summary,buckets(12×5s),routes(实时状态+规则+模型权重),events(带规则/步骤),source(MEMORY|DATABASE),fallback?`；按 `liveMonitorMode`：`MEMORY_FIRST` 默认优先读 Runtime 内存快照（同进程/内部接口，不可用/无数据回退 DB）；`DATABASE_ONLY` 直接查询 `nm_request_log` 最近 60s/日期范围聚合（日期计数用 `nm_metric_aggregate(DAY)`）；不使用 Redis；详见 06/08 |
+| GET | `/api/d/route-monitor-live` | 实时路由监控快照 | query `streamRange=live|YYYY-MM-DD`；返回 `generatedAt,windowSeconds,streamRange,streamRanges,summary,buckets(12×5s),routes(实时状态+规则+模型权重),events(带规则/步骤),source(MEMORY|DATABASE),fallback?`；按 `liveMonitorMode`：`MEMORY_FIRST` 默认优先读 Runtime 内存快照（同进程，或分离部署经 `/api/internal/live/route-monitor` 短超时读取；不可用/超时/无数据回退 DB）；`DATABASE_ONLY` 直接查询 `nm_request_log` 最近 60s/日期范围聚合（日期计数用 `nm_metric_aggregate(DAY)`）；不使用 Redis；详见 06/08 |
 | GET | `/api/d/route-monitor/stream`（目标） | 实时 SSE 推送（可选替代轮询） | `text/event-stream`；事件 `snapshot`/`event`/`heartbeat`；与轮询接口共享快照 schema |
 | GET | `/api/d/route-monitor/:routeCode/rules`（或直接随 live 返回） | 路由决策规则 | `strategy/strategySummary/decisionRules/models`；从快照读取 |
 | GET | `/api/d/call-logs` | 调用日志列表 | `start,end,status,gateway,model`（按 `model_family`）,`provider,route,pageNo,pageSize,email,appKey`；返回 `items,total,filteredText,retentionDays,detailRetentionDays`（数据库摘要留存 vs 本地明细最大归档天数） |
-| GET | `/api/d/call-logs/:id` | 调用日志详情 | 返回基础信息、trace 步骤、用量/计费、成本明细、网关用量、错误、`detailAvailable`/`detailExpiresAt`、prompt/response 明细（仅 `FULL` 且本地文件未过期时按 `detail_ref_json` 的 nodeId/file 向 Runtime 本地明细日志拉取；已过期/节点不可用或 `METADATA_ONLY` 返回明细不可用/未留存说明，摘要照常返回）、`retentionDays`/`retentionUntil` |
+| GET | `/api/d/call-logs/:id` | 调用日志详情 | 返回基础信息、trace 步骤、用量/计费、成本明细、网关用量、错误、`detailAvailable`/`detailExpiresAt`、prompt/response 明细（仅 `FULL` 且本地文件未过期时按 `detail_ref_json` 的 nodeId/file 经内部接口 `GET /api/internal/request-details/:requestId` 向对应 Runtime 节点拉取；已过期/节点不可用或 `METADATA_ONLY` 返回明细不可用/未留存说明，摘要照常返回）、`retentionDays`/`retentionUntil` |
 | GET | `/api/d/request-log-model-options` | 日志筛选项 | models（`model_family` 列表）/providers/protocols/routeGroups/gateways/routes |
 | GET | `/api/d/costs`、`/api/d/costs/:id` | 成本明细列表/详情 | 时间/模型（`model_family`）过滤；证据链字段（成本/售价方案 code+version、pricingSnapshot、usage 拆分、计算过程） |
 | — | **框架能力复用** | 登录日志 / 操作审计（访问日志） | **不新增 Nexmux 接口/表**：直接使用 Comlino Admin LoginAudit / Audit 的查询 API 与页面能力；Nexmux 写操作通过框架审计服务提交事件（见 [07](./07-logging-and-audit.md)）。当前 mock 的 `/api/d/audit-*` 仅在第一阶段页面原型中使用 |
@@ -180,26 +181,28 @@
 
 ### 2.7 插件、工具与页面扩展接口（目标）
 
-插件中心/配置/授权接口统一服务于供应商（含订阅授权）、工具/技能、监控、中间件四类插件及其可选的页面扩展；页面不是单独插件类型（任何插件可按需声明页面/插槽）。插件包为函数式契约（`manifest.yaml` + 标准函数 + JSON Schema，宿主内部用 Cordis Adapter 包装）；安装/启停由宿主 PluginManager 管理，管理接口负责配置、授权、查询、诊断与工具调用；配置校验使用 JSON Schema（宿主内部可用 Zod 辅助，插件不依赖 Zod/SDK）。
+插件中心/配置/授权接口统一服务于供应商（含订阅授权）、工具/技能、监控、中间件四类后端能力插件（**v1 不含插件 UI/页面/插槽扩展，v2 规划**）。插件包为函数式契约（`manifest.yaml`（含 `targets`，由版本化 meta-schema 校验）+ 标准函数 + 标准 Schema（JSON Schema 语义、YAML 表达）；宿主内部用 Cordis Adapter 包装）；安装/启停由宿主 PluginManager 管理并受 `config/plugins.lock.yaml` 摘要校验，管理接口负责安装、配置、授权、查询、诊断与工具调用；配置校验使用标准 Schema（宿主内部可用 Zod 辅助，插件不依赖 Zod/SDK）。插件权限使用宿主固定静态资源码（`nexmux.console.plugin:view` / `nexmux.console.plugin:manage` / `nexmux.console.tool:view` / `nexmux.console.tool:invoke`），不按插件动态生成资源码（Comlino 资源目录启动期冻结）。
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET | `/api/d/plugins` | 插件列表 | 按类型（provider/tool-skill/monitor/middleware；页面能力作为标签）/状态（READY/NEEDS_CONFIG/NEEDS_AUTH/ERROR/DISABLED）/官方或第三方筛选；返回名称、版本、状态、摘要、能力摘要；资源 `nexmux.console.plugins:view` |
-| GET | `/api/d/plugins/:id` | 插件详情/设置元数据 | 返回 `setup` 表单 schema（字段/类型/校验，secret 字段不返回值）、`auth` 定义与授权状态、实例列表、能力注册摘要、页面/插槽贡献、资源码；secret 只返回是否已配置与掩码 |
-| GET/POST/PUT | `/api/d/plugins/:id/instances[/:instanceKey]` | 插件实例配置读写/创建 | 非敏感配置写入 `nm_plugin_instance.config_json`；secret 字段加密/存引用（响应不回显明文）；按 `manifest.yaml` 的 `configSchema`/`setup`（JSON Schema）校验；状态更新（NEEDS_CONFIG/READY）；写框架审计；写后刷新插件适配器配置或提示重启（不热替换插件代码） |
-| POST | `/api/d/plugins/:id/instances/:instanceKey/test` | 配置/连接校验 | 调用插件 `verify`/`testConnection`；超时限制；返回成功/失败摘要（不泄露密钥/内部敏感信息） |
-| POST | `/api/d/plugins/:id/instances/:instanceKey/authorize` | 发起授权 | 按 `auth.type` 返回 `{ kind:'redirect', url }` / `{ kind:'device_code', userCode, verificationUri, interval }` / 本地校验结果；生成一次性 `state`（服务端存储防 CSRF）；状态置 `AUTHORIZING`；资源 `plugins:manage` |
-| GET | `/api/d/plugins/:id/auth/callback` | OAuth2 授权回调（浏览器跳转） | 校验 state/错误参数；调用插件 `exchange` 换取 Token（加密保存）；失败记录脱敏错误；重定向回插件详情页（带状态）；写框架审计 |
-| POST | `/api/d/plugins/:id/instances/:instanceKey/auth/poll` | 设备码/异步授权轮询 | 返回 pending/success/error；成功后保存 Token、状态 `READY`、记录账号/过期时间；超时/取消 |
-| POST | `/api/d/plugins/:id/instances/:instanceKey/refresh` | 手动刷新授权 | 调用插件 `refresh`/`status`（供应商 `refreshCredential`/`quotaProbe`）更新 Token/订阅状态；过期/失败置 ERROR/提示重新授权 |
-| POST | `/api/d/plugins/:id/instances/:instanceKey/revoke` | 断开授权/吊销 | 调用插件 `revoke`（尽力）、清除/失效 Token、状态回 `NEEDS_AUTH`；写框架审计 |
-| GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token |
-| GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、关联页面、所属插件；数据全部来自已启用插件注册表（核心不内置具体工具/技能/提示词/MCP 实现），无插件时为空；只读 |
-| POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/插件页面/模型调试） | 按插件函数契约的 `inputSchema`/`outputSchema`（JSON Schema）校验、资源 `invoke`（默认 `nexmux.plugin.<id>:invoke`）、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（source=DEBUG/PLUGIN 或按工具定义）与框架审计（敏感操作） |
-| GET | `/api/sitemap`、`/api/pages/:id` | 页面与导航（含插件页面/插槽） | Console 壳合并内置页面 + 已启用插件页面贡献（按访问权限/资源裁剪菜单）；DSL 页面服务端存储；组件页面引用插件前端模块组件；插件页面/插槽资源校验 |
-| — | 插件插槽组件渲染 | 宿主 `SlotOutlet` + 插件前端模块 | 组件随扩展前端模块装载（Pactor ComponentRegistry）；`SlotRegistry` 元数据由插件贡献提供；错误边界/降级；不提供任意 iframe/HTML 注入 |
+| GET | `/api/d/plugins` | 插件列表 | 按类型（provider/tool-skill/monitor/middleware）/状态（READY/NEEDS_CONFIG/NEEDS_AUTH/ERROR/DISABLED）/官方或第三方/target 筛选；返回名称、版本、digest、状态、摘要、能力摘要、节点一致性诊断摘要；资源 `nexmux.console.plugin:view` |
+| GET | `/api/d/plugins/:id` | 插件详情/设置元数据 | 返回 `manifest` 摘要（含 `targets`/版本/digest）、`setup` 表单 schema（字段/类型/校验，secret 字段不返回值）、`auth` 定义与授权状态、实例列表、能力注册摘要、诊断；secret 只返回是否已配置与掩码；资源 `nexmux.console.plugin:view` |
+| POST | `/api/d/plugins/install` | 安装/升级插件 | 来源本地目录限定宿主白名单路径（仅单机/运维窗口），或 NPM/Git 固定 tag/tgz；校验 manifest meta-schema、`targets`、入口导出、标准 Schema、摘要/可选签名；写入内容摘要寻址的不可变插件目录并更新 `config/plugins.lock.yaml`（多副本部署以同一 lock + 插件制品由部署流水线分发，各节点校验一致；单副本 API 安装不热替换已加载代码，重启/重载适配器生效）；写框架审计；资源 `nexmux.console.plugin:manage` |
+| POST | `/api/d/plugins/:id/enable` / `disable` / `uninstall` | 插件启停/卸载 | 状态迁移写 `nm_plugin_instance`；卸载清理注册项（保留业务数据策略按插件声明）；写框架审计；资源 `nexmux.console.plugin:manage` |
+| GET/POST/PUT | `/api/d/plugins/:id/instances[/:instanceKey]` | 插件实例配置读写/创建 | 非敏感配置写入 `nm_plugin_instance.config_json`；secret 字段加密/存引用（响应不回显明文）；按 `manifest.yaml` 的 `configSchema`/`setup`（标准 Schema）校验；状态更新（NEEDS_CONFIG/READY）；写框架审计；写后刷新插件适配器配置或提示重启（不热替换插件代码）；资源 `nexmux.console.plugin:manage` |
+| POST | `/api/d/plugins/:id/instances/:instanceKey/test` | 配置/连接校验 | 调用插件 `verify`/`testConnection`；超时限制；返回成功/失败摘要（不泄露密钥/内部敏感信息）；资源 `nexmux.console.plugin:manage` |
+| POST | `/api/d/plugins/:id/instances/:instanceKey/authorize` | 发起授权 | 按 `auth.type` 返回 `{ kind:'redirect', url }` / `{ kind:'device_code', userCode, verificationUri, interval }` / 本地校验结果；生成一次性签名 `state` 与 PKCE verifier，临时状态加密存 `nm_plugin_instance.auth_json.pendingAuth`（TTL 10 分钟、每实例仅一个进行中流程、新授权覆盖旧流程；多实例共享 DB）；状态置 `AUTHORIZING`；资源 `nexmux.console.plugin:manage` |
+| GET | `/api/d/plugins/:id/auth/callback` | OAuth2 授权回调（浏览器跳转） | `access: public`（依赖一次性签名 state + 绑定 operator/实例 + 过期校验，非匿名业务）；从 `auth_json.pendingAuth` 校验并事务性消费 state/nonce、解密 PKCE verifier（单次使用），调用插件 `exchange` 换取 Token（加密保存）；失败记录脱敏错误；只允许回调白名单重定向回插件详情页（带状态）；写框架审计 |
+| POST | `/api/d/plugins/:id/instances/:instanceKey/auth/poll` | 设备码/异步授权轮询 | 返回 pending/success/error；成功后保存 Token、状态 `READY`、记录账号/过期时间；超时/取消；限流轮询频率；资源 `nexmux.console.plugin:manage` |
+| POST | `/api/d/plugins/:id/instances/:instanceKey/refresh` | 手动刷新授权 | 调用插件 `refresh`/`status`（供应商 `refreshCredential`/`quotaProbe`）更新 Token/订阅状态；过期/失败置 ERROR/提示重新授权；资源 `nexmux.console.plugin:manage` |
+| POST | `/api/d/plugins/:id/instances/:instanceKey/revoke` | 断开授权/吊销 | 调用插件 `revoke`（尽力）、清除/失效 Token、状态回 `NEEDS_AUTH`；写框架审计；资源 `nexmux.console.plugin:manage` |
+| GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、target/版本/digest 与节点一致性、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token；资源 `nexmux.console.plugin:view` |
+| GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、所属插件/目标；数据全部来自已启用插件注册表（核心不内置具体工具/技能/提示词/MCP 实现），无插件时为空；只读；资源 `nexmux.console.tool:view` |
+| POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/模型调试） | 按插件函数契约的 `inputSchema`/`outputSchema`（标准 Schema）校验、资源 `nexmux.console.tool:invoke`、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（source=DEBUG/PLUGIN 或按工具定义）与框架审计（敏感操作） |
+| GET | `/api/sitemap`、`/api/pages/:id` | 页面与导航 | Console 壳合并内置页面（v1 无插件页面贡献）；按访问权限/资源裁剪菜单；DSL 页面服务端存储；`/api/pages/:id` 独立重新授权（401/403/404） |
+| — | 插件页面/插槽（**v2 规划，不在 v1 契约**） | 宿主 + 插件前端模块 | 后续版本再定义静态资源托管、页面/插槽注册、权限与错误边界；v1 manifest 不接受 `ui` 字段 |
 
-> 插件运行配置/授权状态落 `nm_plugin_instance`（非敏感配置、secret 引用/密文、auth 元数据、状态），Token/密钥明文存框架 SecretStore（或加密列）；不新建各插件独立配置/授权表。运行时工具/中间件执行入口还包括数据面工具调用通道（按插件定义与鉴权，不直接暴露管理 API）。**MCP 不是独立插件类型**：MCP 接入插件在插件列表中以 `tool-skill` 类型出现，不新增核心表/接口，其 Server 配置走插件 `setup`，MCP tools/prompts 映射到同一工具/技能目录（`kind=promptSkill` 区分）；搜索类插件同样是普通 tool-skill 插件。插件全部停用或移除后 `/api/d/tools` 返回空集合，插件列表为空，系统其余管理与调用接口不受影响。
+> 插件运行配置/授权状态落 `nm_plugin_instance`（非敏感配置、secret 引用/密文、auth 元数据、`pendingAuth` 临时状态、插件版本/digest、状态），Token/密钥明文存框架 SecretStore（或加密列）；不新建各插件独立配置/授权表。OAuth 授权临时状态过期由 `retention-cleanup` 清理。运行时工具/中间件执行入口还包括数据面工具调用通道（按插件定义与 AppKey/client 授权，不直接暴露管理 API）。**MCP 不是独立插件类型**：MCP 接入插件在插件列表中以 `tool-skill` 类型出现，不新增核心表/接口，其 Server 配置走插件 `setup`，MCP tools/prompts 映射到同一工具/技能目录（`kind=promptSkill` 区分）；搜索类插件同样是普通 tool-skill 插件。插件全部停用或移除后 `/api/d/tools` 返回空集合，插件列表为空，系统其余管理与调用接口不受影响。
 
 ### 2.8 页面数据源契约
 
@@ -207,18 +210,24 @@
 - 页面查询参数命名与端点对齐（`start/end/pageNo/pageSize/keyword` 等）；隐藏详情页参数通过 `route.params`/`route.query` 传递（如 `roleId`、`:id`）。
 - 页面动作 `request/util.request` 的响应解包沿用 Comlino envelope（`success/data/code/message`）；失败时 `actions.<id>.error` 处理，成功时 `actions.<id>.data`（注意 Pactor 动作 `id` 记录语义：成功为 `result.data`，失败为 `{ok:false,error}`）。
 
-### 2.9 内部配置快照接口（Runtime 拉取，非管理面公开 API）
+### 2.9 内部接口（`/api/internal/**`，非管理面公开 API）
 
-| 方法 | 路径 | 说明 | 关键点 |
-| --- | --- | --- | --- |
-| GET | `/internal/config/snapshot` | 获取当前有效 ConfigSnapshot（`service`/内网鉴权） | 响应 `ETag: "<snapshotHash>"`；Runtime 携带 `If-None-Match` 且一致返回 304；内容含 `snapshotHash/generatedAt/providers/credentials/providerModels/routes/modelAliases/clients/appKeys/serviceSettings/priceBooks`；不返回明文密钥；构建/校验失败返回 5xx 且不覆盖旧快照 |
-| GET | `/api/d/monitor/health`（目标） | 诊断当前快照 | 返回 Console 当前构建的 `snapshotHash/generatedAt`、Gateway 实例加载的 `snapshotHash`/刷新失败计数等，用于漂移诊断 |
+内部接口统一经 Comlino `ApiRegistry` 注册（路径符合 `/api/` 业务前缀），访问策略固定 `internal`（service/system 主体 + 资源码 + 网络策略），路由声明 `dataScope: { require: 'none', reason }`；不暴露公网，服务身份凭据由框架安全配置/密钥注入并轮换，调用日志不记录密钥与正文。内部接口资源码由所属扩展静态声明（`nexmux.console.internal:read` / `nexmux.runtime.internal:read`），仅授予服务主体，不下发给普通用户角色。
 
-> 不设 `config_revision` 表/全局修订号：快照身份是内容 hash；条件请求（ETag/If-None-Match）避免重复传输，Runtime 轮询/事件唤醒后用 hash 判断是否原子切换。
+| 方法 | 路径 | 调用方 → 提供方 | 说明 | 认证/超时/失败降级 |
+| --- | --- | --- | --- | --- |
+| GET | `/api/internal/config/snapshot` | Gateway/Runtime → Console（内嵌时走进程内快照源抽象，不经 HTTP） | 返回当前有效 ConfigSnapshot（`snapshotHash/generatedAt/providers/credentials/providerModels/routes/modelAliases/clients/appKeys/serviceSettings/priceBooks`，不含明文密钥）；响应 `ETag: "<snapshotHash>"`，请求带 `If-None-Match` 且一致返回 304 | `internal` + `nexmux.console.internal:read` + service 身份/网络策略；超时默认 2s（轮询间隔 2s 可配）；构建/校验失败返回 5xx 且不覆盖旧快照；Runtime 拉取失败保留当前快照并记录 `nexmux_config_snapshot_refresh_failures_total`，不阻塞请求 |
+| GET | `/api/internal/live/route-monitor` | Console → 单个 Gateway（`MEMORY_FIRST` 且分离部署时） | 读取 Runtime `LiveTelemetry` 内存实时快照（`summary/buckets/routes/events`，`source=MEMORY`）；`DATABASE_ONLY` 时 Console 不调用；同进程内嵌时直接调用服务不经 HTTP | `internal` + `nexmux.runtime.internal:read`；短超时 500ms、不重试；Runtime 不存在/未初始化/超时/异常/窗口无数据时 Console 回退查询 `nm_request_log` 最近窗口聚合，返回 `source=DATABASE`、`fallback=true`；不缓存失败状态 |
+| GET | `/api/internal/request-details/:requestId` | Console → 对应 Runtime 节点（详情页按需拉取明细） | 按 `detail_ref_json` 的 `nodeId/file/locator` 读取 Runtime 本地明细日志文件，返回受限大小（单条 ≤2MB，超限截断标记）的 prompt/response 明细；文件不存在/已过期返回 410，请求不存在 404 | `internal` + `nexmux.runtime.internal:read`；超时 2s、响应大小上限；Console 通过 `nexmux.internal.gatewayNodes` 配置的 `nodeId → internalBaseUrl` 定向访问对应节点（分离部署多 Gateway）；映射缺失/节点不可达/超时映射为“明细不可用”，摘要/成本照常返回；查看完整正文需 Console 侧资源码/字段策略并写框架审计 |
+| GET | `/metrics`、`/healthz`、`/readyz` | 运维/Prometheus/K8s | 进程存活/就绪/Prometheus 指标；不作为管理面业务 API | 宿主系统路由或 `ApiRegistry` 显式 `system` 路由注册（禁止裸 Fastify 路由）；`/metrics` 仅内网/服务身份；`/healthz` 不访问 DB；`/readyz` 按部署检查 DB/快照/扩展状态 |
+
+> 不设 `config_revision` 表/全局修订号：快照身份是内容哈希；条件请求（ETag/If-None-Match）避免重复传输，Runtime 轮询/事件唤醒后用 hash 判断是否原子切换。内部接口由 `nm-console`/`nm-runtime` 各自贡献静态资源码与 `internal` 路由，跨实例访问需网络策略与服务身份配置，不依赖 Redis 等中间件。
 
 ## 3. 数据面接口设计（`/v1/**`）
 
 > 以下接口由 `nm-runtime` 实现；可在 `apps/gateway` 独立数据面或 `apps/console` 内嵌 runtime 中对外提供，协议兼容、错误码、流式行为、鉴权/限流/计费/观测完全一致；不因部署形态不同出现两套实现。契约/测试需覆盖两种挂载形态（同一套用例）。
+>
+> **路由注册约定（显式受控例外）**：Comlino `ApiRegistry` 要求业务路由以 `/api/` 开头，`/v1/**` 是 OpenAI/Responses/Anthropic 协议兼容的外部运行时入口，因此由 `nm-runtime` 的声明式 `GatewayRouteRegistry` 统一登记路由元数据（id/method/path/access/responseMode/schema/契约测试），禁止在 feature 中散落裸 Fastify 路由；`/api/d/**` 与 `/api/internal/**` 仍全部走 `ApiRegistry`。Gateway 路由的认证由 gateway 管线 AppKey 鉴权完成（`Authorization`/`x-api-key`），与 Comlino Admin 会话完全分离。
 
 ### 3.1 鉴权与请求头
 
@@ -247,9 +256,9 @@
 | POST | `/v1/embeddings` | Embeddings | 未来协议适配；`model` 同样按路由/模型映射 |
 | GET | `/v1/models` | 模型列表 | 需网关允许 `allow_model_list`；返回该网关授权路由对应的对外模型 ID 列表（不暴露内部供应商/模型路径） |
 | POST | `/v1/messages`（可选） | Anthropic 协议入口 | 如网关对外协议包含 Anthropic 时启用；内部统一 IR 转上游 |
-| POST | `/v1/tools/:toolId/invoke`（可选目标） | 运行时工具调用入口（给模型/工作流） | 需 AppKey/服务身份鉴权与工具权限；按插件声明的 JSON Schema 校验、超时/取消、限流配额；与 `/api/d/tools/:toolId/invoke` 共用 ToolRegistry/日志/审计（不暴露内部密钥） |
+| POST | `/v1/tools/:toolId/invoke`（可选目标） | 运行时工具调用入口（给模型/工作流） | 需 AppKey/服务身份鉴权与工具授权（client 配置/宿主策略，不走 `nexmux.console.tool:invoke`）；按插件声明的标准 Schema 校验、超时/取消、限流配额；与 `/api/d/tools/:toolId/invoke` 共用 ToolRegistry/日志/审计（不暴露内部密钥） |
 
-请求体校验（Zod/JSON Schema）：
+请求体校验（Comlino ApiRegistry JSON Schema + 领域 Zod；插件入参出参用标准 Schema（YAML））：
 - `model` 必填、长度限制；`messages`/`input` 结构校验；`stream` 布尔；`temperature/top_p/max_tokens` 范围；超出上限/类型错误返回 400 `invalid_request_error`。
 - 协议能力差异（如 `reasoning_effort`、tool calls）按适配器支持矩阵检查，不支持时返回 400/422 明确错误码。
 
@@ -271,7 +280,7 @@
 
 - 所有外部输入在 `nm-core` 定义 Zod schema 或 JSON Schema（请求 DTO 与 `ApiRegistry` schema 保持一致），由端点层校验；服务层再做业务校验。TypeScript 类型由 schema 派生（`z.infer`）或手工保持同步，避免多处漂移。
 - VO 仅包含传输安全字段：`ProviderVo` 不含 `secret_cipher` 明文；`CredentialVo` 仅 `id/name/hint/status/lastUsedAt`；`ClientVo` 不含 AppKey 明文（创建/轮换响应单独返回一次性 `secret`）。
-- 错误码命名：领域业务码放 `nm-core` `<Feature>Codes`（如 `ProviderCodes`、`RouteCodes`、`ClientCodes`、`SettingsCodes`），框架/通用错误用 Comlino 标准码；网关对外错误映射表 `NMX_AUTH_* / NMX_RATE_LIMITED / NMX_QUOTA_EXCEEDED / NMX_ROUTE_NOT_FOUND / NMX_UPSTREAM_* / NMX_TIMEOUT / NMX_NO_AVAILABLE_MEMBER`；映射关系在 `09`/`11`/`10` 文档维护。
+- 错误码命名：领域业务码放 `nm-core` `<Feature>Codes`（`domain/status/<feature>.status.ts`，`defineCodes('NEXMUX_<FEATURE>', ...)`，如 `ProviderCodes`、`RouteCodes`、`ClientCodes`、`SettingsCodes`；每码含 `httpStatus`/`messageKey`/可选 `retryable`，全部语言文案齐备），框架/通用错误用 Comlino 标准码（`AUTH.*`/`RESOURCE.*`/`COMMON.*`/`SERVICE.*`/`SYSTEM.*`）；网关对外错误映射表 `NMX_AUTH_* / NMX_RATE_LIMITED / NMX_QUOTA_EXCEEDED / NMX_ROUTE_NOT_FOUND / NMX_UPSTREAM_* / NMX_TIMEOUT / NMX_NO_AVAILABLE_MEMBER`（保持 `NMX*` 语义兼容）；映射关系在 `09`/`11`/`10` 文档维护。
 - 版本与兼容：管理面 `/api/d/**` 以页面契约为准，字段新增保持向后兼容（新增字段不破坏旧前端；破坏性变更需升级页面与契约测试）；数据面 `/v1/**` 遵循 OpenAI 兼容性并保留 `x-nexmux-*` 扩展；废弃字段至少保留一个发布周期并在文档标注。
 
 ## 5. OpenAPI 与契约测试

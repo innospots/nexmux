@@ -134,7 +134,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 - **事件环**：容量 N=200，存储 `RouteDecisionEvent` 精简对象（rule/steps/ttft/fallbackLabel 等）；按秒清理过期，实时模式保留最近 60s。
 - **5s 桶**：`bucketStart = floor(epochMs / 5000) * 5000`；查询最近 12 桶，不足补 0。
 - **线程安全**：Node 单线程事件循环，入队/聚合同步更新（避免异步竞态）；多实例场景不使用本路径，改用 `DATABASE_ONLY`。
-- **读取方式**：Console 与 Runtime 同进程时直接调用 Runtime `LiveTelemetry` 服务；分离部署（单实例）时由 Console 调用 Gateway 内部只读快照接口（如 `GET /internal/live/route-monitor`，内部鉴权、短超时如 200ms、不经过 Redis）。返回 `summary/buckets/routes/events` 与 `streamRanges`（live 无计数）。
+- **读取方式**：Console 与 Runtime 同进程时直接调用 Runtime `LiveTelemetry` 服务；分离部署（单实例）时由 Console 调用 Gateway 内部只读快照接口 `GET /api/internal/live/route-monitor`（`internal` access + `nexmux.runtime.internal:read` + service 身份/网络策略；短超时 500ms、不重试、不经过 Redis）。返回 `summary/buckets/routes/events` 与 `streamRanges`（live 无计数）。
 - **回退条件**：Runtime 服务不存在/未初始化、调用超时/失败、开关非 `MEMORY_FIRST`，或内存快照在窗口内无数据（如刚重启）→ 走 4.2 数据库查询；查询结果标记 `source='DATABASE'`（`fallback=true` 若因内存失败/无数据回退）。
 
 ### 4.2 数据库聚合查询（回退路径 / `DATABASE_ONLY`）
@@ -142,7 +142,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 `MEMORY_FIRST` 回退或 `DATABASE_ONLY` 时，Console 直接查询中心数据库 `nm_request_log` 并聚合：
 
 1. **最近窗口聚合**：查询 `nm_request_log` 中 `requested_at ∈ [now-60s, now]` 的记录（走 `idx_rlog_time` 时间索引/分区裁剪；按需评估覆盖索引如 `(requested_at, route_code, status, latency_ms, failover)` 或只读副本）：
-   - `summary`：总请求数、RPM、成功率、`latency_ms` 样本 P95（样本排序或近似计算，SQLite/MySQL 语义一致）、failover 数、Token/成本汇总（可选）；
+   - `summary`：总请求数、RPM、成功率、`latency_ms` 样本 P95（样本排序或近似计算，SQLite/MySQL/PostgreSQL 语义一致）、failover 数、Token/成本汇总（可选）；
    - `buckets`：按 `requested_at` 对齐 5s 桶（`floor(epoch/5000)*5000`）聚合 12 个桶的 `requests/errors/latency`，无数据补 0；
    - `routes`：按 `route_code` 聚合窗口内请求数/失败数/成功率/P95/failover/平均延迟等；路由基础信息、策略、规则、模型权重仍从 ConfigSnapshot 取；health 由窗口成功率/最近错误/状态推导；
    - `events`：按 `requested_at DESC` 查询最近 `N=200` 条 `nm_request_log` 记录；事件 `ruleName/ruleSummary/ruleDetail/steps/ttft/fallback` 取自 `trace_json.decision` 与标量列（查询先按时间+limit 裁剪，避免解析大量 JSON）。
@@ -211,19 +211,19 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | `rollup-minute` | 每分钟 | 聚合上一分钟 `nm_request_log`（标量 + `cost_json`）→ `nm_metric_aggregate(MINUTE)`（整体、模型、供应商、网关、路由维度） | 按 bucket_start + 维度唯一键幂等 upsert，多实例可重复执行 |
 | `rollup-hour` | 每小时（延迟几分钟） | 由 MINUTE 或明细聚合 → `nm_metric_aggregate(HOUR)` | 幂等 upsert，可多实例重复执行 |
 | `rollup-day` | 每日凌晨（也可每小时增量） | 聚合 DAY（Dashboard/用量/会话/可用性）；支持当天增量刷新 | 幂等；补跑按日期参数 |
-| `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按框架 Settings `nexmux.service.logRetentionDays` 清理过期 `nm_request_log`（其 trace/cost/meta/detailRef JSON 随行删除；不影响本地明细文件，明细由独立任务清理）与过期 `nm_metric_aggregate` 旧分钟/桶（按策略）、过期 `nm_limit_counter`（`expires_at < now`）；不删除任何本地明细文件 | 分批 + 断点；条件删除幂等可多实例重复执行；记录清理指标 |
+| `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按框架 Settings `nexmux.service.logRetentionDays` 清理过期 `nm_request_log`（其 trace/cost/meta/detailRef JSON 随行删除；不影响本地明细文件，明细由独立任务清理）与过期 `nm_metric_aggregate` 旧分钟/桶（按策略）、过期 `nm_limit_counter`（`expires_at < now`）、过期插件授权临时状态（`nm_plugin_instance.auth_json.pendingAuth` 超 `expiresAt` 清除）；不删除任何本地明细文件 | 分批 + 断点；条件删除幂等可多实例重复执行；记录清理指标 |
 | `detail-log-cleanup` | 每日低峰（建议每日一次，可选按小时分批） | **独立的本地明细日志清理任务**：扫描 Runtime 本地明细目录，按 `nexmux.service.detailLogRetentionDays`（最大归档清理天数）删除过期日期分区/文件；过期判定优先按日期分区/文件名（UTC 日期），辅以 mtime 兜底；同时检查磁盘配额/水位；只删本地明细文件，不删除/不改写 `nm_request_log`（数据库仍保留来源记录、摘要、成本与聚合）；分批、可重跑、幂等，拒绝删除根目录/非明细目录；记录清理文件数/字节/失败数/最老文件年龄指标 | 各 Gateway 节点只清理自己的本地目录（无需跨节点 leader/锁）；幂等；失败只影响明细清理不影响核心链路 |
 | `quota-counter-reconcile` | 每 1~5 分钟/每日 | 从 `nm_request_log`（按规则窗口与维度）重算核对配额用量，用于校验/重建单实例内存或 `nm_limit_counter` 多实例计数或报表；不落独立窗口快照表 | 只读重算/按需修复计数器；幂等 |
 | `provider-health-probe` | 每 30~60s | 对启用供应商做轻量连接/健康探测/Key 有效检查（可配置；失败更新 health/last_checked） | 每 provider 单飞；超时/熔断 |
 | `alert-evaluate` | 每 30s/1m | 读取指标（Prometheus/内存）评估 `nm_alert_rule` → `nm_alert_event` + Notifier | 规则指纹去重/幂等 upsert，可多实例重复执行 |
-| `snapshot-sync`（Gateway） | 每 2s | 条件请求 `/internal/config/snapshot`（ETag=`snapshotHash`；也可由事件唤醒） | hash 未变 304 保持；变化则校验后原子切换，失败保留旧快照 |
+| `snapshot-sync`（Gateway） | 每 2s | 条件请求 `GET /api/internal/config/snapshot`（`internal` access + service 身份；ETag=`snapshotHash`；也可由事件唤醒；内嵌 runtime 用进程内快照源抽象） | hash 未变 304 保持；变化则校验后原子切换，失败保留旧快照 |
 | `journal/cleanup plugins` | 按需 | 清理临时缓存/过期诊断（可选） | — |
 
 ### 6.2 调度与多实例
 
 - 所有 Croner 任务在组件 `apply` 中创建，在 disposer 中停止；`protect: true` 防止重入（或自行加锁）；错过的任务（进程重启）通过 `missed` 策略或启动时补跑（按最后成功水位）。
 - **无分布式锁设计（避免复杂化）**：任务设计为**幂等、可重复执行**，多实例同时运行结果一致——rollup 使用唯一键 upsert 覆盖写；`retention-cleanup` 按条件幂等删除；`alert-evaluate` 通过 fingerprint 去重；`quota-counter-reconcile` 只读重算/幂等回写；`detail-log-cleanup` 每个 Gateway 只清理自己的本地目录；不需要 Redis/leader 选举/额外锁表。`detail-log-cleanup` 每个 Gateway 节点本地执行，清理各自实例目录，Console 不写本地明细。
-- **水位/重算**：聚合任务记录 `last_bucket` 水位（可放 `nm_metric_aggregate` 元数据或配置表），支持手动/自动补跑指定时间区间；回填仅 upsert，可重复执行。
+- **水位/重算**：聚合任务记录 `last_bucket` 水位（可放框架 Settings key 或 `nm_metric_aggregate` 元数据），支持手动/自动补跑指定时间区间；回填仅 upsert，可重复执行。
 - **性能**：按时间索引分页扫描（每批如 5000 行），避免长事务；聚合写入批量 UPSERT；对于超大表按分区裁剪查询（只扫相关时间桶）。
 
 ### 6.3 对账与数据质量
@@ -255,7 +255,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
   每行一条请求明细：`requestId`、`requestedAt`、`source`、`prompt`、`response`（流式为聚合后的最终响应/部分结果，带 `partial`）、`redaction`、`truncated`、`sha256`、`size`。单条大小上限可配置（如 2MB，超限截断并记 `truncated=true`）；流式响应不逐 SSE chunk 写文件（仅聚合后写入）；原始事件流如需留存可另写压缩 NDJSON 并同样受 TTL/大小限制。
 - **写入**：本地明细 Writer 异步批量 append，按小时或大小滚动并压缩；磁盘水位/配额达到阈值时停止写明细并告警（丢弃明细优先，不阻塞请求与计费日志）；崩溃时允许最后几行不完整/缺失（明细非权威）。
 - **数据库引用**：`nm_request_log.detail_ref_json` 保存 `{ storage:'LOCAL_FILE', nodeId, file, locator, size, sha256, expiresAt, status }`；不保存正文本身。引用是“来源记录”，文件被清理/节点丢失后保留但不代表明细可读。
-- **查询/拉取**：`GET /api/d/call-logs/:id`（及详情页）先读 `nm_request_log` 摘要；若 `FULL` 且引用未过期：同进程直接读本地明细文件；Console/Gateway 分离部署时通过内部服务接口按 `nodeId` 向对应 Gateway 拉取（大响应支持流式读取/上限控制）；文件不存在/已过期/节点不可用返回明确的“明细已过期/不可用”，摘要与费用照常展示。完整正文查看受资源码与字段策略控制并写框架审计。
+- **查询/拉取**：`GET /api/d/call-logs/:id`（及详情页）先读 `nm_request_log` 摘要；若 `FULL` 且引用未过期：同进程直接读本地明细文件；Console/Gateway 分离部署时通过内部接口 `GET /api/internal/request-details/:requestId`（`internal` access、超时 2s、单条 ≤2MB、`dataScope: none`；Console 按 `nexmux.internal.gatewayNodes` 的 `nodeId → internalBaseUrl` 映射定向到对应 Gateway 节点，缺失映射/不可达映射为“明细不可用”）按 `nodeId` 拉取；文件不存在/已过期/节点不可用返回明确的“明细已过期/不可用”，摘要与费用照常展示。完整正文查看受资源码与字段策略控制并写框架审计。
 - **生命周期与清理**：
   - 本地明细由**独立定时任务 `detail-log-cleanup`**（Croner）按 `detailLogRetentionDays` 每日低峰清理过期日期分区/文件（按日期分区/文件名判定，mtime 兜底；分批、可重跑、幂等）；
   - 与数据库 `retention-cleanup` 解耦：数据库按 `logRetentionDays` 清理 `nm_request_log`/`nm_metric_aggregate`，不触碰本地明细；明细清理不删除 `nm_request_log` 来源记录/摘要/聚合；

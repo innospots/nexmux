@@ -4,7 +4,7 @@ Nexmux 是基于 Comlino + Pactor 的模型网关与 Model Console。服务端�
 
 本仓库当前处于重构期（分支 `refactor/comlino`）：旧 Java 与 `nexmux-ui` 已归档在 `archive/legacy/`，第一阶段工程骨架已落地（`apps/shell`、`packages/nm-console`、`packages/nm-core`/`nm-runtime` 占位、`config/` 扩展期望状态与 lock）。
 
-**当前为第一阶段：页面端功能优化 + 全量 mock 数据。** 页面原型与功能仍可能变化，后端接口与数据库结构不冻结：页面 `dataSources` 全部指向 `/api/d/**` 的 mock 端点，数据来自 `nm-console` 的内存 mock store；shell 启动时仅打开本地 SQLite 基线文件 `data/application.db`（无实体/无业务表/无迁移），不迁移原始 Java 代码/核心实体/迁移逻辑，不实现 Runtime `/v1/**` 网关。设计与目标结构以 [docs/refactor-design.md](docs/refactor-design.md) 为准。
+**当前为第一阶段：页面端功能优化 + 全量 mock 数据。** 页面原型与功能仍可能变化，后端接口与数据库结构不冻结：页面 `dataSources` 全部指向 `/api/d/**` 的 mock 端点，数据来自 `nm-console` 的内存 mock store；shell 启动时仅打开本地 SQLite 基线文件 `data/application.db`（无实体/无业务表/无迁移），不迁移原始 Java 代码/核心实体/迁移逻辑，不实现 Runtime `/v1/**` 网关。第一阶段设计与目标结构以 [docs/refactor-design.md](docs/refactor-design.md) 为准；目标生产架构、数据模型、接口与插件体系以 [docs/tech-design/README.md](docs/tech-design/README.md) 为准。
 
 ## 1. 先加载技能与规范
 
@@ -51,23 +51,25 @@ Nexmux 是基于 Comlino + Pactor 的模型网关与 Model Console。服务端�
 
 ## 2. 工程结构与包边界
 
-目标结构：
+目标结构（当前第一阶段见 `docs/refactor-design.md` 与 `apps/shell`；目标阶段见 `docs/tech-design/01`、`03`）：
 
 ```text
-apps/shell/                  # 唯一运行壳（admin realm）：登录、布局、菜单、Pactor host、装配
+apps/shell/                  # 当前第一阶段过渡壳（admin realm）；目标阶段移除
+apps/console/                # 目标管理面（admin realm）：登录/布局/菜单/Pactor host + nm-console；可选内嵌 nm-runtime
+apps/gateway/                # 目标数据面超轻量壳（standalone realm）：仅装配 nm-runtime
 packages/nm-core/            # 领域核心：实体、仓储、服务、迁移，无 HTTP/UI
 packages/nm-console/         # 控制台：/api/d/** 端点 + Pactor 页面 + 客户端组件
 packages/nm-runtime/         # 模型网关：/v1/**、调用管线、协议适配、快照、探活、配额/限流
-config/                      # extensions.admin.yaml / extensions.admin.lock.yaml
+config/                      # extensions.admin.yaml / extensions.admin.lock.yaml / extensions.standalone.yaml
 docs/                        # 重构方案与新架构文档
 archive/legacy/              # 旧代码与旧文档，只读参考
 ```
 
 硬性约束：
 
-- 依赖方向：`apps/shell → nm-console/nm-runtime → nm-core → @comlino/*`。`nm-console` 与 `nm-runtime` 互不依赖、不得互相 import。
-- `apps/shell` 只做 realm shell（preset/config/deployment、登录、布局、应用级 `sitemap.yaml`、Pactor host）；业务端点、页面、客户端组件放 `packages/nm-console`。
-- 领域按 feature-first 组织：`provider`、`model`、`route`、`access`、`ops`、`stats`、`audit`、`settings`、`debug`、`shared`；禁止全局 `endpoints/`、`components/`、`pages/`、`services/` 大桶。
+- 依赖方向：当前 `apps/shell → nm-console → nm-core → @comlino/*`；目标 `apps/console → nm-console`（+可选 `nm-runtime`）、`apps/gateway → nm-runtime`，二者 → `nm-core → @comlino/*`。`nm-console` 与 `nm-runtime` 互不依赖、不得互相 import。
+- `apps/shell` / `apps/console` 只做 realm shell（preset/config/deployment、登录、布局、应用级 `sitemap.yaml`、Pactor host）；业务端点、页面、客户端组件放 `packages/nm-console`。`apps/gateway` 只做超轻量数据面壳，不含业务逻辑。
+- 领域按 feature-first 组织：`provider`、`model`、`route`、`access`、`ops`、`stats`、`settings`、`debug`、`plugin`、`shared`（审计/用户/角色/登录日志复用 Comlino 框架，不作为业务域）；禁止全局 `endpoints/`、`components/`、`pages/`、`services/` 大桶。
 - Comlino 以发布后的 `@comlino/*` npm 版本依赖接入；禁止复制/fork Comlino 源码，禁止 `link:` 到框架源码，禁止内联未统一锁定的版本。
 - 不保留 Java/Maven/Spring、Next.js 宿主与 H2；`archive/` 不得被 pnpm workspace、构建、测试或 CI 引用。
 - 前端不新增 Next.js 壳，所有管理端页面迁入 `nm-console` 的 Pactor 模块。
@@ -131,7 +133,7 @@ archive/legacy/              # 旧代码与旧文档，只读参考
 - **领域分层**：Entity 只做持久化；Model 为不可变、realm/transport-neutral；Service 拥有规则、校验、事务与编排，返回 Model；VO 只放传输安全字段，Model → VO 在端点边界用纯函数映射；Request/VO/Mapper/常量分文件。
 - **状态码**：业务错误使用 `<Feature>Codes`（`domain/status/`）与统一 HTTP 映射；框架码覆盖认证/权限/未找到/冲突/参数校验；Runtime 外部错误码按设计保持 `NMX*` 语义兼容。
 - **认证与安全**：复用 Comlino Admin realm 的 Identity/IAM/Resource/Audit 与安全密钥能力；页面与 API 均声明资源码 `nexmux.<entity>:<action>`；凭证、AppKey 密钥不落日志、不返回明文；AppKey 校验与上游凭证加密遵循设计文档。
-- **配置发布与快照**：Console 写配置 → 校验引用 → 递增 `config_revision` → 写配置审计；Runtime 从内存快照读取，`/v1` 热路径不逐条查询配置表；发布失败不替换旧快照；回滚生成新修订。
+- **配置发布与快照**：Console 写配置 → 校验引用 → 写配置审计并标记快照缓存失效；快照以内容 hash `snapshotHash` 标识（不设 `config_revision` 表/全局修订号）；Runtime 从内存快照读取，`/v1` 热路径不逐条查询配置表；构建/校验失败不替换旧快照；回滚通过业务版本（路由/价格方案版本）生成新快照。
 - **迁移与数据库**：三方言迁移齐全并测试；生产迁移由 `comlino db migrate` 独立执行，不依赖启动 `createSchema`；SQLite 本地、MySQL 生产、PostgreSQL 兼容。
 - **命名**：目录/文件 kebab-case；实体 `<Feature>Entity`、Model `<Feature>Model`、请求 `<Action><Feature>Request`、VO `<Feature>Vo`、Repository/Service `<Feature>Repository/Service`、端点 `register<Action><Feature>Endpoint`、聚合器 `register-<feature>-endpoints.ts`；资源码 `<extension>.<entity>:<action>`，路由 ID `<extension>.<feature>.<action>`。服务端相对导入带 `.js`；禁止 `any`、`as never`、注释掉的代码与魔法字符串。
 

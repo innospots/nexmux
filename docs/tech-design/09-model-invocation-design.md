@@ -14,6 +14,8 @@
 
 本文聚焦调用执行链路的**技术实现**；权限模型见 10，限流/熔断细节见 11，日志/计量落库见 07/08。
 
+> **路由注册约定**：`/v1/**` 不属于 Comlino `ApiRegistry` 的 `/api/` 业务路由命名空间（`ApiRegistry` 校验业务路由必须以 `/api/` 开头），由 `nm-runtime` 的声明式 `GatewayRouteRegistry` 统一登记路由元数据（id/method/path/access/responseMode/schema/契约测试），禁止散落裸 Fastify 路由；这是外部协议兼容面的受控架构例外（见 04 §3、12 §4.3）。`/api/d/**`、`/api/internal/**` 仍全部走 `ApiRegistry`。
+
 ## 2. 调用管线总览
 
 ```text
@@ -25,7 +27,7 @@ POST /v1/chat/completions | /v1/responses | /v1/embeddings
   ├─ 2. 请求规范化：Zod 校验、协议能力检查、提取 model/stream/参数摘要、估算 token（用于 TPM 预检）
   ├─ 3. 模型解析：model 字符串（对外模型 ID/route alias/code）→ RouteSnapshot（不存在 404 NMX_MODEL_NOT_FOUND；不经过逻辑模型）
   ├─ 4. 客户端授权：client.route_grants 是否含该 route、客户端状态/有效期、allowModelList（/v1/models）
-  ├─ 5. 速率与配额预检：RPM/TPM/并发/配额（客户端规则；rate-limiter-flexible；HARD 拒绝/ SOFT 告警）
+  ├─ 5. 速率与配额预检：RPM/TPM/并发/配额（客户端规则；单实例 rate-limiter-flexible 内存计数，多实例数据库 `nm_limit_counter` 原子计数；HARD 拒绝/ SOFT 告警）
   ├─ 6. 路由执行：规则匹配 → 候选成员（直接为 ProviderModel）过滤（启用/健康/熔断/能力/上下文）→ 策略排序 → 候选列表
   ├─ 7. 并发与队列：P-Queue（按 provider/credential/route 分组）等待或拒绝（429/503）
   ├─ 8. 逐候选尝试循环（Cockatiel 超时/重试/熔断）：
@@ -156,8 +158,8 @@ type StreamEventIR =
 
 ### 4.6 工具与技能扩展（ToolRegistry）
 
-- 工具是给模型调用的代码工具封装定义（`id/title/description/inputSchema/outputSchema/handler`），**全部由 `plugins/tools/*` 插件注册到 `ToolRegistry`**（核心包不内置具体工具/技能/提示词/MCP/搜索实现，见 [05](./05-extension-and-plugin-system.md)）；MCP 功能插件将 MCP Server 的 tools 映射注册为工具。工具可作为模型请求的 `tools`/函数调用能力来源，也可由控制台/插件页面/工作流通过 `POST /api/d/tools/:toolId/invoke`（或运行时 `/v1/tools/:toolId/invoke`）调用；未安装/停用相关插件时工具目录为空，基础对话调用不受影响。
-- 模型请求侧：路由/模型配置可声明启用哪些工具（或透传客户端 tools，按安全策略白名单）；协议适配器负责 `tools/tool_calls` 字段在 IR 与上游/下游协议间映射；执行工具调用时（若网关/工作流执行）按工具 schema 校验入参/出参，受超时/取消/资源权限（`nexmux.plugin.<id>:invoke`）/限流配额约束，执行结果与错误写入请求上下文/追踪（不泄露插件内部密钥）；工具调用不应阻塞流式响应（可并行/异步执行）。
+- 工具是给模型调用的代码工具封装定义（`id/title/description/inputSchema/outputSchema/handler`），**全部由 `plugins/tools/*` 插件注册到 `ToolRegistry`**（核心包不内置具体工具/技能/提示词/MCP/搜索实现，见 [05](./05-extension-and-plugin-system.md)）；MCP 功能插件将 MCP Server 的 tools 映射注册为工具。工具可作为模型请求的 `tools`/函数调用能力来源，也可由控制台/工作流通过 `POST /api/d/tools/:toolId/invoke`（资源 `nexmux.console.tool:invoke`）或运行时 `/v1/tools/:toolId/invoke` 调用；未安装/停用相关插件时工具目录为空，基础对话调用不受影响。
+- 模型请求侧：路由/模型配置可声明启用哪些工具（或透传客户端 tools，按安全策略白名单）；协议适配器负责 `tools/tool_calls` 字段在 IR 与上游/下游协议间映射；执行工具调用时（若网关/工作流执行）按工具 schema（标准 Schema，YAML）校验入参/出参，受超时/取消/授权（管理面调用资源码 `nexmux.console.tool:invoke`；运行时 `/v1/tools/:toolId/invoke` 使用 AppKey/client 授权配置，不套用用户 IAM 资源码）/限流配额约束，执行结果与错误写入请求上下文/追踪（不泄露插件内部密钥）；工具调用不应阻塞流式响应（可并行/异步执行）。
 - 提示词技能（Prompt Skill）：按路由/模型/场景选择并注入系统提示或模板变量；由 `plugins/tools/*` 插件提供（如常见提示词包，一技能一文件），核心只提供契约/注册表；变量经 schema 校验，模板版本化；不直接持有密钥；可绑定可用工具列表；插件移除后技能目录为空且不影响基础调用。
 - 工具/技能错误分类与普通请求一致（校验失败 400、权限 403、超时 504、执行失败 502/500 映射）；工具执行不改变核心鉴权/计费/审计边界。
 

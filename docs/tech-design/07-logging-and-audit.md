@@ -106,7 +106,7 @@
 | 详情 Tab | 数据来源 |
 | --- | --- |
 | 概览 | `nm_request_log` 标量 + `subject_json` + `trace_json.decision`（端到端延迟、Token、计费/成本、留存到期、基本信息） |
-| 消息内容 | Runtime 本地明细日志文件（仅 `FULL` 且未到期；通过 `detail_ref_json` 的 nodeId/file/locator 按需拉取：同进程直读本地文件，Console/Gateway 分离时走内部明细接口；`METADATA_ONLY` 返回未留存、过期/节点不可用返回明细已过期/不可用说明） |
+| 消息内容 | Runtime 本地明细日志文件（仅 `FULL` 且未到期；通过 `detail_ref_json` 的 nodeId/file/locator 按需拉取：同进程直读本地文件，Console/Gateway 分离时走内部接口 `GET /api/internal/request-details/:requestId`（`internal` 访问、短超时、按 nodeId 定向）；`METADATA_ONLY` 返回未留存、过期/节点不可用返回明细已过期/不可用说明） |
 | 用量与计费 | `nm_request_log` 用量标量 + `usage_json` + `cost_json`（成本/售价方案 code+version、成本/计费/毛利、定价快照） |
 | 成本明细 | `nm_request_log.cost_json`（pricingSnapshot、档位、时段倍率、公式、分项计算） |
 | 网关用量 | `nm_request_log` 按 client/appKey 的摘要/聚合 |
@@ -140,7 +140,7 @@
   - 操作者（框架 principal）、动作（如 `nexmux.route.publish` / `nexmux.provider.update`）、资源类型/资源 id、结果码/成功标志、请求方法/路径、requestId、IP/UA；
   - **变更前后/差异/上下文**：由业务端点/服务构造脱敏后的 `before/after`（或审计字段策略）提交给框架审计，框架负责存储、查询与展示；
   - 敏感字段（密钥、密码、Token、临时密码）在提交审计前脱敏（`***`）或不记录；不把 Prompt/Response 正文/密钥写入审计。
-- 业务写操作与框架审计一致性：优先随业务事务/框架审计管线保证“未审计不生效”（按 Comlino Audit 的集成方式）；失败时业务回滚或可靠补偿并告警。
+- 业务写操作与框架审计一致性：优先随业务事务/框架审计管线保证“未审计不生效”（按 Comlino Audit 的集成方式）；审计事件按 `eventId` 幂等；关键操作审计失败 fail closed（业务回滚或可靠补偿并告警）。
 - 产品「系统 → 访问日志」页面与详情（基本信息、变更前/后、差异对比、上下文）使用框架 Audit API/页面；Nexmux 不建 `audit_operation` 表、不写审计表/详情接口。
 - 资源码与动作命名与框架审计资源映射：审计记录中的资源/动作应与 `resource-catalog.yaml` 资源码及端点权限一致（便于筛选与合规）。
 

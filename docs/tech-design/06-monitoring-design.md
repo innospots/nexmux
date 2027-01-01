@@ -187,8 +187,7 @@ interface LiveSnapshot {
 
 ### 4.6 插件监控扩展（Monitor 类型）
 
-- 插件 `monitor` 类型通过统一 registry 注册 `Observer`、prom-client 指标、导出器、告警评估与健康检查（接口见 [05](./05-extension-and-plugin-system.md)），消费同一 `UsageRow`/`RequestLog` 事件；不另建插件私有监控表，指标写入统一 Registry/`nm_metric_aggregate`，标签遵守第 3.1 节基数规范。
-- 插件监控页面通过 `dashboard.widgets` / `monitor.route.widgets` 等插槽呈现（页面扩展机制），数据来源于标准监控 API 或插件 API；错误边界/权限资源隔离；插件监控失败不影响核心监控与请求链路。
+- 插件 `monitor` 类型通过统一 registry 注册 `Observer`、prom-client 指标、导出器、告警评估与健康检查（接口见 [05](./05-extension-and-plugin-system.md)），消费同一 `UsageRow`/`RequestLog` 事件；不另建插件私有监控表，指标写入统一 Registry/`nm_metric_aggregate`，标签遵守第 3.1 节基数规范；v1 仅后端能力（插件 UI/监控页面插槽为 v2 规划），插件监控失败不影响核心监控与请求链路。
 
 ## 5. 概览与用量页面指标口径
 
@@ -238,7 +237,7 @@ interface LiveSnapshot {
 | --- | --- | --- |
 | `GET /healthz`（Runtime/Console） | liveness | 进程存活、事件循环响应；不访问 DB（避免级联重启） |
 | `GET /readyz`（Gateway） | readiness | 已加载有效 ConfigSnapshot（`snapshotHash` 非空）、必要服务已初始化；单机模式不要求 DB 连接可用（配置从快照/本地加载时），内嵌/多实例模式按需检查 DB |
-| `GET /readyz`（Console） | readiness | DB 连接（SQLite/MySQL）、IAM 服务可用、扩展已加载 |
+| `GET /readyz`（Console） | readiness | DB 连接（SQLite/MySQL/PostgreSQL）、IAM 服务可用、扩展已加载 |
 | `GET /metrics` | 内部监控 | Prometheus 文本格式；仅内网/鉴权暴露（不要公网） |
 | `GET /api/d/monitor/health`（Console，目标） | 运行态诊断 | Console 当前构建与各 Gateway 已加载的 `snapshotHash/generatedAt`、刷新失败计数、gateway 实例数/版本、最近聚合任务执行等（只读） |
 
@@ -248,7 +247,7 @@ interface LiveSnapshot {
 - **标签白名单与基数审计**：上线前检查每个指标 label 的取值集合（route/model/provider/client 数量可控；error_code 枚举；不把动态 ID 放标签）；Prometheus 侧配置 relabel/丢弃规则。
 - **采样**：Trace 采样率按环境配置；慢请求/错误可 100% 采样（tail sampling 由 OTel Collector 支持）；日志不采样关键错误但可对高频调试降低级别。
 - **性能预算**：单请求热路径监控开销目标 <2ms（不含上游）；`/metrics` 抓取 <100ms；实时快照内存路径 <20ms、DB 路径 P95 <500ms（命中 Console 短 TTL 缓存时 <50ms）；3s 轮询接口响应 <1s；高吞吐通过索引/只读副本/进程内缓存优化；实时监控不使用 Redis。
-- **测试**：指标名/标签单元测试；HdrHistogram P95/分桶测试；实时快照内存路径/DB 回退/`DATABASE_ONLY` 切换、时间窗口/5s 桶对齐/流水事件测试（SQLite/MySQL 双引擎）；Prometheus 抓取测试；多实例共享 DB 时查看全部实例数据的一致性测试。
+- **测试**：指标名/标签单元测试；HdrHistogram P95/分桶测试；实时快照内存路径/DB 回退/`DATABASE_ONLY` 切换、时间窗口/5s 桶对齐/流水事件测试（SQLite/MySQL/PostgreSQL 三方言）；Prometheus 抓取测试；多实例共享 DB 时查看全部实例数据的一致性测试。
 - **部署**：Prometheus 抓取各 Gateway `/metrics` 与 Console `/metrics`；Grafana 看板展示请求量/延迟/错误/限流/熔断/队列/Token/成本/配置快照加载状态；告警经 Alertmanager 或内置告警规则转发。具体采集/聚合作业见 [08 文档](./08-data-collection-and-aggregation.md)。
 
 ## 8. 阶段落地

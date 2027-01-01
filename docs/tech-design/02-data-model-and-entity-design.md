@@ -2,10 +2,10 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 技术设计稿（目标生产架构；数据模型，落地时按 MikroORM 实体 + SQLite/MySQL 双引擎迁移实现） |
+| 状态 | 技术设计稿（目标生产架构；数据模型，落地时按 MikroORM 实体 + SQLite/MySQL/PostgreSQL 三方言迁移实现） |
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [接口设计](./04-api-and-interface-design.md) · [数据采集与聚合](./08-data-collection-and-aggregation.md) · [安全与权限](./10-security-and-permissions.md) |
-| 数据库 | 默认单机/快速启动/开发测试：嵌入式 SQLite 文件（单进程，零外部服务）；多实例/正式生产：MySQL；MikroORM 双引擎迁移 |
+| 数据库 | 本地开发/快速体验：嵌入式 SQLite 文件（单进程，仅 dev/本地 profile）；测试/多实例/正式生产：MySQL（推荐）或 PostgreSQL；MikroORM 三方言迁移（Comlino 规范要求三方言齐全） |
 
 ## 1. 设计原则与边界
 
@@ -18,7 +18,7 @@
    - 不为一两个字段建"孤儿表"，也不把多个生命周期完全不同的实体揉进一张表。
 3. **围绕查询与写入模式**：高频筛选/聚合维度保留标量列与索引；JSON 用于配置/快照/展示字段，不承担高频复杂过滤；统计走 `nm_metric_aggregate`，不直接全表解析 JSON 聚合。
 4. **不可变快照优先**：路由发布版本（`nm_route_version`）、价格方案版本（`nm_price_book`）、请求计费快照（`nm_request_log.cost_json`）不可变，保证历史可追溯、回滚不影响历史。配置快照以内容 hash 标识，不设全局修订表。
-5. **全局平台表**：Nexmux 业务表为平台级全局表（预留 `tenant_id VARCHAR(40) DEFAULT ''`，`''` 表示系统/平台）；路由使用 `dataScope: { require: 'none', reason }` + `globalRepository` 显式过滤。
+5. **全局平台表**：Nexmux 业务表为平台级全局表，实体继承 Comlino 全局基类（`BaseEntity`/`AuditableEntity`），**不声明** `tenant_id`/`workspace_id`/`project_id` 作用域字段；路由使用 `dataScope: { require: 'none', reason }` + `globalRepository` 显式过滤。未来如需多租户，再显式改用相应作用域基类并走 `ScopeAccessHandler`/`VerifiedDataScope` 评估，不在全局表上预留作用域字段。
 
 ### 1.2 关键建模决策与理由（设计问答）
 
@@ -106,13 +106,16 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 | 主键 | **业务命名主键**，禁止裸 `id`：每个实体声明 `<entity>_id`（如 `provider_id`、`route_id`、`app_key_id`）；类型 `varchar(32)`（`FIELD_LENGTH.id`）；值为 `<3 位前缀>_<12 位 Base36 Snowflake>`（生成 16 位），每个实体覆写唯一 3 位 `static idPrefix()`（`prv_` provider、`pcr_` provider_credential、`pmd_` provider_model、`pbr_` price_book、`rte_` route、`rts_` route_version、`clt_` client、`cak_` client_app_key、`ctp_` client_template、`rlg_` request_log、`mag_` metric_aggregate、`lmc_` limit_counter、`alr_` alert_rule、`ale_` alert_event、`pin_` plugin_instance） |
 | 外键/引用 | 引用列使用 `<entity>_id` 命名，`varchar(32)`，按查询需要建索引；使用应用层逻辑关联（不建物理 FOREIGN KEY），删除/停用前服务层校验引用 |
 | 业务编码 | `nm_provider.code`、`nm_route.code`、`nm_route.alias`、`nm_client.code`、`nm_client_template.code` 唯一索引；`nm_price_book` 以 `(code, version)` 唯一（`code` 全局唯一，版本共享 `price_domain/purpose`）；业务编码独立于主键 |
-| 时间 | `DATETIME(3)` UTC；`created_at/updated_at` 由实体基类维护；业务时间显式命名 |
-| 审计列 | 配置实体带 `created_by/updated_by/created_at/updated_at`；实际审计记录由框架 Audit 负责 |
+| 时间 | 逻辑 UTC 时间；方言映射：SQLite `datetime`、MySQL `datetime(3)`、PostgreSQL `timestamptz`；`created_at/updated_at` 由实体基类维护；业务时间显式命名 |
+| 布尔 | 逻辑布尔；方言映射：SQLite `integer(0/1)`、MySQL `tinyint(1)`、PostgreSQL `boolean` |
+| 审计列 | 配置实体带 `created_by/updated_by/created_at/updated_at`（由可信上下文写入）；实际审计记录由框架 Audit 负责 |
 | 金额/Token | 金额 `DECIMAL(20,8)` + `currency`；Token `BIGINT`；延迟 `INT` 毫秒；Decimal.js 计算 |
 | 字符串长度 | **只能是 2 的幂**（`8/16/32/64/128/256/512/1024`；即 `FIELD_LENGTH`），不使用 40/80/160 等任意长度；主键/外键固定 32 |
-| 状态/枚举 | 短稳定字符串枚举；业务错误码在 `domain/status` 定义，与持久化状态分离 |
-| JSON | MySQL `JSON` / SQLite `TEXT`（应用层统一序列化）；Zod 校验 + `schema_version` |
-| 删除 | 有引用对象优先停用；删除前服务层校验引用；影响运行时的写入触发配置快照重建（不设全局配置修订号/表） |
+| 状态/枚举 | 短稳定字符串枚举；业务错误码在 `domain/status` 定义（`defineCodes`），与持久化状态分离 |
+| JSON | 逻辑 JSON；方言映射：SQLite `TEXT`、MySQL `JSON`、PostgreSQL `jsonb`（应用层统一序列化）；Zod 校验 + `schema_version` |
+| 索引命名 | 遵守各方言长度上限（MySQL 64、PostgreSQL 63），不冲突；全文/引擎特有特性不使用 |
+| 删除 | 不做通用 `deleted_at` 软删除列：有引用对象优先停用（业务状态 `DISABLED`），删除前服务层校验引用，确认无引用后物理删除并写框架审计；影响运行时的写入触发配置快照重建/失效（不设全局配置修订号/表） |
+| 并发控制 | 配置实体使用 `updated_at` 比较条件更新（`UPDATE ... WHERE <id> = ? AND updated_at = ?`，影响 0 行返回 409 `RESOURCE.VERSION_CONFLICT`）；`nm_route_version.version`/`nm_price_book.version` 是业务版本号，不充当并发锁；事务内多步写入整体回滚 |
 
 ### 1.4 复用 Comlino 基础框架（不建表、不定义实体/接口）
 
@@ -191,7 +194,7 @@ erDiagram
 | `health_checked_at` / `models_synced_at` | datetime(3) | | 健康检查/目录同步时间 |
 | `source_template` | varchar(64) | | 来源供应商库模板 code（模板由供应商插件提供，仅逻辑引用，不建并列表） |
 | `advanced_json` | json | | 高级配置：协议能力、默认参数、路由容错、限额费用、请求头/透传/UA、代理/隐私脱敏、订阅授权选项等 |
-| `tenant_id` / `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(32)/varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用 |
+| `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用（受信上下文赋值；全局表无 tenant_id 作用域列） |
 
 索引：`uk_provider_code(code)`、`idx_provider_status(status)`、`idx_provider_category(category)`。
 
@@ -282,7 +285,7 @@ erDiagram
 | `current_route_version_id` | varchar(32) | 逻辑 FK | 当前发布版本 id（`nm_route_version.route_version_id`） |
 | `published_at` / `published_by` | datetime(3)/varchar(64) | | 最近发布 |
 | `has_unpublished_changes` | tinyint(1) | | 草稿与发布版本差异标记 |
-| `tenant_id` / `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(32)/varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用 |
+| `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用（受信上下文赋值；全局表无 tenant_id 作用域列） |
 
 索引：`uk_route_code(code)`、`uk_route_alias(alias)`、`idx_route_status(status)`。
 > 路由成员/规则等全部随路由配置整体读写并进配置版本，不单独建 `route_member`/`route_rule` 表；成员引用校验（`providerModelId` 存在且启用）由服务层读取路由配置/快照完成。
@@ -323,7 +326,7 @@ erDiagram
 | `expires_at` | datetime(3) | | 有效期（NULL 长期） |
 | `client_template_id` | varchar(32) | 逻辑 FK | 来源模板（可选） |
 | `last_used_at` | datetime(3) | | 最近调用时间 |
-| `tenant_id` / `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(32)/varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用 |
+| `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用（受信上下文赋值；全局表无 tenant_id 作用域列） |
 
 索引：`uk_client_code(code)`、`idx_client_status(status)`。
 > 路由授权与配额/限流规则属于网关配置数据，随网关整体保存在 `config_json`（规则带内部业务 id 供快照/审计/指标使用）；写操作提交框架审计并触发配置快照刷新；不单独建 `client_policy_rule`/`client_route_grant` 表。配额/限流用量窗口不存配置：单实例在进程内内存维护，多实例使用 `nm_limit_counter` 共享计数（过期清理，不作为配置/历史账单）。
@@ -429,7 +432,7 @@ erDiagram
 | `expires_at` | datetime(3) | INDEX；窗口过期时间，过期行由清理任务物理删除 |
 | `updated_at` | datetime(3) | 最后更新 |
 
-唯一索引：`uk_limit_counter_key(counter_key)`；清理索引：`idx_limit_counter_expires(expires_at)`。仅在多实例共享限流/配额时启用；单实例默认进程内内存计数，不写此表。原子累加/预扣通过单条条件 UPSERT（`used = used + delta`）保证并发安全；不存规则定义、不做长期报表（报表走 `nm_request_log`/`nm_metric_aggregate`）。SQLite 单机场景仅单进程访问，也无需该表；多实例共享数据库（MySQL）时生效。
+唯一索引：`uk_limit_counter_key(counter_key)`；清理索引：`idx_limit_counter_expires(expires_at)`。仅在多实例共享限流/配额时启用；单实例默认进程内内存计数，不写此表。原子累加/预扣通过单条条件 UPSERT（`used = used + delta`）保证并发安全；不存规则定义、不做长期报表（报表走 `nm_request_log`/`nm_metric_aggregate`）。SQLite 本地 dev 单机场景仅单进程访问，也无需该表；多实例共享数据库（MySQL/PostgreSQL）时生效。
 
 ### 4.6 监控告警域
 
@@ -447,7 +450,7 @@ erDiagram
 | `severity` | varchar(16) | | 严重级别 |
 | `enabled` | tinyint(1) | | 是否启用 |
 | `notify_channels_json` | json | | 通知渠道配置 |
-| `tenant_id` / `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(32)/varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用 |
+| `created_by` / `updated_by` / `created_at` / `updated_at` | varchar(64)/varchar(64)/datetime(3)/datetime(3) | | 通用（受信上下文赋值；全局表无 tenant_id 作用域列） |
 
 #### `nm_alert_event`
 
@@ -472,19 +475,21 @@ erDiagram
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `plugin_instance_id` | varchar(32) PK | 插件实例主键（前缀 `pin_`） |
-| `plugin_id` | varchar(128) | 插件/扩展 id（如 `nexmux.plugin.privacy-search`）；与 `instance_key` 联合唯一 |
+| `plugin_id` | varchar(128) | 插件业务 id（如 `privacy-search`，manifest `id`）；与 `instance_key` 联合唯一 |
+| `plugin_version` | varchar(32) | 已安装插件版本（与 `plugin-lock` 对齐；诊断/漂移检测） |
+| `artifact_digest` | varchar(128) | 已安装插件制品摘要（sha256；多节点一致性校验，不含密钥） |
 | `instance_key` | varchar(64) | 实例键（默认 `default`；多供应商账号/多连接时区分） |
 | `display_name` | varchar(128) | 实例展示名/账号标签 |
 | `status` | varchar(16) | `INSTALLED`/`NEEDS_CONFIG`/`NEEDS_AUTH`/`AUTHORIZING`/`READY`/`ERROR`/`DISABLED` |
-| `config_json` | json | 非敏感设置表单值（`setup`/`config` 非 secret 字段，按插件 `configSchema` JSON Schema 校验） |
+| `config_json` | json | 非敏感设置表单值（`setup`/`config` 非 secret 字段，按插件 manifest 的 `configSchema` 标准 Schema（JSON Schema 语义、YAML 表达）校验） |
 | `secret_refs_json` | json | 密钥/令牌引用与提示（`{ "apiKey": { "secretId": "...", "hint": "****abcd" } }`），不存明文 |
 | `secret_cipher_json` | json | 可选：无外部 SecretStore 时加密后的密钥密文（AES-256-GCM） |
-| `auth_json` | json | 授权状态：`type`/`status`/`account`/`scopes`/`expiresAt`/`lastRefreshedAt`/`error`（不含明文 token/refreshToken） |
+| `auth_json` | json | 授权状态：`type`/`status`/`account`/`scopes`/`expiresAt`/`lastRefreshedAt`/`error`（不含明文 token/refreshToken）；可含 `pendingAuth`（一次性/带 TTL 的 OAuth state 摘要、nonce、加密 PKCE verifier、过期时间，回调后消费清除；多实例共享 DB 一致） |
 | `last_error` | varchar(512) | 最近配置/授权/校验错误摘要（脱敏） |
 | `installed_at` / `configured_at` / `authorized_at` / `updated_at` | datetime(3) | 生命周期时间 |
 | `updated_by` | varchar(64) | 最近操作者 |
 
-索引：`uk_plugin_instance(plugin_id, instance_key)`、`idx_plugin_instance_status(status)`。唯一插件通用运行时表：配置、secret 引用、授权状态统一管理，避免插件各自建配置/授权表；插件业务数据表按需由插件迁移（确需时评审）。
+索引：`uk_plugin_instance(plugin_id, instance_key)`、`idx_plugin_instance_status(status)`、`idx_plugin_instance_version(plugin_id, plugin_version)`。唯一插件通用运行时表：配置、secret 引用、授权状态统一管理，避免插件各自建配置/授权表；插件业务数据表按需由插件迁移（确需时评审）。
 
 ### 4.8 框架 Settings（不建 Nexmux 表）
 
@@ -492,7 +497,7 @@ erDiagram
 
 | 设置 Key（示例） | 内容 | 使用方 |
 | --- | --- | --- |
-| `nexmux.service`（或 `nexmux.service.*` 分组键） | 平台服务设置：timezone、language、displayName、currency、currencyDecimals、tokenDisplay、dateFormat、timeFormat、logContentPolicy、logRetentionDays、defaultRequestTimeoutMs、upstreamConnectTimeoutMs、debugEnabled、debugDailyQuota 等（Zod 校验） | Console 设置页、Runtime 配置快照（超时/日志策略/币种等） |
+| `nexmux.service`（或 `nexmux.service.*` 分组键） | 平台服务设置：timezone、language、displayName、currency、currencyDecimals、tokenDisplay、dateFormat、timeFormat、logContentPolicy、logRetentionDays（默认 30，≥1）、detailLogRetentionDays（默认 7，1~90，本地明细最大归档清理天数）、liveMonitorMode（默认 `MEMORY_FIRST`，枚举 `MEMORY_FIRST`/`DATABASE_ONLY`）、defaultRequestTimeoutMs、upstreamConnectTimeoutMs、debugEnabled、debugDailyQuota 等（Zod/设置 schema 校验，范围与 04 端点一致） | Console 设置页、Runtime 配置快照（超时/日志策略/实时监控模式/币种等） |
 | `nexmux.appearance` | 外观与导航配置（Pactor Appearance：schemaVersion、appearance.colorMode/theme/density/font、navigation 配置等） | 外观设置页、Console 壳/Pactor 运行时 |
 
 - 修改设置通过框架 Settings API/服务提交框架审计；影响运行时行为的设置变更触发配置快照重建（`snapshotHash` 变化，Runtime 按 hash 刷新）。
@@ -593,15 +598,16 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 
 - 热索引：列表过滤（时间 + status/gateway/model/provider/route）、会话维度、日志详情（request_id/trace_id）。
 - 大表：`nm_request_log` 按月分区/归档（不存正文大字段）；Runtime 本地明细日志由独立定时任务 `detail-log-cleanup` 按 `detailLogRetentionDays` 清理；`nm_metric_aggregate` 维度×时间桶长期保留（分钟/小时桶按策略归档）；`nm_provider_model`/`nm_client_app_key` 数据量小。
-- JSON 不建索引（保持 SQLite/MySQL 双引擎一致）；需要过滤/排序/聚合的字段保持标量列；统计走 `nm_metric_aggregate`。
-- 写入模式：请求完成批量写入 `nm_request_log`（`request_id` 幂等 upsert）；`FULL` 时异步写 Runtime 本地明细日志文件并把来源引用写入 `detail_ref_json`；聚合任务批量 upsert `nm_metric_aggregate`；单实例配额/限流窗口状态在进程内存；多实例共享计数写 `nm_limit_counter`（带过期时间，由清理任务删除）；规则定义仍只在配置中，不落历史账单表。
+- JSON 不建索引（保持 SQLite/MySQL/PostgreSQL 三方言一致；PostgreSQL `jsonb` 同样不建 JSON 路径索引）；需要过滤/排序/聚合的字段保持标量列；统计走 `nm_metric_aggregate`。
+- 写入模式：请求完成批量写入 `nm_request_log`（`request_id` 幂等 upsert）；`FULL` 时异步写 Runtime 本地明细日志文件并把来源引用写入 `detail_ref_json`；聚合任务批量 upsert `nm_metric_aggregate`；单实例配额/限流窗口状态在进程内存（不写 `nm_limit_counter`）；多实例共享计数写 `nm_limit_counter`（`expires_at < now` 的过期行由 `retention-cleanup` 分批条件删除，`quota-counter-reconcile` 从 `nm_request_log` 重算/修复）；规则定义仍只在配置中，不落历史账单表；`nm_plugin_instance.auth_json.pendingAuth` 过期条目由 `retention-cleanup` 清理。
 
-## 8. 双引擎迁移与兼容（SQLite 单机/快速启动 + MySQL 多实例生产）
+## 8. 三方言迁移与兼容（SQLite 本地/快速启动 + MySQL/PostgreSQL 测试与生产）
 
-- 迁移目录：`packages/nm-core/migrations/{sqlite,mysql}/`；一版本双引擎同步；不手改已发布迁移；迁移由部署流程 `comlino db migrate` 独立执行，不在应用启动时建表。
-- 环境分工：**单机/快速启动/开发测试使用嵌入式 SQLite 文件**（单进程、零外部依赖；当前第一阶段为 SQLite 基线 + Mock）；**多实例/正式生产使用 MySQL**（多副本共享、容量与运维标准）；SQLite 仅支持单进程访问，多实例共享限流计数需 MySQL。不引入 PostgreSQL。
-- 差异处理：JSON 列类型（MySQL `JSON` / SQLite `TEXT`）、大整数/`DECIMAL`、唯一索引与索引名前缀、时间精度；避免引擎特有生成列/部分索引/存储过程，复杂约束在应用层 + 测试保证；SQL 写法以双引擎均可运行且语义一致为准。
-- 测试：SQLite 内存/临时文件跑全部仓储/迁移测试；CI 用 MySQL 容器验证迁移与关键查询；每个迁移提供双引擎变更与回滚说明（不可逆须标注）。
+- 迁移目录：`packages/nm-core/migrations/{sqlite,mysql,postgresql}/`（三方言脚本必须齐全，共享统一 logical migration id 与变更意图；SQL 按方言分别实现，不要求文本相同）；`nm-core` 通过扩展贡献（`persistence.migrations` / `contributions`）把迁移注册给 `comlino db migrate`，执行记录写入 `cm_extension_migration(extension_id, migration_id, dialect, checksum, status, applied_at)`；不手改已发布迁移，修正需追加新迁移；校验和不可变，MySQL DDL 部分失败标记 `DIRTY` 不盲目重试。
+- 框架默认 schema（Comlino Console/Portal 自带）走 `schemas/database/latest` 与 `schemas/database/versions/<YYYY-MM-DD>_<NN>-<slug>/` 的带校验和日期版本；**Nexmux 业务表迁移属于扩展迁移，不放 `schemas/database/versions` 也不与框架默认 schema 混用**。
+- 环境分工：**本地开发/原型（dev profile）/单机快速体验使用嵌入式 SQLite 文件**（单进程、零外部依赖；当前第一阶段为 SQLite 基线 + Mock）；**测试、多实例与正式生产使用 MySQL（推荐）或 PostgreSQL**（共享数据库、容量与运维标准；Comlino 配置生产守卫拒绝 SQLite 用于 `test`/`prod` profile）；SQLite 仅支持单进程访问，多实例共享限流计数与 session 必须使用 MySQL/PostgreSQL。从 SQLite 切换到 MySQL/PostgreSQL 不是只改配置：需要新建库、执行三方言迁移，如需保留数据使用独立数据迁移工具导入并验证，不是 ORM 自动切换。
+- 方言差异处理（贯穿实体、迁移与查询）：JSON（SQLite `TEXT` / MySQL `JSON` / PostgreSQL `jsonb`）、时间（SQLite `datetime` / MySQL `datetime(3)` / PostgreSQL `timestamptz`）、布尔（SQLite integer / MySQL `tinyint(1)` / PostgreSQL `boolean`）、大整数/`DECIMAL`、唯一索引与索引名长度前缀（MySQL 64 / PostgreSQL 63）、事务/DDL 原子性差异；避免引擎特有生成列/部分索引/存储过程，复杂约束在应用层 + 测试保证；SQL 写法以三方言均可运行且语义一致为准。
+- 测试：SQLite 内存/临时文件跑全部仓储/迁移/契约测试；`schema` 目录测试校验三方言迁移文件/manifest/索引/长度/命名；CI 在有 MySQL/PostgreSQL 环境时运行真实迁移与关键查询测试（如 `COMLINO_TEST_MYSQL_URL`、`COMLINO_TEST_POSTGRES_URL`）；未运行 live 方言测试必须报告 `skipped/unverified`，不得声称已验证；每个迁移提供三方言变更与回滚说明（不可逆须标注）。
 
 ## 9. 第一阶段 Mock 数据映射
 

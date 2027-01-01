@@ -45,7 +45,7 @@
   - `nexmux.console.client-template:view` / `client-template:manage`
   - `nexmux.console.ops:view` / `nexmux.console.debug:invoke`
   - `nexmux.console.settings:manage`
-  - `nexmux.console.audit:view`
+  - `nexmux.console.audit:view`（第一阶段页面兼容；目标阶段审计/登录日志页面使用 Comlino 框架资源码，不再以此扩展新权限）
 - 目标补充资源码（需同步资源目录与后端端点/页面 `access`）：
   - `nexmux.console.monitor:view`（路由监控/实时看板/实时流水/规则）
   - `nexmux.console.usage:view`（用量/成本/可用性/会话）
@@ -53,7 +53,9 @@
   - 用户/角色/登录日志/审计页面直接使用 Comlino 框架资源码（如 `admin.iam.user:*`、`admin.iam.role:*`、框架审计资源等），**不新增** `nexmux.console.iam:*` 等重复资源码
   - `nexmux.console.appearance:manage`（外观配置；如全局设置可归 settings:manage）
   - `nexmux.console.logs:view`（调用日志/登录日志/访问日志，细分为 `ops:view` / `audit:view` 也可）
-  - `nexmux.console.plugins:view` / `plugins:manage`（插件诊断/配置，如提供页面）
+  - `nexmux.console.plugin:view` / `nexmux.console.plugin:manage`（插件中心查看/安装/配置/授权/启停/诊断）
+  - `nexmux.console.tool:view` / `nexmux.console.tool:invoke`（工具目录查看/控制台工具调用；不按插件动态生成资源码，Comlino 资源目录启动期冻结）
+  - `nexmux.console.internal:read` / `nexmux.runtime.internal:read`（内部接口专用 service 资源码，仅授予服务主体，不下发给用户角色）
 
 ### 3.2 四层鉴权
 
@@ -64,14 +66,14 @@
 | 3. 节点过滤（页面内部） | 页面 YAML 节点 `access` / 字段策略 | 按钮/操作/敏感字段不下发给无权用户（仅影响展示，不替代 API 校验） | 节点隐藏/脱敏 |
 | 4. 菜单过滤（导航） | `apps/console`（当前第一阶段过渡壳 `apps/shell`）sitemap/menu 按会话资源过滤 | 决定入口是否显示 | 菜单隐藏（不替代页面/API 校验） |
 
-- 当前第一阶段页面多为 `access: { type: 'public' }`（Mock），生产阶段必须逐一改为 `resource` 并声明对应资源码；后端端点同样从 `public` 迁移为 `resource`（或 `authenticated` 内部接口），并补充访问校验测试。
+- 当前第一阶段页面多为 `access: { type: 'public' }`（Mock），生产阶段必须逐一改为 `resource` 并声明对应资源码（显式页面 `authenticated` 未实现；缺省 `access` 即私有/需登录）；管理面后端端点从 `public` 迁移为 `resource`，内部接口使用 `internal`（service 主体 + 资源码 + 网络策略），`authenticated` 仅表示已登录、不用于业务授权；补充访问校验测试。
 - **权限矩阵测试**：为每端点/页面定义最小角色（viewer/operator/admin）测试：未登录 401、无资源 403、有资源成功、越权字段/动作拒绝；契约测试应断言每个受保护页面/端点确有 access 声明。
 
 ### 3.3 数据域与作用域
 
-- Nexmux 业务表为平台全局表（`tenant_id=''`/平台范围），路由声明 `dataScope: { require: 'none', reason: 'Nexmux platform global tables' }` 并使用 `globalRepository` 显式过滤；不使用 Comlino tenant scope 作为安全边界（产品当前为单平台/单租户形态，未来多租户需独立评估）。
+- Nexmux 业务表为平台全局表（实体继承 `BaseEntity`/`AuditableEntity` 全局基类，不声明 `tenant_id`/`workspace_id`/`project_id` 作用域列），路由声明 `dataScope: { require: 'none', reason: 'Nexmux platform global tables' }` 并使用 `globalRepository` 显式过滤；不使用 Comlino tenant scope 作为安全边界（产品当前为单平台/单租户形态，未来多租户需独立评估并改用作用域实体基类与 `ScopeAccessHandler`/`VerifiedDataScope`）。
 - 管理面资源授权使用 Admin realm 的 `system`/平台 scope（Comlino 规范，admin realm 接受 system/platform 等）；客户端不能通过 query/body 指定 scope/tenant 绕过（服务端从会话推导）。
-- 服务/内部接口（Runtime↔Console 内部快照/遥测读取）使用 `service`/`internal` 访问级别与网络隔离/服务身份，不暴露公网。
+- 服务/内部接口（Runtime↔Console 内部快照/遥测读取）使用 `internal` 访问级别（service 主体 + 资源码 `nexmux.console.internal:read` / `nexmux.runtime.internal:read` + 网络策略），不暴露公网；内部接口清单、超时与失败降级见 [04 §2.9](./04-api-and-interface-design.md)。
 
 ## 4. 运行时认证与 AppKey 管理
 
@@ -96,8 +98,8 @@
 ### 4.3 插件配置、设置与授权凭据安全
 
 - 插件安装后初始化（`setup`）与授权（`auth`）通过插件中心/详情页完成：`secret` 字段只写入、不回显明文（仅显示已配置/掩码）；非敏感配置存 `nm_plugin_instance.config_json`，密钥/Token 加密存框架 SecretStore（或加密列），`nm_plugin_instance` 仅存引用/元数据（`auth_json` 不含明文 Token）。
-- OAuth2 授权码流程必须使用 `state`（一次性、绑会话/实例、过期校验）+ PKCE（推荐 S256）+ 固定回调路由白名单（防开放重定向）；设备码流程限制轮询频率/超时；Token 刷新/吊销/过期状态由 SDK/受控服务处理，插件业务代码只拿到受控令牌句柄，不能读取明文刷新令牌。
-- 授权/配置变更、授权失败、断开授权写框架审计；配置/密钥不进入日志、Trace、错误响应、监控标签；插件页面/插槽组件受资源码（`nexmux.plugin.<id>:view/invoke/manage`）与错误边界约束，不能读取其他插件/宿主秘密。
+- OAuth2 授权码流程必须使用一次性签名 `state`（绑定操作者/实例、过期校验）+ PKCE（S256）+ 固定回调路由白名单（防开放重定向）；state 摘要/nonce 与加密 PKCE verifier 临时存 `nm_plugin_instance.auth_json.pendingAuth`（TTL 10 分钟、每实例仅一个进行中流程、共享 DB 支持多实例；回调事务性消费后清除，过期由 `retention-cleanup` 清理）；设备码流程限制轮询频率/超时；Token 刷新/吊销/过期状态由宿主/受控服务处理，插件业务代码只拿到受控令牌句柄，不能读取明文刷新令牌。
+- 授权/配置变更、授权失败、断开授权写框架审计；配置/密钥不进入日志、Trace、错误响应、监控标签；插件 UI/页面/插槽为 v2 规划（v1 不接受 `ui` 字段）；插件管理/工具调用受宿主固定资源码（`nexmux.console.plugin:view/manage`、`nexmux.console.tool:view/invoke`）控制，不能读取其他插件/宿主秘密。
 - 插件安装来源（npm/git/tgz）需管理员权限；生产开启签名/lock 校验；私有 registry/git 凭据不落插件配置；插件配置 schema 校验失败/授权失败时保持 `ERROR/NEEDS_*` 状态并显示脱敏诊断，不静默启用。
 
 ## 5. 数据安全与隐私
@@ -142,7 +144,7 @@
 | 提示/响应数据泄露 | 完整日志被越权查看/导出/日志平台暴露 | 默认仅元数据、完整保存需确认审计、字段级权限/脱敏、日志平台访问控制与加密 |
 | 时序/枚举 | AppKey/Key 校验时间差、错误差异 | HMAC + 常量时间比较、统一错误文案、限速 |
 | 注入/DoS | 超大 body、超长消息、正则 ReDoS、慢流 | 体积/长度限制、正则约束与超时、并发/限流/队列、超时断开、心跳/空闲清理 |
-| 插件滥用 | 插件读取密钥/篡改计费/拖慢请求 | 受信插件审核/签名、hook 超时/熔断/只读契约、Observer 异步有界、pricing 只决定单价、日志审计；不接受不可信远程动态加载 |
+| 插件滥用 | 插件读取密钥/篡改计费/拖慢请求 | 受信插件审核/签名、`config/plugins.lock.yaml` 摘要/targets 校验、hook 超时/熔断/只读契约、Observer 异步有界、pricing 只决定单价、日志审计；不接受不可信远程动态加载；插件代码不热替换 |
 | 配置漂移/未授权修改 | 绕过审批改配置 | 框架审计 + 资源权限；快照以 `snapshotHash` 校验/诊断漂移；变更可追溯、按业务版本回滚 |
 | 供应链 | 恶意依赖/扩展制品 | lockfile/依赖审计、扩展签名/lock digest 校验、生产禁止 unsigned、最小依赖 |
 

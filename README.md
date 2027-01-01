@@ -37,7 +37,7 @@ apps/shell ──▶ @nexmux/nm-console ──┐
 ```
 
 - `nm-console` 与 `nm-runtime` 互不依赖、互不 import；`nm-core` 不依赖 HTTP/UI。
-- `apps/shell` 是唯一组合根；现阶段单壳同时集成 console 与 runtime，后续按方案拆分双壳，业务包不改动。
+- `apps/shell` 是当前第一阶段唯一组合根；目标阶段拆分为 `apps/console`（管理面，可选内嵌 runtime）与 `apps/gateway`（超轻量数据面壳），业务包不改动（见 `docs/tech-design/01`、`03`）。
 - 不复制、不 fork Comlino 源码；以发布后的 `@comlino/*` 版本依赖接入。
 - 技术基线：TypeScript strict ESM、Node 22 LTS、pnpm 11、Cordis + Fastify + MikroORM、Pactor。
 

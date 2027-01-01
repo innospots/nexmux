@@ -9,7 +9,7 @@
 ## 1. 目标与范围
 
 1. 为 **概览（Dashboard）**、**路由监控（实时 + 历史）**、**调用日志**、**用量分析**、**可用性监控** 提供统一指标、Trace、事件与健康数据。
-2. 以【Prometheus 指标（prom-client） + 实时滑动窗口（HdrHistogramJS） + Pino 结构化日志 + OpenTelemetry 兼容 Trace】为核心，满足：
+2. 以【Prometheus 指标（prom-client） + 基于 `nm_request_log` 的实时聚合查询 + Pino 结构化日志 + OpenTelemetry 兼容 Trace】为核心，满足：
    - 实时看板：每 3 秒可读的 RPM、成功率、P95 延迟、吞吐趋势、路由执行状态与实时流水；
    - 历史分析：按天/小时聚合的请求量、Token、成本、成功率、Failover；
    - 告警与排障：熔断/限流拒单、队列积压、上游错误、配置快照不一致；
@@ -25,19 +25,22 @@
   HTTP /v1/** ──▶│ RequestContext (requestId, traceparent, routeVersionId)            │
                  │   │                                                            │
                  │   ├─ metrics: prom-client counters/histograms (内置 Registry)   │
-                 │   ├─ timers: HdrHistogramJS rolling window (1s/5s/60s)          │
-                 │   ├─ live ring: 60s buckets(5s) + route live stats + event ring │
+                 │   ├─ timers: HdrHistogramJS rolling window (可选内部诊断)        │
                  │   ├─ spans: OTel API (noop / OTLP exporter)                     │
                  │   └─ events: UsageRow / Attempt / RouteDecision / Billing       │
                  └───────┬──────────────────────────────┬──────────────────────────┘
-                         │ /metrics (Prometheus scrape) │ 共享查询服务 / IPC / Redis
+                         │ /metrics (Prometheus scrape) │ 异步批量写库（Writer）
                          ▼                              ▼
-              Prometheus / OTLP collector        nm-console /api/d/route-monitor-live
+              Prometheus / OTLP collector        MySQL: nm_request_log / nm_metric_aggregate
+                                                       │
+                                                       ▼
+                                              nm-console 查询 API
+                                              /api/d/route-monitor-live（直接查 nm_request_log 最近窗口聚合）
                                                        │
                 ┌──────────────────────────────────────┼────────────────────────────┐
                 ▼                                      ▼                            ▼
           概览看板 / 用量页                      路由监控实时看板              调用日志 / 可用性
-       （nm_metric_aggregate 历史）           （LiveSnapshot / SSE 或轮询）        （nm_request_log / decision）
+       （nm_metric_aggregate 历史）           （DB 最近窗口聚合 / SSE 或轮询）      （nm_request_log / decision）
 ```
 
 ### 2.1 组件职责
@@ -45,11 +48,11 @@
 | 组件 | 包/目录 | 职责 |
 | --- | --- | --- |
 | Metrics Registry | `nm-runtime/src/telemetry/metrics.ts` | 定义并使用 prom-client 指标（Counter/Gauge/Histogram）、默认标签约束、`/metrics` 输出；进程内单例 Registry |
-| Rolling Histogram | `nm-runtime/.../telemetry/histogram.ts` | HdrHistogramJS 记录延迟/TTFT/上游耗时，按时间窗（1s/5s/60s）滚动取 P50/P95/P99；用于实时看板与内部诊断 |
-| Live Buffer | `nm-runtime/.../telemetry/live-buffer.ts` | 内存环形缓冲：全局/路由/模型/供应商实时统计、5s 桶（12 个=60s）、最近 N 条执行事件；仅保留最近窗口，按时间清理 |
+| Rolling Histogram | `nm-runtime/.../telemetry/histogram.ts` | 可选：HdrHistogramJS 记录延迟/TTFT/上游耗时，用于 Runtime 进程内诊断/本地统计；**不是页面实时看板的数据源** |
+| 实时监控查询 | `nm-console` monitor feature + `nm-core` 仓储 | `/api/d/route-monitor-live` 直接查询中心库 `nm_request_log` 最近 60s/日期窗口聚合（summary/buckets/routes/events）；短 TTL 缓存可选，不依赖 Runtime 内存实时缓冲 |
 | Tracer | `nm-runtime/.../telemetry/tracing.ts` | W3C Trace Context 解析/注入；OTel API span（`gateway.request`、`route.resolve`、`policy.rate_limit`、`upstream.attempt` 等）；默认 noop，按部署启用 OTLP |
 | System Metrics | `nm-runtime/.../telemetry/system.ts`（可选） | `systeminformation` 采集 CPU/内存/网络/事件循环延迟，低频率（如 15s）更新 Gauge |
-| Event 查询 | `nm-console` + `nm-core` | 聚合 API `/api/d/route-monitor-live`、`/api/d/stats-*`、`/api/d/call-logs` 等；从 LiveSnapshot/聚合表读取 |
+| Event 查询 | `nm-console` + `nm-core` | 聚合 API `/api/d/route-monitor-live`、`/api/d/stats-*`、`/api/d/call-logs` 等；实时指标/流水直接聚合 `nm_request_log` 最近窗口，历史统计读 `nm_metric_aggregate`/`nm_request_log` |
 
 ## 3. 指标体系（Prometheus / prom-client）
 
@@ -94,14 +97,14 @@
 
 > 业务日志/错误事件中携带 `requestId` 关联；Prometheus 指标不包含请求级 id。成本监控指标仅用于趋势告警，对账/账单以 `nm_request_log` 成本标量 + `cost_json` 为准。
 
-### 3.3 HdrHistogramJS 滚动窗口
+### 3.3 HdrHistogramJS 滚动窗口（可选内部诊断）
 
-- 用途：Prometheus Histogram 是累积桶，难以在进程内快速得到「最近 60s 精确 P95」与实时看板。
-- 实现：
-  - 维护环形时间桶（例如 60 个 1s 桶或 12 个 5s 桶）；每个桶为一个 HdrHistogram（按需创建并定期归零/回收），记录延迟/TTFT/上游耗时样本（毫秒/微秒精度按 HdrHistogram 配置）。
-  - 快照查询：合并最近窗口桶（或按桶加权）计算 P50/P95/P99；结合 `prom-client` 的 Histogram 供 Prometheus 长期存储与 PromQL 聚合。
-  - 记录仅发生在请求完成/事件回调，O(1) 写入；高频下限制单桶精度（如 3 位有效数字）控制内存。
-- 阈值与校验：测试固定样本序列验证 P95 与直方图值；窗口滚动在测试中用可控时钟验证。
+- 用途：Prometheus Histogram 是累积桶，难以在进程内快速得到高精度分位数；HdrHistogramJS 仅作为 Runtime 进程内可选诊断能力（如本地调试/内部诊断），**页面实时看板的 P95 直接由 `nm_request_log` 最近窗口样本聚合（或历史读 `nm_metric_aggregate`）提供**，不依赖该内存窗口。
+- 实现（启用时）：
+  - 维护环形时间桶；每个桶为一个 HdrHistogram（按需创建并定期归零/回收），记录延迟/TTFT/上游耗时样本。
+  - 快照查询：合并最近窗口桶计算 P50/P95/P99；结合 `prom-client` Histogram 供 Prometheus 长期存储与 PromQL 聚合。
+  - 记录仅发生在请求完成/事件回调，O(1) 写入；高频下限制单桶精度控制内存。
+- 若未启用该可选功能，不影响任何监控页面/API；测试固定样本序列验证 P95/直方图，实时看板聚合由 DB 聚合测试覆盖。
 
 ### 3.4 Trace（OpenTelemetry 兼容）
 
@@ -121,7 +124,7 @@
 
 对应产品页面「观测 → 路由监控」与接口 `/api/d/route-monitor-live`。
 
-### 4.1 数据模型（运行时空快照）
+### 4.1 数据模型（实时监控快照）
 
 ```ts
 interface LiveSnapshot {
@@ -138,29 +141,26 @@ interface LiveSnapshot {
 
 > 当前第一阶段 `RouteLiveMonitor` 页面消费该结构；目标实现字段保持兼容、由真实遥测数据填充。
 
-### 4.2 采集来源
+### 4.2 采集来源与实时查询
 
 - 请求完成/失败/取消/流中断 → `RequestCompletedEvent`（见 08 文档）：
-  - 更新全局与路由内存窗口：`requests`、`errors`、延迟样本、TTFT、tokens；
-  - 更新 5s 桶（时间对齐到 epoch 5s 边界）：`requests/errors/latency`；
-  - 推入事件环（最近 N=200，按时间倒序；包含请求 ID、路由、模型、供应商、结果、延迟、TTFT、规则字段、步骤等）。
-- 决策事件（`RouteDecisionEvent`）：包含策略/规则信息（ruleCode/ruleName/ruleSummary/ruleDetail/steps、fallbackLabel、summary），供实时流水展示与决策回溯。
-- 定期清理：Croner/定时器每秒淘汰过期桶与事件（或查询时按时间过滤 + 环容量覆盖）。
-- 历史日期范围：`streamRanges` 的今天/昨天/日期桶计数与事件从 `nm_request_log`（按 `requested_at` 日期过滤/计数；事件规则与步骤取自 `trace_json.decision`，倒序限制 N 条）查询；目标由 `nm_metric_aggregate(DAY)` 提供计数。第一阶段 Mock 生成确定性数据。
+  - 异步批量写入 `nm_request_log`（标量列 + `trace_json`/`cost_json`/`usage_json`/`subject_json`/`detail_ref_json`）；
+  - `RouteDecisionEvent` 的策略/规则信息（ruleCode/ruleName/ruleSummary/ruleDetail/steps、fallbackLabel、summary）在请求执行时确定并持久化到 `nm_request_log.trace_json.decision`，不做事后推断。
+- **实时监控数据直接查询 `nm_request_log`**：
+  - 最近 60s 窗口（`requested_at` 索引/分区裁剪）：聚合 `summary`（RPM/成功率/P95/failover）、`buckets`（12×5s requests/errors/latency）、`routes`（按 `route_code` 聚合实时状态 + ConfigSnapshot 提供策略/规则/模型权重）、`events`（最近 N=200 条，规则/步骤取自 `trace_json.decision`）；
+  - 日期范围（`streamRange=YYYY-MM-DD`）：查询 `nm_request_log` 对应日期过滤/倒序 LIMIT N；日期胶囊计数来自 `nm_metric_aggregate(DAY)` 或 `nm_request_log` count；
+  - 不再维护/依赖 Runtime 进程内 LiveBuffer 事件环或 Redis Stream/中心 Collector 作为实时监控数据源；实时性由写入延迟（批量 Writer 约百毫秒级）+ 页面 3s 轮询决定。
+- 定期清理：`retention-cleanup` 清理过期 `nm_request_log`/`nm_metric_aggregate`；`detail-log-cleanup` 独立清理本地明细文件（见 07/08）。
 
 ### 4.3 查询服务（Console 侧）
 
 - **当前轮询模式**：`GET /api/d/route-monitor-live?streamRange=live|YYYY-MM-DD`
-  - 返回 `LiveSnapshot`；页面每 3 秒轮询、支持暂停/继续与立即刷新；`streamRange` 切换时立即请求；
-  - 单实例 Runtime 部署：Console 通过内部只读快照接口/共享内存（同进程时直接调用 Runtime 的 LiveTelemetry 服务）读取；独立部署时通过内部 HTTP/共享存储（Redis 快照键）读取。
+  - Console monitor feature 直接查询中心 DB（`nm_request_log` + 当前 ConfigSnapshot），返回 `LiveSnapshot`；页面每 3 秒轮询、支持暂停/继续与立即刷新；`streamRange` 切换时立即请求；
+  - 查询只扫最近 60s 或指定日期窗口，事件查询先按时间+limit 裁剪再解析 `trace_json.decision`；可按压测增加覆盖索引（如 `requested_at + route_code + status + latency_ms + failover`）；
+  - 查询结果可加短 TTL 缓存（建议 1~3s，按 `streamRange`/5s 桶/快照版本为 key）合并轮询压力；失效或不可用时回源数据库；缓存仅作性能优化，不是权威数据源。
 - **目标 SSE 模式（可选）**：`GET /api/d/route-monitor/stream`
-  - 服务端以 `text/event-stream` 推送 `snapshot` 事件（周期）与 `execution` 事件（增量）；心跳 `: ping`；页面断线重连；
-  - 传输仅改变推送方式，schema 与轮询一致；历史日期范围仍需 REST 查询。
-- **多实例聚合**：
-  - 方案 A（推荐第二/三阶段）：Redis（或中心 Collector）聚合各 Gateway 实例的 5s 桶/路由 stats/事件环（`XADD` 到 stream，保留最近 N；桶用 Hash 合并/滑动）；Console 从 Redis/中心服务读取汇总；
-  - 方案 B：Console 通过负载均衡逐个实例拉取 `/internal/live` 并聚合并缓存（实例多时复杂度高）；
-  - 方案 C：单 Gateway 实例阶段直接读进程内快照（当前第一阶段 mock 模拟此形态）。
-  - 多实例下事件 ID 含实例 ID 或 ULID 保序；时间以服务端 UTC 为准；聚合可能 1~3s 延迟，页面标注更新时间。
+  - 服务端周期执行同一 `nm_request_log` 查询以 `text/event-stream` 推送 `snapshot` 事件与增量；心跳 `: ping`；页面断线重连；schema 与轮询一致；历史日期范围仍需 REST 查询。
+- **多实例**：多副本 Gateway 共享中心 MySQL，Console 查询同一张 `nm_request_log` 即自然聚合所有实例数据；无需 Redis/PubSub/Collector。查询负载高时优先用短 TTL 缓存/只读副本/覆盖索引优化；数据时间以记录的 `requested_at`/`completed_at`（UTC）为准，响应 `generatedAt` 标注生成时间。
 
 ### 4.4 页面数据映射
 
@@ -239,8 +239,8 @@ interface LiveSnapshot {
 - **无阻塞**：指标记录为 O(1) 内存操作；直方图记录用线程/事件循环本地结构；Observer 事件通过有界队列异步处理，队列满丢弃并计数（`nexmux_observer_dropped_total`）。
 - **标签白名单与基数审计**：上线前检查每个指标 label 的取值集合（route/model/provider/client 数量可控；error_code 枚举；不把动态 ID 放标签）；Prometheus 侧配置 relabel/丢弃规则。
 - **采样**：Trace 采样率按环境配置；慢请求/错误可 100% 采样（tail sampling 由 OTel Collector 支持）；日志不采样关键错误但可对高频调试降低级别。
-- **性能预算**：单请求热路径监控开销目标 <2ms（不含上游）；`/metrics` 抓取 <100ms；实时快照查询 <20ms（内存）；3s 轮询接口响应 <200ms。
-- **测试**：指标名/标签单元测试；HdrHistogram P95/分桶测试；实时快照结构与时间窗口测试；Prometheus 抓取测试（注册表输出包含预期指标）；多实例聚合一致性/延迟测试。
+- **性能预算**：单请求热路径监控开销目标 <2ms（不含上游）；`/metrics` 抓取 <100ms；实时快照查询基于 DB 最近窗口聚合目标 P95 <500ms（命中短 TTL 缓存时 <50ms）；3s 轮询接口响应 <1s；高吞吐通过索引/只读副本/短缓存优化。
+- **测试**：指标名/标签单元测试；HdrHistogram P95/分桶测试；实时快照 DB 聚合口径/时间窗口/5s 桶对齐/流水事件测试（SQLite/MySQL 双引擎）；Prometheus 抓取测试；多实例共享 DB 时查看全部实例数据的一致性测试。
 - **部署**：Prometheus 抓取各 Gateway `/metrics` 与 Console `/metrics`；Grafana 看板展示请求量/延迟/错误/限流/熔断/队列/Token/成本/配置快照加载状态；告警经 Alertmanager 或内置告警规则转发。具体采集/聚合作业见 [08 文档](./08-data-collection-and-aggregation.md)。
 
 ## 8. 阶段落地
@@ -248,9 +248,9 @@ interface LiveSnapshot {
 | 阶段 | 监控实现 |
 | --- | --- |
 | 第一阶段（当前） | Mock `/api/d/route-monitor-live`、`/api/d/stats-*`、`/api/d/route-monitor` 提供页面数据；无真实 prom-client/HdrHistogram；页面已定型（实时看板/执行状态/流水/规则） |
-| 第二阶段 | `nm-runtime` 接入 prom-client/HdrHistogramJS/Pino/OTel API；`/metrics`、`/healthz`、`/readyz`；请求完成事件与基础计数器 |
-| 第三阶段 | 实时 LiveBuffer + `route-monitor-live` 真实数据；`nm_metric_aggregate` 聚合任务；Dashboard/用量/可用性改用聚合表；告警规则与通知；清理任务 |
-| 第四/五阶段 | 插件 Observer/Pricing 指标；多实例 Redis 聚合/SSE；Prometheus/Grafana 仪表与告警；基数/性能压测 |
+| 第二阶段 | `nm-runtime` 接入 prom-client/Pino/OTel API（HdrHistogramJS 可选）；`/metrics`、`/healthz`、`/readyz`；请求完成事件与基础计数器；`route-monitor-live` 直接查询 `nm_request_log` 最近窗口聚合真实数据（首批索引/查询） |
+| 第三阶段 | `nm_metric_aggregate` 聚合任务；Dashboard/用量/可用性改用聚合表；实时监控短 TTL 缓存与索引优化；告警规则与通知；`retention-cleanup`/`detail-log-cleanup` 清理任务 |
+| 第四/五阶段 | 插件 Observer/Pricing 指标；实时监控 SSE/只读副本/缓存性能优化；Prometheus/Grafana 仪表与告警；基数/性能压测 |
 
 ## 9. 关联文档
 

@@ -116,7 +116,7 @@ flowchart TB
 | Ops / 观测 | `nm-core` | RequestLog（标量 + usage/cost/trace/meta JSON + detailRef 来源引用）、MetricAggregate、AlertRule/Event；正文明细不落库（FULL 时 Runtime 本地明细日志文件，由独立清理任务按最大归档天数清理） | 查询/聚合/采集入口；明细按来源引用从 Runtime 本地存储按需拉取 |
 | Audit / IAM | **Comlino 基础框架**（不在 `nm-core` 重复定义） | Identity/User/Role/Grant/Binding/ResourceCatalog/LoginAudit/Audit | 框架 API/UI；Nexmux 仅注册资源码并调用框架审计服务提交业务事件 |
 | Settings | `nm-core` + 框架 Settings | 服务设置/外观设置复用 Comlino 框架 Settings 表与服务；不建自有设置表/配置修订表 | 设置读写（框架）、配置快照构建（内容 hash 标识） |
-| Runtime | `nm-runtime` | Gateway pipeline、ProtocolAdapter、StrategyExecutor、PolicyEngine、LiveTelemetry | `/v1/**`、内部插件 registry、实时指标快照 |
+| Runtime | `nm-runtime` | Gateway pipeline、ProtocolAdapter、StrategyExecutor、PolicyEngine、遥测采集（prom-client/可选 HdrHistogram 内部诊断） | `/v1/**`、内部插件 registry、指标/事件异步写入 |
 
 ## 3. 核心链路
 
@@ -157,7 +157,7 @@ Pactor 页面
   → 若失败且允许 Failover：下一候选（记录 RouteDecision / Attempt）
   → 收集 usage / 延迟 / TTFT / 状态 / 错误
   → 计费：PricingSnapshot → decimal.js 计算 cost / billed / margin
-  → 异步发布 UsageRow / RequestLog / Observer 事件 / 指标 / 实时事件环
+  → 异步发布 UsageRow / RequestLog / Observer 事件与指标（写库 Writer 批量写入 `nm_request_log`）
   → 返回响应（附带 x-nexmux-request-id、模型/用量头，流式含 [DONE]）
 ```
 
@@ -171,19 +171,16 @@ Pactor 页面
 
 ```text
 Runtime 请求完成/失败/切换
-  → LiveTelemetry（进程内）
-      ├─ 全局/路由/模型/供应商 1s~5s 滑动窗口（HdrHistogramJS：P50/P95/P99）
-      ├─ 最近 60s 吞吐桶（5s 桶：requests/errors/latency）
-      ├─ 事件环（最近 N=200 条 RouteDecision 事件，含 ruleName/ruleSummary/ruleDetail/steps）
-      └─ prom-client 指标（requests/duration/ttft/tokens/cost/...）
-  → 查询侧：
-      ├─ 当前阶段：`/api/d/route-monitor-live` 聚合返回 summary/buckets/routes/events/streamRanges
-      ├─ 目标：`/api/d/route-monitor/stream`（SSE）推送增量，或 `route-monitor-live` 每 3s 拉取
-      └─ 历史区间（今天/昨天/日期）→ `RequestLog`/`RouteDecision`/`MetricAggregate` 查询
+  → 异步批量写入中心库 nm_request_log（摘要/usage/cost/trace/detailRef；FULL 时写本地明细文件）
+  → prom-client 指标（/metrics 供 Prometheus 抓取/告警；HdrHistogramJS 可选内部诊断）
+  → 查询侧（Console 直接查询 DB）：
+      ├─ `/api/d/route-monitor-live`：查询 `nm_request_log` 最近 60s 窗口聚合并返回 summary/buckets/routes/events/streamRanges（短 TTL 缓存可选）
+      ├─ 目标：`/api/d/route-monitor/stream`（SSE）周期执行同一查询推送，或 `route-monitor-live` 每 3s 拉取
+      └─ 历史区间/日期流水（今天/昨天/日期）→ `nm_request_log` / `nm_metric_aggregate` 查询
   → 页面：实时看板（RPM/成功率/P95 + 60s 趋势）、路由执行状态（含查看规则）、实时流水（胶囊筛选）
 ```
 
-多实例时：第一阶段单 Runtime 实例直接读本地 ring；多实例通过共享 Redis Stream/PubSub 或中心 Collector 聚合，详见 [监控体系设计](./06-monitoring-design.md) 与 [数据采集与聚合](./08-data-collection-and-aggregation.md)。
+多实例时：多副本 Gateway 共享中心 MySQL，Console 直接聚合 `nm_request_log`（最近窗口/日期范围）即自然合并全部实例数据，无需 Runtime 内存实时缓冲/Redis Collector；高负载可加短 TTL 缓存/只读副本/覆盖索引，详见 [监控体系设计](./06-monitoring-design.md) 与 [数据采集与聚合](./08-data-collection-and-aggregation.md)。
 
 ## 4. 配置快照（Config Snapshot）机制
 
@@ -240,7 +237,7 @@ interface ConfigSnapshot {
 | --- | --- | --- |
 | 本地开发/测试 | 当前第一阶段：单进程过渡壳 `apps/shell`（Vite middleware + Fastify + SQLite 嵌入式数据库/Mock）；目标：`apps/console` + `apps/gateway` 两应用 | 开发测试环境统一使用嵌入式 SQLite（文件/内存）；当前第一阶段为 SQLite 基线 + Mock，便于调试 |
 | 生产最小部署 | `console` 1~N 副本 + `gateway` 1~N 副本 + MySQL | 正式环境数据库统一使用 MySQL；管理面无状态（session 存共享存储），网关无状态（配置快照内存，指标/日志外发） |
-| 多实例网关 | 多 gateway 副本 + 共享 MySQL + 可选 Redis | 限流/配额可用 Redis 共享；配置快照按 `snapshotHash` 条件拉取刷新；实时流水通过 Redis Stream/中心 Collector 汇总 |
+| 多实例网关 | 多 gateway 副本 + 共享 MySQL + 可选 Redis | 限流/配额可用 Redis 共享；配置快照按 `snapshotHash` 条件拉取刷新；实时监控/流水由 Console 直接查询共享 `nm_request_log` 聚合（短 TTL 缓存/只读副本可选） |
 
 ### 5.2 职责与状态
 

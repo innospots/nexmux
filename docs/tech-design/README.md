@@ -108,7 +108,7 @@
 | 扩展（Extension） | Comlino 不可变制品（tgz + lock），包含后端 Cordis Component、前端 Pactor Module、资源与配置声明 |
 | 插件（Plugin） | 在扩展内或独立扩展中通过 Cordis 服务注册到 `nm-core` 契约扩展点（provider-adapter、gateway-middleware 等） |
 | Observer | 请求完成后接收用量/成本/耗时事件的插件扩展点（异步、不可修改响应） |
-| Live Monitor | 路由监控实时看板的数据通道：内存环形缓冲 + 滑动窗口 + SSE/轮询查询 |
+| Live Monitor | 路由监控实时看板的数据通道：Console 直接查询 `nm_request_log` 最近窗口聚合（5s 桶/路由统计/最近流水）+ 短 TTL 缓存可选 + SSE/轮询查询 |
 | 管理面页面契约 | Pactor 页面 YAML 中 `dataSources` 与 `/api/d/**` 端点的映射约束，由 `contract.test.ts` 校验 |
 
 ## 7. 文档维护约定

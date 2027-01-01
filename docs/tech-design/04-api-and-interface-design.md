@@ -118,7 +118,7 @@
 | POST | `/api/d/routes/:code/rollback` | 回滚到历史版本 | 复制历史版本为新的 `nm_route_version`，保留历史；提交审计并触发快照刷新；`route:publish` |
 | POST | `/api/d/routes/:code/simulate` | 模拟路由/决策 | 输入样例请求摘要，返回匹配规则/候选/策略/预计命中的供应商模型（不实际调用上游） |
 | GET | `/api/d/routes/:code/versions` | 路由版本列表/详情 | 版本、状态、变更摘要、时间 |
-| GET | `/api/d/routes/:code/decisions` 或 `/api/d/route-monitor` | 路由决策/监控数据 | 实时数据见 2.5；历史决策读取 `nm_request_log.trace_json.decision` / 内存事件环 |
+| GET | `/api/d/routes/:code/decisions` 或 `/api/d/route-monitor` | 路由决策/监控数据 | 实时数据见 2.5；决策记录读写 `nm_request_log.trace_json.decision`（实时流水查最近 `nm_request_log` 记录） |
 | GET | `/api/d/route-templates`、`/api/d/route-smart-create`（POST `/api/d/ops/route-smart-create`） | 模板/智能创建 | 智能创建入参 `{ prompt, modelFamily, providerModelId? }`，返回草稿；需校验模型/供应商模型可用 |
 
 ### 2.4 网关（Client / Gateway）
@@ -145,7 +145,7 @@
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
 | GET | `/api/d/route-monitor` | 路由执行状态/历史汇总（保留第一阶段契约） | `start,end,route`；返回 `summary,groups,routes,focusRoute,focusDecisions,routeOptions,decisions`；目标由 `nm_request_log`/`nm_metric_aggregate` 聚合；历史决策读取 `nm_request_log.trace_json.decision` |
-| GET | `/api/d/route-monitor-live` | 实时路由监控快照 | query `streamRange=live|YYYY-MM-DD`；返回 `generatedAt,windowSeconds,streamRange,streamRanges,summary,buckets(12×5s),routes(实时状态+规则+模型权重),events(带规则/步骤)`；数据来自 Runtime LiveTelemetry + 历史 buckets；详见 06/08 |
+| GET | `/api/d/route-monitor-live` | 实时路由监控快照 | query `streamRange=live|YYYY-MM-DD`；返回 `generatedAt,windowSeconds,streamRange,streamRanges,summary,buckets(12×5s),routes(实时状态+规则+模型权重),events(带规则/步骤)`；直接查询 `nm_request_log` 最近 60s 窗口/日期范围聚合（短 TTL 缓存可选；日期计数用 `nm_metric_aggregate(DAY)`）；不依赖 Runtime 内存快照；详见 06/08 |
 | GET | `/api/d/route-monitor/stream`（目标） | 实时 SSE 推送（可选替代轮询） | `text/event-stream`；事件 `snapshot`/`event`/`heartbeat`；与轮询接口共享快照 schema |
 | GET | `/api/d/route-monitor/:routeCode/rules`（或直接随 live 返回） | 路由决策规则 | `strategy/strategySummary/decisionRules/models`；从快照读取 |
 | GET | `/api/d/call-logs` | 调用日志列表 | `start,end,status,gateway,model`（按 `model_family`）,`provider,route,pageNo,pageSize,email,appKey`；返回 `items,total,filteredText,retentionDays,detailRetentionDays`（数据库摘要留存 vs 本地明细最大归档天数） |

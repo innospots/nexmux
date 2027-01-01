@@ -213,8 +213,7 @@ packages/nm-runtime/
 │   ├── telemetry/
 │   │   ├── logger.ts                     # Pino 实例/redact/serializers
 │   │   ├── metrics.ts                    # prom-client 注册/指标定义
-│   │   ├── histogram.ts                  # HdrHistogramJS 滚动窗口
-│   │   ├── live-buffer.ts                # 实时监控内存环/5s 桶/事件环
+│   │   ├── histogram.ts                  # HdrHistogramJS 滚动窗口（可选内部诊断；页面实时看板由数据库聚合）
 │   │   ├── tracing.ts                    # OTel API 桥接/span 工具
 │   │   └── observer.ts                   # 有界队列 + ObserverRegistry 派发
 │   ├── jobs/                             # Croner：健康探测、指标聚合、清理、告警评估

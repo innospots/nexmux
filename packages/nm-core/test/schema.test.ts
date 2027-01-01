@@ -85,10 +85,35 @@ describe('nm-core migrations', () => {
   it('has no placeholder files and live MySQL/PostgreSQL suite is opt-in', () => {
     expect(existsSync(join(packageRoot, 'migrations', 'sqlite'))).toBe(true)
     const liveEnabled = Boolean(process.env.COMLINO_TEST_MYSQL_URL || process.env.COMLINO_TEST_POSTGRES_URL)
-    expect(liveEnabled).toBe(false)
-    // Live dialect tests are intentionally not executed by default; CI must report them as skipped/unverified.
-    expect(process.env.COMLINO_TEST_MYSQL_URL ?? 'unverified').toBe('unverified')
-    expect(process.env.COMLINO_TEST_POSTGRES_URL ?? 'unverified').toBe('unverified')
+    if (!liveEnabled) {
+      // Live dialect tests are skipped unless CI/local services provide connection URLs.
+      expect(process.env.COMLINO_TEST_MYSQL_URL ?? 'unverified').toBe('unverified')
+      expect(process.env.COMLINO_TEST_POSTGRES_URL ?? 'unverified').toBe('unverified')
+    } else {
+      expect(liveEnabled).toBe(true)
+    }
+  })
+
+  it('reviews dialect-specific SQL for incompatible constructs and required types', () => {
+    const mysql = readFileSync(join(packageRoot, 'migrations', 'mysql', '20270101_01_init_nm_schema.sql'), 'utf8')
+    const postgres = readFileSync(join(packageRoot, 'migrations', 'postgresql', '20270101_01_init_nm_schema.sql'), 'utf8')
+    const sqlite = readFileSync(join(packageRoot, 'migrations', 'sqlite', '20270101_01_init_nm_schema.sql'), 'utf8')
+    expect(mysql).toContain('ENGINE=InnoDB')
+    expect(mysql).toContain('JSON')
+    expect(mysql).toContain('DATETIME(3)')
+    expect(mysql).not.toContain('AUTOINCREMENT')
+    expect(mysql).not.toContain('TIMESTAMPTZ')
+    expect(postgres).toContain('JSONB')
+    expect(postgres).toContain('TIMESTAMPTZ(3)')
+    expect(postgres).toContain('BOOLEAN')
+    expect(postgres).not.toContain('ENGINE=')
+    expect(postgres).not.toContain('AUTOINCREMENT')
+    expect(sqlite).toContain('CREATE TABLE')
+    expect(sqlite).not.toContain('ENGINE=')
+    expect(sqlite).not.toContain('JSONB')
+    for (const sql of [mysql, postgres, sqlite]) {
+      expect(sql.match(/CREATE TABLE /g) ?? []).toHaveLength(15)
+    }
   })
 })
 

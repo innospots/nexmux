@@ -30,6 +30,35 @@ database:
 logging:
   level: info
   format: json
+  redact:
+    - 'api_key'
+    - '*.api_key'
+    - '*.*.api_key'
+    - 'secretCipher'
+    - '*.secretCipher'
+    - 'secretCipherJson'
+    - '*.secretCipherJson'
+    - 'secretEnvelope'
+    - '*.secretEnvelope'
+    - 'pendingAuth'
+    - '*.pendingAuth'
+    - 'client_secret'
+    - '*.client_secret'
+    - '*.*.client_secret'
+    - 'access_token'
+    - '*.access_token'
+    - '*.*.access_token'
+    - 'refresh_token'
+    - '*.refresh_token'
+    - '*.*.refresh_token'
+    - 'headers["x-api-key"]'
+    - '*.*.headers["x-api-key"]'
+    - 'req.headers["x-api-key"]'
+    - 'req.headers["x-comlino-csrf"]'
+    - 'res.headers["set-cookie"]'
+    - 'passwordHash'
+    - '*.passwordHash'
+    - '*.*.passwordHash'
 security:
   defaultPolicy: deny
   requireAccessDeclaration: true

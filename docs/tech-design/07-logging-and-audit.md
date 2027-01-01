@@ -42,6 +42,8 @@
   - `password`、`secret`、`apiKey`、`api_key`、`credential`、`temporaryPassword`
   - `prompt`、`promptMessages`、`response`、`responseContent`、`messages`、`body`（日志不记录正文；仅记录大小/模型/stream 等元数据）
   - 注意模型用量字段命名避免误伤（如 `usage.inputTokens` 不受 `token` 规则误删；redact 路径精确到敏感键，不用宽泛通配 `*token*`）。
+- 阶段 3E-1 已在 `apps/console` 与 `apps/gateway` 的 dev/prod 配置 `logging.redact` 追加 Nexmux 专用脱敏路径：`api_key`、`secretCipher`、`secretCipherJson`、`secretEnvelope`、`pendingAuth`、`client_secret`、`access_token`、`refresh_token`、`passwordHash`、`headers["x-api-key"]`、`req.headers["x-api-key"]`、`req.headers["x-comlino-csrf"]`、`res.headers["set-cookie"]` 及嵌套通配路径；框架 `LoggingService` 强制合并 mandatory redact 清单，配置只能追加不能关闭。
+- W3C Trace Context：`nm-runtime/telemetry/trace-context.ts` 解析入站 `traceparent`（version 00、非零 128-bit traceId / 64-bit spanId、sampled flag），无效或缺失时生成兼容上下文；网关每次请求为上游生成新 span 的 `traceparent` 请求头，`nm_request_log.trace_id` 记录 32 位 traceId 并在 `trace_json.traceContext` 记录 spanId/parentSpanId/sampled。
 
 ### 2.2 字段约定
 

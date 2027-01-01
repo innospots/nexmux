@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main, refactor/comlino]
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm setup
+      - run: pnpm --filter @nexmux/nm-core test
+      - run: pnpm --filter @nexmux/nm-runtime test
+      - run: pnpm --filter @nexmux/nm-console test
+      - run: pnpm --filter @nexmux/console-app test
+      - run: pnpm --filter @nexmux/gateway-app test
+
+  live-dialects:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: nexmux_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nexmux_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d nexmux_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: MySQL + PostgreSQL live migration and integration tests
+        env:
+          COMLINO_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/nexmux_test
+          COMLINO_TEST_POSTGRES_URL: postgresql://postgres:postgres@127.0.0.1:5432/nexmux_test
+        run: pnpm --filter @nexmux/nm-core exec vitest run test/live-dialects.test.ts

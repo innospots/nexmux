@@ -330,6 +330,66 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
     expect(operations.total).toBeGreaterThanOrEqual(1)
   })
 
+  it('hardens CORS, CSRF, session tampering and path traversal', async () => {
+    const preflight = await http.inject({
+      method: 'OPTIONS',
+      url: '/api/d/providers',
+      headers: { origin: 'https://evil.example', 'access-control-request-method': 'GET' }
+    })
+    expect(preflight.headers['access-control-allow-origin']).toBeUndefined()
+    const corsGet = await http.inject({
+      method: 'GET',
+      url: '/api/d/providers',
+      headers: { origin: 'https://evil.example' }
+    })
+    expect(corsGet.headers['access-control-allow-origin']).toBeUndefined()
+
+    expect(adminSessionCookie).not.toBe('')
+    const wrongCsrf = await http.inject({
+      method: 'POST',
+      url: '/api/d/ops/provider-create',
+      headers: {
+        cookie: `nexmux_admin_session=${adminSessionCookie}`,
+        'x-comlino-csrf': 'wrong-csrf-token'
+      },
+      payload: {
+        displayName: 'CSRF Wrong',
+        providerCode: 'csrf-wrong',
+        baseUrl: 'https://csrf-wrong.example/v1',
+        defaultProtocol: 'openai-chat'
+      }
+    })
+    expect(wrongCsrf.statusCode).toBe(403)
+    const missingCsrf = await http.inject({
+      method: 'POST',
+      url: '/api/d/ops/provider-create',
+      headers: { cookie: `nexmux_admin_session=${adminSessionCookie}` },
+      payload: { displayName: 'CSRF Missing', providerCode: 'csrf-missing', baseUrl: 'https://csrf-missing.example/v1' }
+    })
+    expect(missingCsrf.statusCode).toBe(403)
+
+    const tamperedSession = await http.inject({
+      method: 'GET',
+      url: '/api/d/providers',
+      headers: { cookie: 'nexmux_admin_session=tampered-invalid-session' }
+    })
+    expect([401, 403]).toContain(tamperedSession.statusCode)
+    const invalidBearer = await http.inject({
+      method: 'GET',
+      url: '/api/d/providers',
+      headers: { authorization: 'Bearer not-a-real-token' }
+    })
+    expect([401, 403]).toContain(invalidBearer.statusCode)
+
+    const traversal = await http.inject({
+      method: 'GET',
+      url: '/api/d/call-logs/..%2F..%2Fetc%2Fpasswd',
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+    expect(traversal.statusCode).toBeGreaterThanOrEqual(400)
+    expect(traversal.body).not.toContain('root:')
+  })
+
   it('requires the CSRF header for cookie-authenticated unsafe requests', async () => {
     expect(adminSessionCookie).not.toBe('')
     expect(adminCsrfToken).not.toBe('')

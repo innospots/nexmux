@@ -101,6 +101,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
   - **本地明细 Writer**：仅 `logContentPolicy=FULL` 时把 `DetailLogEvent` 写入 Runtime 本地明细日志文件（JSONL/NDJSON，按天/实例分区、按小时或大小滚动、压缩，后台批量 append，见 7.2）；写成功后生成 `detailRef` 供 `nm_request_log.detail_ref_json` 记录。明细写失败只记指标/日志并在引用中标记 `FAILED`（摘要/计费照常写入），不阻塞请求日志写入。
   - 批大小/刷新间隔可配置（如 100 条或 200ms）；失败指数退避重试（如 3 次），之后写 Pino error + 指标 `write_failed_total`；账务关键记录可落本地/磁盘 spill 或重试队列（目标，见 7.2）。
 - **插件 Observer**：各自独立异步调用（超时如 1s，失败/超时计数；不重试阻塞其他观察者）；`ObserverRegistry` 可按 name 启用/禁用。
+- **阶段 3E-1 已落地**：`nm-runtime/telemetry/observer.ts` 提供 `ObserverDispatcher`：每 observer 独立有界 FIFO 队列（默认容量 1000，可配 `observerQueueCapacity`/`NEXMUX_OBSERVER_QUEUE_CAPACITY`），`publish` O(1) 入队并异步消费；队满丢弃计 `queue_full`，handler 超时（默认 5s，可配 `observerTimeoutMs`/`NEXMUX_OBSERVER_TIMEOUT_MS`）计 `timeout`，同步/异步异常计 `error`，均递增 Prometheus 指标 `observer_dropped_total{observer,reason}`，成功计 `observer_processed_total{observer,outcome=success}`；正常完成 `drain(timeoutMs)` 等待队列与在途任务完成，`dispose()` 停止接收、丢弃未处理事件（计 `disposed`）并等待在途 handler，Runtime 插件 disposer 先 `dispatcher.dispose(gracefulShutdownMs=5000)` 再关闭上游 transport；`RuntimeTelemetry.record` 将网关事件发布到 dispatcher sink。
 - **丢弃策略**：队列满时优先丢弃 `DetailLogEvent`/非关键诊断，其次策略按配置（账务/成本类不可丢弃时应阻塞小批量等待或落盘重试，保证不丢 nm_request_log 计费记录；可监控队列高水位告警）。`observer_dropped_total{observer,reason}` 计数；明细丢弃/截断/写失败分别计数，不影响 `nm_request_log` 摘要记录。
 - **不要阻塞响应**：所有 enqueue 操作 O(1) 非阻塞；写库由后台消费者执行；流式请求完成/取消时同样生成事件。
 

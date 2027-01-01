@@ -13,6 +13,7 @@ import { AppKeyAuthenticator } from '../auth/app-key-authenticator.js'
 import { calculateBilling as billingCalculate } from '../billing/pricing.js'
 import type { SnapshotManager } from '../snapshot/snapshot-manager.js'
 import { RuntimeTelemetry, type GatewayTelemetryEvent } from '../telemetry/runtime-telemetry.js'
+import { childTraceparent, resolveTraceContext, type TraceContext } from '../telemetry/trace-context.js'
 import {
   buildUpstream,
   isBuiltinUpstreamProtocol,
@@ -146,6 +147,7 @@ class UpstreamHttpError extends Error {
 
 interface InvocationContext {
   request: GatewayHttpRequest
+  trace: TraceContext
   protocolIn: GatewayProtocol
   requestId: string
   startedAt: Date
@@ -311,6 +313,7 @@ export class GatewayService {
     const startedAt = this.now()
     const startedPerf = performance.now()
     const requestId = invocation.requestId || randomUUID()
+    const trace = resolveTraceContext(invocation.headers)
     const request: GatewayHttpRequest = {
       method: 'POST',
       path: invocation.requestPath ?? '/v1/embeddings',
@@ -375,6 +378,7 @@ export class GatewayService {
           : this.defaultTimeoutMs
       const ctx: InvocationContext = {
         request,
+        trace,
         protocolIn: 'openai-embeddings',
         requestId,
         startedAt,
@@ -416,6 +420,7 @@ export class GatewayService {
         ir: shim,
         snapshot,
         attempts,
+        traceId: trace.traceId,
         stream: false,
         error: gw,
         operation: 'embeddings'
@@ -428,6 +433,7 @@ export class GatewayService {
     const startedAt = this.now()
     const startedPerf = performance.now()
     const requestId = invocation.requestId || randomUUID()
+    const trace = resolveTraceContext(invocation.headers)
     let snapshot: ConfigSnapshot | undefined
     let client: { clientId: string; clientCode: string; appKeyId: string } | undefined
     try {
@@ -474,7 +480,7 @@ export class GatewayService {
       const completedAt = this.now()
       this.writeLog({
         requestId,
-        traceId: requestId,
+        traceId: trace.traceId,
         status: 'SUCCESS',
         source: 'PLUGIN',
         clientId: client.clientId,
@@ -521,7 +527,7 @@ export class GatewayService {
       if (client !== undefined) {
         this.writeLog({
           requestId,
-          traceId: requestId,
+          traceId: trace.traceId,
           status: mapped.code === 'NMX_REQUEST_CANCELLED' ? 'CANCELLED' : 'ERROR',
           source: 'PLUGIN',
           clientId: client.clientId,
@@ -677,6 +683,7 @@ export class GatewayService {
     const startedAt = this.now()
     const startedPerf = performance.now()
     const requestId = invocation.requestId || randomUUID()
+    const trace = resolveTraceContext(invocation.headers)
     const request: GatewayHttpRequest = {
       method: 'POST',
       path: invocation.requestPath ?? '/v1/chat/completions',
@@ -732,6 +739,7 @@ export class GatewayService {
           : this.defaultTimeoutMs
       const ctx: InvocationContext = {
         request,
+        trace,
         protocolIn,
         requestId,
         startedAt,
@@ -774,6 +782,7 @@ export class GatewayService {
         candidate,
         snapshot,
         attempts,
+        traceId: trace.traceId,
         stream: ir?.stream ?? false,
         error: gw,
         operation: operationOf(protocolIn)
@@ -997,7 +1006,9 @@ export class GatewayService {
     built: { url: string; body: Record<string, unknown>; headers: Record<string, string> },
     operation: string
   ): Promise<{ url: string; body: Record<string, unknown>; headers: Record<string, string> }> {
-    if (candidate.adapter === undefined || this.providerAdapters === undefined) return built
+    if (candidate.adapter === undefined || this.providerAdapters === undefined) {
+      return { ...built, headers: { ...built.headers, traceparent: childTraceparent(ctx.trace) } }
+    }
     const advanced =
       candidate.provider.advanced !== null &&
       typeof candidate.provider.advanced === 'object' &&
@@ -1054,6 +1065,7 @@ export class GatewayService {
       }
     }
     for (const [key, value] of Object.entries(patch.headers ?? {})) headers[key] = value
+    headers.traceparent = childTraceparent(ctx.trace)
     const body =
       patch.body !== undefined && typeof patch.body === 'object' && !Array.isArray(patch.body)
         ? { ...built.body, ...patch.body }
@@ -1413,7 +1425,7 @@ export class GatewayService {
     const failover = ctx.attempts.some((attempt) => attempt.outcome === 'error')
     const draft: RequestLogDraft = {
       requestId: ctx.requestId,
-      traceId: ctx.requestId,
+      traceId: ctx.trace.traceId,
       status: 'SUCCESS',
       source: 'GATEWAY',
       clientId: ctx.client.clientId,
@@ -1457,6 +1469,7 @@ export class GatewayService {
 
   private recordFailure(input: {
     requestId: string
+    traceId?: string
     protocolIn: GatewayProtocol
     startedAt: Date
     startedPerf: number
@@ -1474,7 +1487,7 @@ export class GatewayService {
     const latencyMs = Math.round(performance.now() - input.startedPerf)
     const draft: RequestLogDraft = {
       requestId: input.requestId,
-      traceId: input.requestId,
+      traceId: input.traceId ?? input.requestId,
       status: input.error.code === 'NMX_REQUEST_CANCELLED' ? 'CANCELLED' : 'ERROR',
       source: 'GATEWAY',
       clientId: input.client?.clientId ?? null,
@@ -1558,7 +1571,7 @@ export class GatewayService {
   ): Promise<void> {
     const draft: RequestLogDraft = {
       requestId: ctx.requestId,
-      traceId: ctx.requestId,
+      traceId: ctx.trace.traceId,
       status,
       source: 'GATEWAY',
       clientId: ctx.client.clientId,
@@ -1801,6 +1814,13 @@ function subjectJsonOf(ctx: InvocationContext, candidate: ResolvedCandidate): Re
 
 function traceJsonOf(ctx: InvocationContext, candidate: ResolvedCandidate): Record<string, unknown> {
   return {
+    traceContext: {
+      traceId: ctx.trace.traceId,
+      spanId: ctx.trace.spanId,
+      parentSpanId: ctx.trace.parentSpanId,
+      sampled: ctx.trace.sampled,
+      traceparent: ctx.trace.traceparent
+    },
     decision: {
       strategy: ctx.route.strategy ?? 'FIXED',
       ruleName: ctx.route.strategy ?? 'FIXED',

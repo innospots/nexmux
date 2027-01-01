@@ -25,6 +25,7 @@ import type { GatewayNativeResponse } from '../gateway/types.js'
 import { HttpSnapshotSource } from '../snapshot/http-snapshot-source.js'
 import { SnapshotManager, type SnapshotSource } from '../snapshot/snapshot-manager.js'
 import { RuntimeTelemetry } from '../telemetry/runtime-telemetry.js'
+import { ObserverDispatcher } from '../telemetry/observer.js'
 import { UndiciTransport, type UpstreamTransport, type UpstreamTransportOptions } from '../upstream/transport.js'
 
 export interface NexmuxRuntimeComponentOptions {
@@ -52,6 +53,9 @@ export interface NexmuxRuntimeComponentOptions {
   useDatabaseRateLimit?: boolean
   metricsPath?: string | false
   oauthFetcher?: typeof fetch
+  observerQueueCapacity?: number
+  observerTimeoutMs?: number
+  gracefulShutdownMs?: number
 }
 
 export const NEXMUX_RUNTIME_LIVE_SERVICE = 'nexmux.runtime.live'
@@ -128,6 +132,19 @@ export function createNexmuxRuntimeComponent(
       }
 
       const telemetry = options.telemetry ?? new RuntimeTelemetry()
+      const dispatcher = new ObserverDispatcher({
+        capacity:
+          options.observerQueueCapacity ??
+          (Number(process.env.NEXMUX_OBSERVER_QUEUE_CAPACITY) > 0 ? Number(process.env.NEXMUX_OBSERVER_QUEUE_CAPACITY) : 1_000),
+        timeoutMs:
+          options.observerTimeoutMs ??
+          (Number(process.env.NEXMUX_OBSERVER_TIMEOUT_MS) > 0 ? Number(process.env.NEXMUX_OBSERVER_TIMEOUT_MS) : 5_000),
+        metrics: {
+          recordObserverDrop: (observer, reason) => telemetry.recordObserverDrop(observer, reason),
+          recordObserverProcessed: (observer, outcome) => telemetry.recordObserverProcessed(observer, outcome)
+        }
+      })
+      telemetry.setObserverSink((event) => dispatcher.publish(event))
       const db = (() => {
         try {
           return ctx.get('database') as DatabaseService | undefined
@@ -263,6 +280,7 @@ export function createNexmuxRuntimeComponent(
         },
         telemetry,
         metrics: () => telemetry.metricsText(),
+        observers: dispatcher,
         gateway
       })
       provide(NEXMUX_RUNTIME_PLUGINS_SERVICE, {
@@ -311,6 +329,8 @@ export function createNexmuxRuntimeComponent(
       return async () => {
         if (timer !== undefined) clearInterval(timer)
         for (const dispose of disposers) dispose()
+        // Graceful shutdown: drain observer handlers within the configured window before closing transport.
+        await dispatcher.dispose(options.gracefulShutdownMs ?? 5_000).catch(() => false)
         await gateway.dispose()
         if (ownsTransport && transport.close !== undefined) await transport.close().catch(() => undefined)
       }

@@ -563,6 +563,100 @@ describe('GatewayService non-streaming', () => {
     expect(quota.transport.calls).toHaveLength(1)
   })
 
+  it('shares client rate limits across multiple AppKeys and rejects invalid/expired/disabled AppKeys', async () => {
+    const secondKey = hasher.generate()
+    const limited = await setup({
+      snapshot: makeSnapshot((snap) => {
+        ;(snap.clients.clt_1!.config as Record<string, unknown>).rateLimitRules = [
+          { rateLimitRuleId: 'rl_key_shared', name: 'rpm', status: 'ENABLED', limitType: 'RPM', limitValue: 1, scope: 'CLIENT' }
+        ]
+        ;(snap.appKeys as Record<string, unknown>).cak_2 = {
+          appKeyId: 'cak_2',
+          clientId: 'clt_1',
+          status: 'ACTIVE',
+          secretHash: secondKey.secretHash,
+          secretVersion: 1,
+          expiresAt: null
+        }
+      })
+    })
+    const first = await limited.service.handleChat({
+      headers: authHeaders,
+      body: { model: 'general', messages: [{ role: 'user', content: 'hi' }] },
+      requestId: 'multi-key-1'
+    })
+    expect(first.statusCode).toBe(200)
+    // A second AppKey of the same client cannot bypass the client-scoped rate limit.
+    const second = await limited.service.handleChat({
+      headers: { authorization: `Bearer ${secondKey.plaintext}` },
+      body: { model: 'general', messages: [{ role: 'user', content: 'hi' }] },
+      requestId: 'multi-key-2'
+    })
+    expect(second.statusCode).toBe(429)
+    expect(parseBody(second)).toMatchObject({ error: { code: 'NMX_RATE_LIMITED' } })
+    expect(limited.transport.calls).toHaveLength(1)
+
+    const authCases = await setup({
+      snapshot: makeSnapshot((snap) => {
+        snap.appKeys.cak_2 = {
+          appKeyId: 'cak_2',
+          clientId: 'clt_1',
+          status: 'REVOKED',
+          secretHash: secondKey.secretHash,
+          secretVersion: 1,
+          expiresAt: null
+        }
+      })
+    })
+    const revoked = await authCases.service.handleChat({
+      headers: { authorization: `Bearer ${secondKey.plaintext}` },
+      body: { model: 'general', messages: [{ role: 'user', content: 'hi' }] },
+      requestId: 'revoked-key'
+    })
+    expect([401, 403]).toContain(revoked.statusCode)
+    expect(parseBody(revoked)).toMatchObject({ error: { code: 'NMX_AUTH_DISABLED' } })
+    const missingAuth = await authCases.service.handleChat({
+      headers: {},
+      body: { model: 'general', messages: [{ role: 'user', content: 'hi' }] },
+      requestId: 'missing-auth'
+    })
+    expect(missingAuth.statusCode).toBe(401)
+    expect(parseBody(missingAuth)).toMatchObject({ error: { code: 'NMX_AUTH_INVALID' } })
+    expect(JSON.stringify(parseBody(revoked))).not.toContain(secondKey.plaintext)
+    expect(JSON.stringify(parseBody(missingAuth))).not.toContain(appKey.plaintext)
+  })
+
+  it('propagates W3C trace context to upstream requests and request logs', async () => {
+    const { service, transport, logs } = await setup()
+    const traceId = '4bf92f3577b34da6a3ce929d0e0e4736'
+    const parentSpanId = '00f067aa0ba902b7'
+    const response = await service.handleChat({
+      headers: { ...authHeaders, traceparent: `00-${traceId}-${parentSpanId}-01` },
+      body: { model: 'general', messages: [{ role: 'user', content: 'trace me' }] },
+      requestId: 'trace-req-1'
+    })
+    expect(response.statusCode).toBe(200)
+    expect(transport.calls[0]?.headers?.traceparent).toMatch(new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`))
+    expect(transport.calls[0]?.headers?.traceparent).not.toContain(parentSpanId)
+    expect(logs[0]).toMatchObject({ traceId })
+    expect((logs[0]?.traceJson as { traceContext?: Record<string, unknown> }).traceContext).toMatchObject({
+      traceId,
+      parentSpanId,
+      sampled: true
+    })
+
+    // Missing/invalid traceparent generates a compatible trace id instead of failing the request.
+    const generated = await service.handleChat({
+      headers: { ...authHeaders, traceparent: 'invalid-header' },
+      body: { model: 'general', messages: [{ role: 'user', content: 'generate trace' }] },
+      requestId: 'trace-req-2'
+    })
+    expect(generated.statusCode).toBe(200)
+    const generatedTraceId = String(logs[1]?.traceId)
+    expect(generatedTraceId).toMatch(/^[0-9a-f]{32}$/)
+    expect(transport.calls[1]?.headers?.traceparent).toMatch(new RegExp(`^00-${generatedTraceId}-[0-9a-f]{16}-01$`))
+  })
+
   it('maps upstream 4xx/5xx to sanitized gateway errors', async () => {
     const { service } = await setup({
       handler: async () => ({

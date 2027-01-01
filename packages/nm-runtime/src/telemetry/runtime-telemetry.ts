@@ -65,6 +65,9 @@ export class RuntimeTelemetry {
   private readonly costReconciliationMismatches: Gauge<string>
   private readonly quotaCounterRepairs: Gauge<string>
   private readonly streamUsageMissing: Gauge<string>
+  private readonly observerDropped: Counter<string>
+  private readonly observerProcessed: Counter<string>
+  private observerSink?: (event: GatewayTelemetryEvent) => void
 
   constructor() {
     this.requestsCounter = new Counter({
@@ -149,6 +152,31 @@ export class RuntimeTelemetry {
       help: 'Streaming requests missing usage in the last audit run',
       registers: [this.registry]
     })
+    this.observerDropped = new Counter({
+      name: 'observer_dropped_total',
+      help: 'Telemetry observer events dropped or failed by observer and reason',
+      labelNames: ['observer', 'reason'],
+      registers: [this.registry]
+    })
+    this.observerProcessed = new Counter({
+      name: 'observer_processed_total',
+      help: 'Telemetry observer events processed by observer and outcome',
+      labelNames: ['observer', 'outcome'],
+      registers: [this.registry]
+    })
+  }
+
+  /** Attach a bounded observer dispatcher sink for completed gateway events. */
+  setObserverSink(sink: (event: GatewayTelemetryEvent) => void): void {
+    this.observerSink = sink
+  }
+
+  recordObserverDrop(observer: string, reason: string): void {
+    this.observerDropped.inc({ observer, reason })
+  }
+
+  recordObserverProcessed(observer: string, outcome: 'success' | 'error' | 'timeout'): void {
+    this.observerProcessed.inc({ observer, outcome })
   }
 
   /** Policy metrics sink publishing into Prometheus. */
@@ -204,6 +232,7 @@ export class RuntimeTelemetry {
         this.costCounter.inc({ route: event.routeCode || 'unknown', currency: event.currency }, numeric)
       }
     }
+    this.observerSink?.(event)
     this.events.push(event)
     if (this.events.length > this.maxEvents) this.events.splice(0, this.events.length - this.maxEvents)
     const minute = Math.floor(event.at / 60_000)

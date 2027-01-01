@@ -554,4 +554,5 @@ body:
         title: 暂无数据
         description: 调整时间范围后重试
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.usage:view

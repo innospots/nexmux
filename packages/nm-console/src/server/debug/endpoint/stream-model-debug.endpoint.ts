@@ -1,21 +1,24 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { streamModelInvoke } from '../../mock/debug.mock.js'
-import { bodyOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, bodyOf } from '../../shared/endpoint-utils.js'
+import { DebugService } from '../service/debug.service.js'
 
-/** Mock model debug invoke stream. */
-export function registerStreamModelDebugEndpoint(context: Context, store: MockStore): void {
+/** Stream a model debug invocation. */
+export function registerStreamModelDebugEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.debug.stream-model',
+    id: 'nexmux.console.debug.streamModelDebug',
     method: 'POST',
     path: '/api/d/debug/model-invoke/stream',
-    summary: 'Mock model debug invoke stream',
+    summary: 'Stream a model debug invocation',
     tags: ['nexmux-console', 'debug'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.debugInvoke, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform debug invocation' },
     responseMode: 'sse',
-    schema: {},
-    handler: (request) => streamModelInvoke(store, bodyOf(request))
+    schema: { body: { type: 'object' } },
+    handler: (request) =>
+      new DebugService(runtime, runtime.forActor(actorOf(request))).streamModel(bodyOf(request))
   })
 }

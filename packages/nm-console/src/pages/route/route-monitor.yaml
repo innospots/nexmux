@@ -16,4 +16,5 @@ body:
   - type: RouteLiveMonitor
 
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.monitor:view

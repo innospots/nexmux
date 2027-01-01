@@ -7,11 +7,6 @@ app:
 auth:
   loginPath: /login
 pages:
-- id: login
-  path: /login
-  title: 登录
-  version: 1
-  lazy: true
 - id: dashboard
   path: /
   title: 监控概览
@@ -170,10 +165,5 @@ pages:
 - id: service-settings
   path: /service-settings
   title: 服务设置
-  version: 1
-  lazy: true
-- id: audit-detail
-  path: /audit/:id
-  title: 审计详情
   version: 1
   lazy: true

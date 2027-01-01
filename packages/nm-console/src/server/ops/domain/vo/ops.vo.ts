@@ -81,6 +81,9 @@ export interface CallLogRecord {
   hasResponseContent?: boolean
   costDetail?: CostRecord | null
   gatewayUsage?: Record<string, unknown> | null
+  detailAvailable?: boolean
+  detailUnavailableReason?: string
+  detailExpiresAt?: string
 }
 
 export interface CallLogListResult {
@@ -88,6 +91,7 @@ export interface CallLogListResult {
   total: number
   filteredText: string
   retentionDays: number
+  detailRetentionDays?: number
 }
 
 export interface CostRecord {

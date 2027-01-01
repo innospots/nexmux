@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Dialog, useOptionalRenderer } from '@pactor-app/ui'
+import { csrfFetch } from '../http.js'
 
 interface TemplateItem {
   id: string
@@ -56,7 +57,7 @@ export function GatewayTemplateMenu() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const response = await fetch('/api/d/client-templates?pageSize=100', {
+      const response = await csrfFetch('/api/d/client-templates?pageSize=100', {
         credentials: 'include',
         headers: { accept: 'application/json' }
       })
@@ -113,7 +114,7 @@ export function GatewayTemplateMenu() {
     if (!pendingDelete) return
     setDeleting(true)
     try {
-      const response = await fetch(`/api/d/client-templates/${encodeURIComponent(pendingDelete.id)}`, {
+      const response = await csrfFetch(`/api/d/client-templates/${encodeURIComponent(pendingDelete.id)}`, {
         method: 'DELETE',
         credentials: 'include',
         headers: { accept: 'application/json' }

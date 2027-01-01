@@ -2,9 +2,19 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 技术设计稿（目标生产架构；当前第一阶段为 Mock 登录/公开访问，页面与 mock 端点未启用真实 IAM） |
+| 状态 | 已落地（第二阶段）：Comlino Admin IAM/Audit/Settings 真实启用，管理端全部 resource/internal 授权，页面 access 已同步迁移 |
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [接口与契约](./04-api-and-interface-design.md) · [模块与包结构](./03-module-and-package-structure.md) · [日志与审计](./07-logging-and-audit.md) · [模型调用](./09-model-invocation-design.md) |
+
+
+> **实现状态（2027-01-01）**：
+> - 登录页直接使用 `@comlino/ui-admin` 的 `comlino.admin.login`（`/login`，public）与 `comlino.admin.change-password`（`/change-password`）；`apps/console/config/bootstrap/roles.yaml` 定义 `sys_admin`/`operator`/`viewer` 通用权限，`users.yaml` 提供可选初始化用户样例（默认 `enabled: false`，与框架示例一致，启用前替换 `CHANGE_ME_*` 密码或使用 `BOOTSTRAP_ADMIN_USERNAME/PASSWORD`）。启动时会将 `nexmux.console.internal:read` 从非服务角色中剔除。
+
+> - 管理端所有业务端点通过 `ApiRegistry` 声明 `access`：`resource`（`nexmux.console.*` 资源码）或 `internal`（`/api/internal/config/snapshot`，`nexmux.console.internal:read`）；所有路由声明 `dataScope: { require: 'none', reason }`。健康检查 `/healthz`、`/readyz`、运行时 `/v1/**`、`/metrics` 属于显式系统路由；`/v1/**` 以 AppKey（HMAC-SHA-256 + pepper）鉴权并走客户端路由授权/配额/限流，不依赖管理员会话。
+> - 匿名访问管理 API 返回 401，已登录但缺少资源码返回 403（shell/console/gateway 集成测试覆盖）。`sys_admin` 启动引导不授予 `internal:read`；内部服务角色 `nexmux_internal_service` 仅绑定服务主体 `nexmux.runtime`，通过 `TokenService` HS256 签名的短片 service token（默认 300s，`COMLINO_MASTER_KEY` 派生或 `NEXMUX_SERVICE_TOKEN_KEY` 显式配置）访问内部快照；`ServiceTokenAuthProvider` 先校验签名的 `kind=service` 主体，再回退 identity 会话校验。
+> - CSRF：cookie 会话的写请求必须携带 `x-comlino-csrf`（双提交 CSRF cookie `nexmux_admin_csrf`）；Bearer 与服务 token 不受 cookie CSRF 限制；管理端浏览器 fetch 统一经 `csrfFetch`/`withCsrfHeader` 附加头。
+> - 密钥：Provider 凭证 AES-256-GCM 加密（`secretCipher`），AppKey 仅存 HMAC-SHA-256 哈希与掩码；插件 secret 经 `PluginInstanceService` 加密存 `secretCipherJson`，接口与诊断脱敏；凭证明文不进入日志、响应或快照（快照仅含 `secretEnvelope` 密文）。生产 Cookie `secure: true`；MySQL/PostgreSQL live 权限矩阵未执行（unverified）。
+
 
 ## 1. 安全目标与原则
 

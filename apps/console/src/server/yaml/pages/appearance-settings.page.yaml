@@ -1,0 +1,44 @@
+dsl: '1.0'
+page:
+  id: appearance-settings
+  title: 外观与导航
+  name: appearanceSettings
+  description: 基于 Pactor Appearance 组件的主题、背景与导航配置
+access:
+  type: resource
+  resource: nexmux.console.settings:view
+state:
+  appearanceDraft: null
+dataSources:
+  appearance:
+    type: http
+    autoLoad: true
+    request:
+      method: GET
+      url: /api/d/appearance-settings
+body:
+  type: Page
+  children:
+    - type: PageHeader
+      props:
+        title: 外观与导航
+        description: 调整颜色模式、主题皮肤、字体、布局密度，以及导航形态、菜单展示与容器背景。
+    - type: AppearanceStudio
+      props:
+        initialValues: ${data.appearance}
+      events:
+        onChange:
+          - id: saveAppearance
+            action: util.request
+            params:
+              method: POST
+              url: /api/d/appearance-settings
+              body: ${event}
+          - action: if
+            params:
+              condition: ${actions.saveAppearance == null || actions.saveAppearance.ok == false}
+              then:
+                - action: message
+                  params:
+                    messageType: error
+                    text: 外观与导航设置保存失败，请重试

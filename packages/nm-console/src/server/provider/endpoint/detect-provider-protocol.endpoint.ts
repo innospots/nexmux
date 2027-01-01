@@ -1,20 +1,22 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { detectProviderProtocol } from '../../mock/providers.mock.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
 import { bodyOf } from '../../shared/endpoint-utils.js'
+import { detectProviderProtocol } from '../service/provider-probe.js'
 
-/** Detect provider protocol from Base URL (mock). */
-export function registerDetectProviderProtocolEndpoint(context: Context, _store: MockStore): void {
+/** Detect the likely upstream protocol from a Base URL. */
+export function registerDetectProviderProtocolEndpoint(context: Context, _runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.provider.detect-protocol',
     method: 'POST',
     path: '/api/d/ops/provider-detect-protocol',
-    summary: 'Detect provider protocol from Base URL (mock)',
+    summary: 'Detect provider protocol from Base URL',
     tags: ['nexmux-console', 'provider'],
-    access: { type: 'public' },
-    schema: {},
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.providerManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    schema: { body: { type: 'object' } },
     handler: (request) => detectProviderProtocol(bodyOf(request))
   })
 }

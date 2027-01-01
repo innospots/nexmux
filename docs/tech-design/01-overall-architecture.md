@@ -7,6 +7,10 @@
 | 关联 | [README](./README.md) · [模块与包结构](./03-module-and-package-structure.md) · [接口设计](./04-api-and-interface-design.md) · [数据模型](./02-data-model-and-entity-design.md) · [插件体系](./05-extension-and-plugin-system.md) · [模型调用](./09-model-invocation-design.md) |
 | 技术栈 | Comlino（Cordis/Fastify/ApiRegistry/MikroORM）+ Pactor + 指定 Node 运行库（Pino、prom-client、HdrHistogramJS、Cockatiel、Croner、Undici、P-Queue、rate-limiter-flexible、eventsource-parser、systeminformation、decimal.js、Zod） |
 
+
+> **实现状态（2027-01-01）**：`apps/console` 与 `apps/gateway` 已落地，过渡壳 `apps/shell` 已删除；`apps/console` 默认内嵌 `nm-runtime` 提供完整 `/v1/**`（`embedRuntime: false` 可关闭），`apps/gateway` 仅装配 `nm-runtime` 并通过服务 token 拉取内部快照。登录页使用框架 `comlino.admin.login`（路径 `/login`）与 `comlino.admin.change-password`，默认角色/用户初始化文件为 `apps/console/config/bootstrap/{roles,users}.yaml`。
+
+
 ## 1. 目标与边界
 
 ### 1.1 目标

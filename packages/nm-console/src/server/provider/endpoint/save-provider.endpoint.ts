@@ -1,20 +1,24 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { updateProvider } from '../../mock/providers.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, bodyOf, codeOf } from '../../shared/endpoint-utils.js'
+import { ProviderCommandService } from '../service/provider-command.service.js'
 
-/** Save provider (mock). */
-export function registerSaveProviderEndpoint(context: Context, store: MockStore): void {
+/** Update provider basics, credentials and advanced settings. */
+export function registerSaveProviderEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.provider.save-provider',
     method: 'POST',
     path: '/api/d/ops/provider-save',
-    summary: 'Save provider (mock)',
+    summary: 'Update provider',
     tags: ['nexmux-console', 'provider'],
-    access: { type: 'public' },
-    schema: {},
-    handler: (request) => updateProvider(store, codeOf(request), bodyOf(request))
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.providerManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    audit: { action: 'nexmux.provider.update', resource: NEXMUX_RESOURCE_CODES.providerManage },
+    schema: { body: { type: 'object' } },
+    handler: (request) =>
+      new ProviderCommandService(runtime, runtime.forActor(actorOf(request))).update(codeOf(request), bodyOf(request))
   })
 }

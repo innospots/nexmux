@@ -1189,4 +1189,5 @@ body:
           params:
             to: /providers
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.provider:view

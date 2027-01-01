@@ -3,8 +3,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
+import type { Context } from 'cordis'
 import component from '../src/server/component.js'
-import { TestApiRegistry, createTestContext } from './helpers.js'
+import { TestApiRegistry } from './helpers.js'
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
 const pagesRoot = join(packageRoot, 'src', 'pages')
@@ -111,21 +112,38 @@ describe('nexmux.console package contract', () => {
   })
 })
 
-describe('page and mock API contract', () => {
+describe('page and API contract', () => {
+  process.env.COMLINO_MASTER_KEY ??= 'nexmux-console-contract-test-master-key-0123456789'
   const api = new TestApiRegistry()
-  component(createTestContext(api))
+  const context = {
+    get: (key: string) => {
+      if (key === 'api') return api
+      if (key === 'database') return { globalRepository: () => ({}) }
+      if (key === 'settings') {
+        return { get: async () => undefined, list: async () => [], set: async () => undefined }
+      }
+      if (key === 'audit') return { record: async () => undefined }
+      return undefined
+    }
+  } as unknown as Context
+  component(context)
   const registered = [...api.routes.values()]
+  const catalogResources = readYaml<{
+    domains: Array<{ modules: Array<{ resources: Array<{ code: string }> }> }>
+  }>(join(packageRoot, 'resource-catalog.yaml')).domains.flatMap((domain) =>
+    domain.modules.flatMap((module) => module.resources.map((resource) => resource.code))
+  )
   const pageFiles = listFiles(pagesRoot, '.yaml').filter((file) => !file.endsWith('sitemap.yaml'))
   const sitemap = readYaml<{ pages: Array<{ id: string; path: string; title: string }> }>(join(pagesRoot, 'sitemap.yaml'))
   const pages = pageFiles.map((file) => ({ file, data: readYaml<Record<string, unknown>>(file) }))
 
   it('declares every module page in sitemap and migrates all legacy pages', () => {
-    expect(sitemap.pages.length).toBe(34)
+    expect(sitemap.pages.length).toBe(32)
     const pageIds = new Set(pages.map(({ data }) => (data.page as { id: string }).id))
     for (const entry of sitemap.pages) {
       expect(pageIds.has(entry.id)).toBe(true)
     }
-    expect(pageIds.has('login')).toBe(true)
+    expect(pageIds.has('login')).toBe(false)
     expect(pageIds.has('dashboard')).toBe(true)
     expect(pageIds.has('provider-detail')).toBe(true)
     expect(pageIds.has('provider-catalog')).toBe(true)
@@ -142,12 +160,13 @@ describe('page and mock API contract', () => {
     expect(pageIds.has('model-debug')).toBe(false)
   })
 
-  it('uses public access, PageHeader-first layout and no page-level Breadcrumb', () => {
+  it('uses resource access, PageHeader-first layout and no page-level Breadcrumb', () => {
     for (const { file, data } of pages) {
       const page = data.page as { id: string }
-      expect(data.access, `${page.id} access`).toEqual({ type: 'public' })
+      const access = data.access as { type: string; resource?: string }
+      expect(access.type, `${page.id} access type`).toBe('resource')
+      expect(catalogResources, `${page.id} resource ${access.resource}`).toContain(access.resource)
       const body = data.body as { type: string; children?: Array<Record<string, unknown>> }
-      if (page.id === 'login') continue
       expect(body.type, `${page.id} body`).toBe('Page')
       const children = body.children ?? []
       const first = children[0]
@@ -160,7 +179,7 @@ describe('page and mock API contract', () => {
     }
   })
 
-  it('resolves every page dataSource and referenced /api/d URL to a registered mock route', () => {
+  it('resolves every page dataSource and referenced /api/d URL to a registered route', () => {
     for (const { data } of pages) {
       const page = data.page as { id: string }
       const dataSources = (data.dataSources ?? {}) as Record<string, { type?: string; request?: { url?: string } }>
@@ -178,13 +197,10 @@ describe('page and mock API contract', () => {
         const values = rawValue.startsWith('${')
           ? [...rawValue.matchAll(/\/api\/d\/[A-Za-z0-9/_.-]+/g)].map((match) => match[0])
           : [rawValue]
-        if (values.length === 0) {
-          expect(rawValue, `${page.id} unresolved expression API reference`).not.toContain('/api/auth/')
-          continue
-        }
+        if (values.length === 0) continue
         for (const value of values) {
-          // /api/auth/* is legacy-only and should not appear after mock login rewrite.
-          expect(value, `${page.id} unresolved API reference ${value}`).not.toContain('/api/auth/')
+          // /api/auth/* and /api/iam/* are provided by the Comlino Admin framework.
+          if (value.startsWith('/api/auth/') || value.startsWith('/api/iam/') || value.startsWith('/api/identity/')) continue
           if (value.startsWith('${')) continue
           const candidates = registered.filter((route) => templateMatchesRoute(value, route.path))
           expect(candidates.length, `${page.id} unresolved API reference ${value}`).toBeGreaterThan(0)
@@ -198,15 +214,19 @@ describe('page and mock API contract', () => {
     expect(new Set(ids).size).toBe(ids.length)
     for (const route of registered) {
       expect(route.access, `${route.id} access`).toBeTruthy()
+      expect(['resource', 'internal']).toContain(route.access?.type)
       expect(route.summary, `${route.id} summary`).toBeTruthy()
       expect(route.tags?.length, `${route.id} tags`).toBeGreaterThan(0)
-      expect(route.path.startsWith('/api/d/'), `${route.id} path`).toBe(true)
+      expect(
+        route.path.startsWith('/api/d/') || route.path === '/api/internal/config/snapshot' || route.path.startsWith('/api/internal/'),
+        `${route.id} path`
+      ).toBe(true)
       expect(route.path.startsWith('/v1')).toBe(false)
     }
     expect(registered.length).toBeGreaterThanOrEqual(60)
   })
 
-  it('keeps nm-console on mock boundaries while nm-core/nm-runtime own domain and policy layers', () => {
+  it('keeps nm-console on adapter boundaries while nm-core/nm-runtime own domain and policy layers', () => {
     const srcRoot = join(packageRoot, 'src')
     const dirs: string[] = []
     const walk = (dir: string): void => {
@@ -219,7 +239,7 @@ describe('page and mock API contract', () => {
       }
     }
     walk(srcRoot)
-    for (const forbidden of ['migrations', 'entity', 'entities', 'repository', 'service', 'database']) {
+    for (const forbidden of ['migrations', 'entity', 'entities', 'repository', 'database', 'mock']) {
       expect(dirs, `forbidden directory ${forbidden}`).not.toContain(forbidden)
     }
     const repoRoot = join(packageRoot, '..', '..')

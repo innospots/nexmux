@@ -49,6 +49,19 @@ export class ClientTemplateService {
     return toClientTemplateModel(entity)
   }
 
+  async update(
+    code: string,
+    input: { name?: string | null; description?: string | null; snapshot?: Record<string, unknown> | null }
+  ): Promise<ClientTemplateModel> {
+    const entity = await this.templates.findByCode(code)
+    if (!entity) throw new NotFoundError(AccessCodes.TEMPLATE_NOT_FOUND, { code })
+    const data: Record<string, unknown> = {}
+    if (input.name !== undefined) data.name = input.name
+    if (input.description !== undefined) data.description = input.description
+    if (input.snapshot !== undefined) data.snapshotJson = sanitizeSnapshot(input.snapshot)
+    return toClientTemplateModel(await this.templates.update(entity.clientTemplateId, data))
+  }
+
   async delete(code: string): Promise<void> {
     const entity = await this.templates.findByCode(code)
     if (!entity) throw new NotFoundError(AccessCodes.TEMPLATE_NOT_FOUND, { code })

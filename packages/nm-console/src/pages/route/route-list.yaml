@@ -300,4 +300,5 @@ body:
       title: 暂无路由
       description: 点击右上角「新建路由」直接创建，或从模板、智能创建开始。
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.route:view

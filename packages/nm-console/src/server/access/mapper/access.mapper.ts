@@ -1,219 +1,30 @@
 import type {
+  ClientAppKeyModel,
+  ClientConfig,
+  ClientModel,
+  ClientTemplateModel,
+  RouteModel
+} from '@nexmux/nm-core'
+import type { ChipFilterItem } from '../../shared/domain/vo/common.vo.js'
+import { asRecord, includesText, splitList, str } from '../../shared/query.js'
+import type {
   AuthRouteRowVo,
   ClientAppKeyVo,
   ClientListResult,
   ClientRecord,
   ClientTemplateListResult,
-  ClientTemplateRecord,
-  QuotaRowVo,
-  RateLimitRowVo
+  ClientTemplateRecord
 } from '../domain/vo/access.vo.js'
-import type { MockStore } from '../../mock/store.js'
-import { includesText, splitList } from '../../shared/query.js'
-import type { ChipFilterItem } from '../../shared/domain/vo/common.vo.js'
+import {
+  quotaRowsOf,
+  quotaSpecOf,
+  quotaSummaryOf,
+  rateLimitRowsOf,
+  rateLimitSpecOf,
+  rateLimitSummaryOf
+} from './access-spec.mapper.js'
 
-const QUOTA_TYPE_LABELS: Record<string, string> = {
-  lifetime: '总额度',
-  cyclic: '循环配额'
-}
-const QUOTA_METRIC_LABELS: Record<string, string> = {
-  TOTAL_TOKEN: '总 Token',
-  INPUT_TOKEN: '输入 Token',
-  OUTPUT_TOKEN: '输出 Token'
-}
-const QUOTA_MODE_LABELS: Record<string, string> = {
-  soft: '软限制',
-  hard: '硬限制'
-}
-const RATE_LIMIT_TYPE_LABELS: Record<string, string> = {
-  RPM: 'RPM',
-  TPM: 'TPM',
-  CONCURRENT: '并发数'
-}
-const CYCLE_UNIT_LABELS: Record<string, string> = {
-  minute: '每分钟',
-  hour: '每小时',
-  day: '每天',
-  week: '每周',
-  month: '每月'
-}
-
-function thousands(value: number): string {
-  return Math.round(value).toLocaleString('en-US')
-}
-
-export function cycleLabelOf(unit: string | null, value: number | null): string | null {
-  if (unit === null) return null
-  if (unit === 'day') return value === 1 ? '每天' : `每 ${value} 天`
-  if (unit === 'month') return value === 1 ? '每月' : `每 ${value} 个月`
-  if (unit === 'week') return value === 1 ? '每周' : `每 ${value} 周`
-  if (unit === 'hour') return value === 1 ? '每小时' : `每 ${value} 小时`
-  if (unit === 'minute') return value === 1 ? '每分钟' : `每 ${value} 分钟`
-  return CYCLE_UNIT_LABELS[unit] ?? unit
-}
-
-function parseJsonArray(spec: unknown): Array<Record<string, unknown>> {
-  if (Array.isArray(spec)) return spec.map((item) => (item && typeof item === 'object' ? (item as Record<string, unknown>) : {}))
-  if (typeof spec === 'string' && spec.trim() !== '') {
-    try {
-      const parsed = JSON.parse(spec) as unknown
-      if (Array.isArray(parsed)) return parsed.map((item) => (item && typeof item === 'object' ? (item as Record<string, unknown>) : {}))
-    } catch {
-      return []
-    }
-  }
-  return []
-}
-
-export function buildQuotaRows(spec: unknown, previous: QuotaRowVo[] = []): QuotaRowVo[] {
-  return parseJsonArray(spec).flatMap((raw) => {
-    const name = typeof raw.name === 'string' ? raw.name : ''
-    if (name === '') return []
-    const quotaType = typeof raw.quotaType === 'string' ? raw.quotaType : 'lifetime'
-    const metric = typeof raw.metric === 'string' ? raw.metric : 'TOTAL_TOKEN'
-    const mode = typeof raw.mode === 'string' ? raw.mode : 'soft'
-    const limit = typeof raw.limit === 'number' ? raw.limit : Number(raw.limit ?? 0) || 0
-    const cyclic = quotaType === 'cyclic'
-    const cycleUnit = cyclic ? (typeof raw.cycleUnit === 'string' ? raw.cycleUnit : 'day') : null
-    const cycleValue = cyclic ? (typeof raw.cycleValue === 'number' ? raw.cycleValue : Number(raw.cycleValue ?? 1) || 1) : null
-    const prev = previous.find((item) => item.name === name)
-    return [
-      {
-        name,
-        quotaType,
-        quotaTypeLabel: QUOTA_TYPE_LABELS[quotaType] ?? quotaType,
-        metric,
-        metricLabel: QUOTA_METRIC_LABELS[metric] ?? metric,
-        limit,
-        limitText: thousands(limit),
-        mode,
-        modeLabel: QUOTA_MODE_LABELS[mode] ?? mode,
-        cycleUnit,
-        cycleValue,
-        cycleLabel: cycleLabelOf(cycleUnit, cycleValue),
-        status: typeof raw.status === 'string' && raw.status !== '' ? raw.status : (prev?.status ?? 'enabled'),
-        usageUsed: prev?.usageUsed ?? null,
-        usagePercent: prev?.usagePercent ?? null,
-        nextResetAt: prev?.nextResetAt ?? null
-      }
-    ]
-  })
-}
-
-export function buildRateLimitRows(spec: unknown, previous: RateLimitRowVo[] = []): RateLimitRowVo[] {
-  return parseJsonArray(spec).flatMap((raw) => {
-    const name = typeof raw.name === 'string' ? raw.name : ''
-    if (name === '') return []
-    const limitType = typeof raw.limitType === 'string' ? raw.limitType : 'RPM'
-    const limit = typeof raw.limit === 'number' ? raw.limit : Number(raw.limit ?? 0) || 0
-    const burst = limitType === 'CONCURRENT' ? null : (typeof raw.burst === 'number' ? raw.burst : Number(raw.burst ?? 0) || null)
-    const scopeAll = raw.scope !== 'routes' && raw.scopeAll !== false
-    const scopeRoutes = scopeAll ? [] : Array.isArray(raw.scopeRoutes) ? raw.scopeRoutes.map(String) : []
-    const prev = previous.find((item) => item.name === name)
-    return [
-      {
-        name,
-        limitType,
-        limitTypeLabel: RATE_LIMIT_TYPE_LABELS[limitType] ?? limitType,
-        limit,
-        limitText: thousands(limit),
-        burst,
-        scopeAll,
-        scopeRoutes,
-        scopeLabel: scopeAll ? '全部授权路由' : scopeRoutes.length === 0 ? '—' : `${scopeRoutes.length} 条路由`,
-        status: typeof raw.status === 'string' && raw.status !== '' ? raw.status : (prev?.status ?? 'enabled')
-      }
-    ]
-  })
-}
-
-export function quotaSpecOf(quotas: QuotaRowVo[]): string {
-  return JSON.stringify(
-    quotas.map((quota) => ({
-      name: quota.name,
-      quotaType: quota.quotaType,
-      metric: quota.metric,
-      limit: quota.limit,
-      mode: quota.mode,
-      ...(quota.quotaType === 'cyclic'
-        ? { cycleUnit: quota.cycleUnit, cycleValue: quota.cycleValue }
-        : {})
-    }))
-  )
-}
-
-export function rateLimitSpecOf(rateLimits: RateLimitRowVo[]): string {
-  return JSON.stringify(
-    rateLimits.map((rateLimit) => ({
-      name: rateLimit.name,
-      limitType: rateLimit.limitType,
-      limit: rateLimit.limit,
-      ...(rateLimit.burst !== null ? { burst: rateLimit.burst } : {}),
-      scope: rateLimit.scopeAll ? 'all' : 'routes',
-      scopeRoutes: rateLimit.scopeRoutes
-    }))
-  )
-}
-
-export function authRoutesFromIds(store: MockStore, rawIds: unknown): AuthRouteRowVo[] {
-  const ids = Array.isArray(rawIds) ? rawIds.map(String) : splitList(rawIds)
-  return ids.flatMap((id) => {
-    const route = store.state.routes.find((item) => item.id === id || item.code === id)
-    if (!route) return []
-    return [
-      {
-        routeId: route.id,
-        code: route.code,
-        name: route.name,
-        alias: route.alias,
-        typeLabel: route.typeLabel,
-        path: route.path
-      }
-    ]
-  })
-}
-
-export function quotaSummaryOf(quotas: QuotaRowVo[]): string {
-  if (quotas.length === 0) return '不限'
-  return quotas.map((quota) => (quota.quotaType === 'cyclic' ? quota.cycleLabel ?? '循环' : '总')).join(' · ')
-}
-
-export function rateLimitSummaryOf(rateLimits: RateLimitRowVo[]): string {
-  if (rateLimits.length === 0) return '不限'
-  const first = rateLimits[0]!
-  return first.limitType === 'CONCURRENT' ? `${first.limitText} 并发` : `${first.limitText} ${first.limitType}`
-}
-
-function appKeySummaryOf(record: ClientRecord): string {
-  return `${record.appKeyId} · 到期 ${record.expiresAt} · ${record.routeCount} 路由 · ${record.rateLimitSummary}`
-}
-
-/** Derived or stored AppKey rows for a gateway. */
-export function clientAppKeysOf(record: ClientRecord): ClientAppKeyVo[] {
-  if (Array.isArray(record.appKeys) && record.appKeys.length > 0) {
-    return record.appKeys.map((key, index) => ({
-      ...key,
-      statusLabel: key.statusLabel || (key.status === 'disabled' ? '已停用' : '有效'),
-      version: key.version || 1,
-      isDefault: key.isDefault ?? index === 0
-    }))
-  }
-  return [
-    {
-      id: record.appKeyId,
-      name: '默认密钥',
-      status: 'active',
-      statusLabel: '有效',
-      version: record.appKeyVersion ?? 1,
-      createdAt: record.createdAt,
-      lastRotatedAt: record.secretLastRotatedAt,
-      isDefault: true
-    }
-  ]
-}
-
-/** Supported gateway external protocol types (multi-select). */
-export const CLIENT_PROTOCOL_OPTIONS: Array<{ value: string; label: string }> = [
+export const CLIENT_PROTOCOL_OPTIONS = [
   { value: 'openai-chat', label: 'OpenAI / Chat Completions' },
   { value: 'openai-responses', label: 'OpenAI / Responses' },
   { value: 'openai-embeddings', label: 'OpenAI / Embeddings' },
@@ -225,7 +36,16 @@ export function protocolLabelOf(value: string): string {
   return CLIENT_PROTOCOL_OPTIONS.find((option) => option.value === value)?.label ?? value
 }
 
-function protocolTypeFromText(text: string): string {
+export function normalizeProtocols(raw: unknown, fallbackText = 'OpenAI Chat'): string[] {
+  const explicit = Array.isArray(raw) ? raw.map(String) : splitList(raw)
+  const cleaned = explicit.map((item) => item.trim()).filter((item) => item !== '')
+  if (cleaned.length > 0) {
+    return [...new Set(cleaned.map((item) => (CLIENT_PROTOCOL_OPTIONS.some((option) => option.value === item) ? item : protocolFromText(item))))]
+  }
+  return [protocolFromText(fallbackText)]
+}
+
+function protocolFromText(text: string): string {
   const lower = text.toLowerCase()
   if (lower.includes('response')) return 'openai-responses'
   if (lower.includes('embedding')) return 'openai-embeddings'
@@ -234,93 +54,205 @@ function protocolTypeFromText(text: string): string {
   return 'openai-chat'
 }
 
-export function normalizeClientProtocols(
-  record: Pick<ClientRecord, 'externalProtocols' | 'externalProtocol' | 'gatewayTypeLabel'>
-): string[] {
-  const explicit = Array.isArray(record.externalProtocols)
-    ? record.externalProtocols.map((item) => String(item).trim()).filter((item) => item !== '')
-    : []
-  if (explicit.length > 0) {
-    return [...new Set(explicit.map((item) => (CLIENT_PROTOCOL_OPTIONS.some((option) => option.value === item) ? item : protocolTypeFromText(item))))]
-  }
-  const legacy = (record.externalProtocol ?? '').trim()
-  if (legacy !== '') {
-    const direct = CLIENT_PROTOCOL_OPTIONS.find((option) => option.value === legacy)
-    return [direct ? direct.value : protocolTypeFromText(legacy)]
-  }
-  return [protocolTypeFromText(record.gatewayTypeLabel ?? 'OpenAI Chat')]
+export function formatDateTime(date: Date | null | undefined): string {
+  if (!date) return ''
+  const d = new Date(date)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)}`
 }
 
-function externalPathOf(record: ClientRecord): string {
-  if (record.externalPath !== undefined && record.externalPath.trim() !== '') return record.externalPath
-  const label = (record.gatewayTypeLabel ?? 'OpenAI Chat').toLowerCase()
-  const suffix = label.includes('responses')
-    ? '/responses'
-    : label.includes('embedding')
-      ? '/embeddings'
-      : label.includes('claude') || label.includes('anthropic')
-        ? '/messages'
-        : '/chat/completions'
-  return `/gw/${record.code}/v1${suffix}`
+export function formatExpiresAt(date: Date | null | undefined): string {
+  return date ? formatDateTime(date) : '长期有效'
 }
 
-/** Derive display fields and expired state for one client record. */
-export function toClientRecord(record: ClientRecord, nowDate = '2026-12-28'): ClientRecord {
-  const expired = record.status === 'enabled' && record.expiresAt.slice(0, 10) < nowDate && !record.expiresAt.includes('长期')
-  const status = expired ? 'expired' : record.status
-  const protocolTypes = normalizeClientProtocols(record)
-  const protocolLabels = protocolTypes.map(protocolLabelOf)
-  const base: ClientRecord = {
-    ...record,
+export function parseExpiresAt(input: unknown): Date | null {
+  const text = str(input).trim()
+  if (text === '' || text.includes('长期')) return null
+  const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?$/.exec(text)
+  const date = match
+    ? new Date(`${match[1]}T${match[2]}:${match[3] ?? '00'}Z`)
+    : new Date(text)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+export function addDays(base: Date, days: number): Date {
+  return new Date(base.getTime() + days * 86_400_000)
+}
+
+export function routeIndex(routes: RouteModel[]): Map<string, RouteModel> {
+  const byId = new Map<string, RouteModel>()
+  for (const route of routes) {
+    byId.set(route.routeId, route)
+    byId.set(route.code, route)
+  }
+  return byId
+}
+
+export function authRoutesFromGrants(
+  grants: Array<{ routeId: string; routeCode?: string; enabled: boolean }>,
+  routes: RouteModel[]
+): AuthRouteRowVo[] {
+  const index = routeIndex(routes)
+  return grants.flatMap((grant) => {
+    const route = index.get(grant.routeId) ?? (grant.routeCode ? index.get(grant.routeCode) : undefined)
+    if (route === undefined) return []
+    const memberCount = route.config?.members?.length ?? 0
+    return [
+      {
+        routeId: route.routeId,
+        code: route.code,
+        name: route.name,
+        alias: route.alias,
+        typeLabel: memberCount > 1 ? '多模型池' : '单模型',
+        path: route.path ?? '/v1/chat/completions'
+      }
+    ]
+  })
+}
+
+export function grantsFromRouteIds(
+  routeIds: unknown,
+  routes: RouteModel[]
+): { grants: Array<{ routeId: string; routeCode: string; enabled: boolean }>; missing: string[] } {
+  const index = routeIndex(routes)
+  const ids = Array.isArray(routeIds) ? routeIds.map(String) : splitList(routeIds)
+  const grants: Array<{ routeId: string; routeCode: string; enabled: boolean }> = []
+  const missing: string[] = []
+  for (const id of ids) {
+    const route = index.get(id)
+    if (route === undefined) {
+      missing.push(id)
+      continue
+    }
+    if (grants.some((grant) => grant.routeId === route.routeId)) continue
+    grants.push({ routeId: route.routeId, routeCode: route.code, enabled: true })
+  }
+  return { grants, missing }
+}
+
+export interface ClientLegacyMeta {
+  tags?: string[]
+  sourceTemplateCode?: string
+  sourceTemplateId?: string
+  sourceTemplateName?: string
+  routeGroupCode?: string
+  routeGroupName?: string
+  customerName?: string
+  gatewayTypeLabel?: string
+}
+
+export function clientLegacyOf(config: ClientConfig | null | undefined): ClientLegacyMeta {
+  const raw = asRecord((config as Record<string, unknown> | null | undefined)?.legacy)
+  return raw as ClientLegacyMeta
+}
+
+export function appKeyVoOf(key: ClientAppKeyModel): ClientAppKeyVo {
+  return {
+    id: key.appKeyId,
+    name: key.name ?? '默认密钥',
+    status: key.status === 'ACTIVE' ? 'active' : 'disabled',
+    statusLabel: key.status === 'ACTIVE' ? '有效' : '已停用',
+    version: key.secretVersion,
+    createdAt: formatDateTime(new Date(key.createdAt)),
+    lastRotatedAt: formatDateTime(key.rotatedAt ? new Date(key.rotatedAt) : new Date(key.createdAt)),
+    isDefault: key.isDefault
+  }
+}
+
+function externalPathOf(model: ClientModel, protocols: string[]): string {
+  if (model.externalPath !== null && model.externalPath.trim() !== '') return model.externalPath
+  const first = protocols[0] ?? 'openai-chat'
+  const suffix =
+    first === 'openai-responses'
+      ? '/responses'
+      : first === 'openai-embeddings'
+        ? '/embeddings'
+        : first === 'anthropic-messages'
+          ? '/messages'
+          : '/chat/completions'
+  return `/gw/${model.code}/v1${suffix}`
+}
+
+export function toClientRecord(
+  model: ClientModel,
+  keys: ClientAppKeyModel[],
+  routes: RouteModel[],
+  now = new Date()
+): ClientRecord {
+  const config = model.config
+  const legacy = clientLegacyOf(config)
+  const expired = model.expiresAt !== null && new Date(model.expiresAt).getTime() < now.getTime()
+  const status = expired ? 'expired' : model.status === 'ENABLED' ? 'enabled' : 'disabled'
+  const authRoutes = authRoutesFromGrants(config.routeGrants, routes)
+  const quotas = quotaRowsOf(config.quotaRules)
+  const rateLimits = rateLimitRowsOf(config.rateLimitRules)
+  const appKeys = keys.map(appKeyVoOf)
+  const defaultKey = keys.find((key) => key.isDefault) ?? keys[0]
+  const latestRotated = keys
+    .map((key) => new Date(key.rotatedAt ?? key.createdAt).getTime())
+    .sort((left, right) => right - left)[0]
+  const protocols = model.externalProtocols ?? ['openai-chat']
+  const protocolLabels = protocols.map(protocolLabelOf)
+  const tags = Array.isArray(legacy.tags) ? legacy.tags.map(String) : []
+  const expiresAt = formatExpiresAt(model.expiresAt ? new Date(model.expiresAt) : null)
+  const record: ClientRecord = {
+    id: model.clientId,
+    code: model.code,
+    name: model.name,
+    description: model.description ?? '',
+    customerName: model.customerName ?? legacy.customerName ?? '通用客户',
+    gatewayTypeLabel: model.gatewayTypeLabel ?? legacy.gatewayTypeLabel ?? 'OpenAI Chat',
+    routeGroupCode: legacy.routeGroupCode ?? '',
+    routeGroupName: legacy.routeGroupName ?? (authRoutes[0]?.name ? `${authRoutes[0].name}路由组` : '未绑定路由组'),
+    entryUrl: `https://api.nexmux.local/gw/${model.code}/v1`,
+    tags,
+    tagsText: tags.join(' · '),
     status,
     statusLabel: status === 'enabled' ? '启用' : status === 'disabled' ? '停用' : '已过期',
-    customerName: record.customerName ?? '通用客户',
-    gatewayTypeLabel: record.gatewayTypeLabel ?? 'OpenAI Chat',
-    routeGroupCode: record.routeGroupCode ?? '',
-    routeGroupName: record.routeGroupName ?? (record.authRoutes[0]?.name ? `${record.authRoutes[0].name}路由组` : '未绑定路由组'),
-    entryUrl: record.entryUrl ?? `https://api.nexmux.local/gw/${record.code}/v1`,
+    expiresAt,
+    appKeyId: defaultKey?.appKeyId ?? '',
+    appKeyVersion: defaultKey?.secretVersion ?? 1,
+    appKeys,
+    secretLastRotatedAt: latestRotated ? formatDateTime(new Date(latestRotated)) : '',
+    templateCode: legacy.sourceTemplateCode ?? '',
+    templateName: legacy.sourceTemplateName ?? '',
+    authRoutes,
+    quotas,
+    rateLimits,
+    routeCount: authRoutes.length,
+    quotaSummary: quotaSummaryOf(quotas),
+    rateLimitSummary: rateLimitSummaryOf(rateLimits),
+    appKeySummary: '',
+    createdAt: formatDateTime(new Date(model.createdAt)),
+    updatedAt: formatDateTime(new Date(model.updatedAt)),
+    operator: model.updatedBy,
     externalProtocol: protocolLabels.join('、'),
-    externalProtocols: protocolTypes,
+    externalProtocols: protocols,
     externalProtocolLabels: protocolLabels,
     externalProtocolsText: protocolLabels.join('、'),
-    externalPath: externalPathOf(record),
-    allowModelList: record.allowModelList ?? true,
-    appKeys: clientAppKeysOf(record),
-    description: record.description ?? '',
-    routeCount: record.authRoutes.length,
-    quotaSummary: quotaSummaryOf(record.quotas),
-    rateLimitSummary: rateLimitSummaryOf(record.rateLimits)
+    externalPath: externalPathOf(model, protocols),
+    allowModelList: model.allowModelList,
+    quotaSpec: quotaSpecOf(quotas),
+    rateLimitSpec: rateLimitSpecOf(rateLimits),
+    ...(legacy.sourceTemplateId !== undefined || legacy.sourceTemplateCode !== undefined
+      ? {
+          sourceTemplateId: legacy.sourceTemplateId ?? '',
+          sourceTemplateCode: legacy.sourceTemplateCode ?? ''
+        }
+      : {})
   }
-  return { ...base, appKeySummary: appKeySummaryOf(base) }
+  record.appKeySummary = `${record.appKeyId} · 到期 ${record.expiresAt} · ${record.routeCount} 路由 · ${record.rateLimitSummary}`
+  return record
 }
 
-export function toTemplateRecord(record: ClientTemplateRecord): ClientTemplateRecord {
-  const validityLabel =
-    record.validityType === 'fixed'
-      ? `固定至 ${record.validityFixedDate ?? '—'}`
-      : record.validityType === 'never'
-        ? '永不过期'
-        : `创建后 ${record.validityDays ?? 0} 天`
-  const base: ClientTemplateRecord = {
-    ...record,
-    statusLabel: record.status === 'enabled' ? '启用' : '停用',
-    validityLabel,
-    routeCount: record.authRoutes.length,
-    quotaSummary: quotaSummaryOf(record.quotas),
-    rateLimitSummary: rateLimitSummaryOf(record.rateLimits)
-  }
-  return {
-    ...base,
-    policySummary: `${base.routeCount} 路由 · ${base.quotaSummary} · ${base.rateLimitSummary}`
-  }
-}
-
-export function toClientListResult(store: MockStore, query: Record<string, unknown>): ClientListResult {
-  const all = store.state.clients.map((item) => toClientRecord(item))
-  const status = typeof query.status === 'string' && query.status !== '' ? query.status : 'all'
-  const keyword = typeof query.keyword === 'string' ? query.keyword.trim() : ''
-  const nameKeyword = typeof query.name === 'string' ? query.name.trim() : ''
-  const codeKeyword = typeof query.code === 'string' ? query.code.trim() : ''
+export function toClientListResult(
+  all: ClientRecord[],
+  query: Record<string, unknown>
+): ClientListResult & { page: number; pageSize: number } {
+  const status = str(query.status) || 'all'
+  const keyword = str(query.keyword).trim()
+  const nameKeyword = str(query.name).trim()
+  const codeKeyword = str(query.code).trim()
   const tags = splitList(query.tags)
   const filtered = all.filter((item) => {
     if (status !== 'all' && item.status !== status) return false
@@ -330,56 +262,127 @@ export function toClientListResult(store: MockStore, query: Record<string, unkno
     if (tags.length > 0 && !tags.every((tag) => item.tags.includes(tag))) return false
     return true
   })
+  const page = Math.max(1, Math.floor(Number(query.page ?? query.pageNo) || 1))
+  const pageSize = Math.min(200, Math.max(1, Math.floor(Number(query.pageSize) || 10)))
+  const start = (page - 1) * pageSize
   const tagCounts = new Map<string, number>()
   for (const item of all) for (const tag of item.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
-  const allTags: ChipFilterItem[] = [
+  const tagFilters: ChipFilterItem[] = [
     { value: 'all', text: `全部 ${all.length}` },
     ...[...tagCounts.entries()].map(([value, count]) => ({ value, text: `${value} ${count}` }))
   ]
   const statusCounts: Record<string, number> = { enabled: 0, disabled: 0, expired: 0 }
   for (const item of all) statusCounts[item.status] = (statusCounts[item.status] ?? 0) + 1
   return {
-    items: filtered,
+    items: filtered.slice(start, start + pageSize),
     total: filtered.length,
+    page,
+    pageSize,
     counts: {
       all: { enabled: statusCounts.enabled ?? 0, total: all.length },
       status: statusCounts,
       tags: Object.fromEntries(tagCounts)
     },
-    filters: { tags: allTags }
+    filters: { tags: tagFilters }
   }
 }
 
-export function toTemplateListResult(store: MockStore, query: Record<string, unknown>): ClientTemplateListResult {
-  const all = store.state.templates.map(toTemplateRecord)
-  const status = typeof query.status === 'string' && query.status !== '' ? query.status : 'all'
-  const keyword = typeof query.keyword === 'string' ? query.keyword.trim() : ''
+export function toClientTemplateRecord(model: ClientTemplateModel, clients: ClientModel[]): ClientTemplateRecord {
+  const snapshot = asRecord(model.snapshot)
+  const legacy = asRecord(snapshot.legacy)
+  const status = snapshot.status === 'DISABLED' ? 'disabled' : 'enabled'
+  const validityType =
+    snapshot.validityType === 'fixed' || snapshot.validityType === 'never' ? snapshot.validityType : 'days'
+  const validityDays = validityType === 'days' ? Number(snapshot.validityDays ?? 365) || 365 : null
+  const validityFixedDate = validityType === 'fixed' ? str(snapshot.validityFixedDate) || null : null
+  const validityLabel =
+    validityType === 'fixed' ? `固定至 ${validityFixedDate ?? '—'}` : validityType === 'never' ? '永不过期' : `创建后 ${validityDays ?? 0} 天`
+  const routeGrants = Array.isArray(snapshot.routeGrants) ? (snapshot.routeGrants as Array<{ routeId: string }>) : []
+  const authRoutes = Array.isArray(legacy.authRoutes) ? (legacy.authRoutes as AuthRouteRowVo[]) : []
+  const quotaRules = Array.isArray(snapshot.quotaRules) ? (snapshot.quotaRules as ClientConfig['quotaRules']) : []
+  const rateRules = Array.isArray(snapshot.rateLimitRules) ? (snapshot.rateLimitRules as ClientConfig['rateLimitRules']) : []
+  const quotas = quotaRowsOf(quotaRules)
+  const rateLimits = rateLimitRowsOf(rateRules)
+  const tags = Array.isArray(legacy.tags) ? legacy.tags.map(String) : []
+  const createdCount = clients.filter((client) => {
+    const meta = clientLegacyOf(client.config)
+    return meta.sourceTemplateId === model.clientTemplateId || meta.sourceTemplateCode === model.code
+  }).length
+  const base: ClientTemplateRecord = {
+    id: model.clientTemplateId,
+    code: model.code,
+    name: model.name ?? model.code,
+    status,
+    statusLabel: status === 'enabled' ? '启用' : '停用',
+    validityType,
+    validityDays,
+    validityFixedDate,
+    validityLabel,
+    authRoutes,
+    quotas,
+    rateLimits,
+    createdClientCount: createdCount,
+    routeCount: authRoutes.length || routeGrants.length,
+    quotaSummary: quotaSummaryOf(quotas),
+    rateLimitSummary: rateLimitSummaryOf(rateLimits),
+    policySummary: '',
+    tags,
+    tagsText: tags.join(' · '),
+    description: model.description ?? '',
+    ...(legacy.customerName !== undefined ? { targetCustomerType: str(legacy.customerName) } : {}),
+    gatewayTypeLabel: str(legacy.gatewayTypeLabel) || 'OpenAI Chat',
+    routeGroupSummary: str(legacy.routeGroupSummary),
+    externalProtocols: Array.isArray(snapshot.externalProtocols) ? snapshot.externalProtocols.map(String) : undefined,
+    externalPath: snapshot.externalPath !== undefined ? str(snapshot.externalPath) : undefined,
+    allowModelList: snapshot.allowModelList !== false,
+    ...(legacy.sourceClientCode !== undefined ? { sourceClientCode: str(legacy.sourceClientCode) } : {}),
+    createdAt: formatDateTime(new Date(model.createdAt)),
+    updatedAt: formatDateTime(new Date(model.updatedAt)),
+    operator: model.createdBy,
+    quotaSpec: quotaSpecOf(quotas),
+    rateLimitSpec: rateLimitSpecOf(rateLimits)
+  }
+  base.policySummary = `${base.routeCount} 路由 · ${base.quotaSummary} · ${base.rateLimitSummary}`
+  return base
+}
+
+export function toClientTemplateListResult(
+  items: ClientTemplateRecord[],
+  query: Record<string, unknown>
+): ClientTemplateListResult & { page: number; pageSize: number } {
+  const status = str(query.status) || 'all'
+  const keyword = str(query.keyword).trim()
   const tags = splitList(query.tags)
-  const filtered = all.filter((item) => {
+  const filtered = items.filter((item) => {
     if (status !== 'all' && item.status !== status) return false
     if (keyword !== '' && !includesText([item.name, item.code], keyword)) return false
     if (tags.length > 0 && !tags.every((tag) => item.tags.includes(tag))) return false
     return true
   })
-  const enabled = all.filter((item) => item.status === 'enabled').length
+  const page = Math.max(1, Math.floor(Number(query.page ?? query.pageNo) || 1))
+  const pageSize = Math.min(200, Math.max(1, Math.floor(Number(query.pageSize) || 10)))
+  const start = (page - 1) * pageSize
   const tagCounts = new Map<string, number>()
-  for (const item of all) for (const tag of item.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
+  for (const item of items) for (const tag of item.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
+  const enabled = items.filter((item) => item.status === 'enabled').length
   return {
-    items: filtered,
+    items: filtered.slice(start, start + pageSize),
     total: filtered.length,
+    page,
+    pageSize,
     counts: {
-      all: { enabled, total: all.length },
-      status: { enabled, disabled: all.length - enabled },
+      all: { enabled, total: items.length },
+      status: { enabled, disabled: items.length - enabled },
       tags: Object.fromEntries(tagCounts)
     },
     filters: {
       status: [
-        { value: 'all', text: `全部 ${all.length}` },
-        { value: 'enabled', text: `已启用 ${enabled}`, dot: '#22c55e' },
-        { value: 'disabled', text: `已停用 ${all.length - enabled}`, dot: '#94a3b8' }
+        { value: 'all', text: `全部 ${items.length}` },
+        { value: 'enabled', text: `已启用 ${enabled}` },
+        { value: 'disabled', text: `已停用 ${items.length - enabled}` }
       ],
       tags: [
-        { value: 'all', text: `全部 ${all.length}` },
+        { value: 'all', text: `全部 ${items.length}` },
         ...[...tagCounts.entries()].map(([value, count]) => ({ value, text: `${value} ${count}` }))
       ]
     }

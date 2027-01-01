@@ -1,20 +1,22 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { listCosts } from '../../mock/ops.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, queryOf } from '../../shared/endpoint-utils.js'
+import { OpsQueryService } from '../service/ops-query.service.js'
 
-/** List cost records. */
-export function registerListCostsEndpoint(context: Context, store: MockStore): void {
+/** List cost records */
+export function registerListCostsEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.ops.list-costs',
+    id: 'nexmux.console.ops.listCosts',
     method: 'GET',
     path: '/api/d/costs',
     summary: 'List cost records',
     tags: ['nexmux-console', 'ops'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.usageView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global request logs' },
     schema: {},
-    handler: (request) => listCosts(store, queryOf(request))
+    handler: (request) => new OpsQueryService(runtime, runtime.forActor(actorOf(request))).listCosts(queryOf(request))
   })
 }

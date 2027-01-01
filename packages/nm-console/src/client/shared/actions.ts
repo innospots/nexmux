@@ -34,6 +34,7 @@ import type {
   DebugStreamMeta,
 } from "../debug/debug-data.js";
 import { type DebugChatMessage } from "../shared/components/debug-chat.js";
+import { csrfFetch } from './http.js'
 
 /** SitemapApp actions 选项 handler 的结构化最小契约（ActionHandler 子集） */
 export interface DebugActionContext {
@@ -625,7 +626,7 @@ function createRouteCandidateActions(): Record<string, DebugAction> {
         candidates: read(ctx),
       };
       try {
-        const response = await fetch(str(p.url), {
+        const response = await csrfFetch(str(p.url), {
           method: str(p.method) || "POST",
           headers: { "content-type": "application/json" },
           credentials: "include",
@@ -1064,7 +1065,7 @@ function createPolicyActions(): Record<string, DebugAction> {
         .filter(Boolean);
 
       const post = async (url: string, method: string, body: unknown) => {
-        const response = await fetch(url, {
+        const response = await csrfFetch(url, {
           method,
           headers: { "content-type": "application/json" },
           credentials: "include",
@@ -1152,7 +1153,7 @@ function createPolicyActions(): Record<string, DebugAction> {
       const quotaSpec = quotaSpecOf(readQuotas(ctx));
       const rateLimitSpec = rateLimitSpecOf(readRateLimits(ctx));
       const put = async (url: string, body: unknown) => {
-        const response = await fetch(url, {
+        const response = await csrfFetch(url, {
           method: "PUT",
           headers: { "content-type": "application/json" },
           credentials: "include",
@@ -1186,7 +1187,7 @@ function createPolicyActions(): Record<string, DebugAction> {
 /** 网关模板动作：另存为模板 / 新建页应用模板 */
 function createClientTemplateActions(): Record<string, DebugAction> {
   const requestJson = async (url: string, init?: RequestInit): Promise<unknown> => {
-    const response = await fetch(url, {
+    const response = await csrfFetch(url, {
       credentials: "include",
       headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
       ...init,
@@ -1308,7 +1309,7 @@ function createUtilActions(): Record<string, DebugAction> {
       const p = action.params ?? {};
       try {
         const hasBody = p.body !== undefined && p.body !== null;
-        const response = await fetch(str(p.url), {
+        const response = await csrfFetch(str(p.url), {
           method: str(p.method) || "GET",
           headers: hasBody ? { "content-type": "application/json" } : undefined,
           credentials: "include",
@@ -1420,7 +1421,7 @@ function createProviderModelActions(): Record<string, DebugAction> {
     (ctx.context.state.get("pullSelected") as PulledModelRow[]) ?? [];
 
   const createModel = async (body: Record<string, unknown>) => {
-    const response = await fetch("/api/d/models", {
+    const response = await csrfFetch("/api/d/models", {
       method: "POST",
       headers: { "content-type": "application/json" },
       credentials: "include",
@@ -1489,7 +1490,7 @@ function createProviderModelActions(): Record<string, DebugAction> {
       const providerCode = str(action.params?.providerCode);
       const selected = readSelected(ctx).map((row) => row.id);
       try {
-        const response = await fetch(
+        const response = await csrfFetch(
           `/api/d/providers/${encodeURIComponent(providerCode)}/pull-models/apply`,
           {
             method: "POST",

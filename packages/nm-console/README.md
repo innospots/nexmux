@@ -27,7 +27,7 @@ packages/nm-console/
 ## 页面与路由
 
 - 模块 `basePath` 为 `/console`，页面路径相对模块声明；例如仪表盘 `/console`、供应商 `/console/providers`、路由 `/console/routes`。
-- 应用级菜单只定义在 `apps/shell/src/server/yaml/sitemap.yaml`，通过全局 pageId `nexmux.console:<pageId>` 引用模块页面。
+- 应用级菜单只定义在 `apps/console/src/server/yaml/sitemap.yaml`，通过全局 pageId `nexmux.console:<pageId>` 引用模块页面。
 - 全部页面声明 `access: { type: public }`；一级页面首块为 `PageHeader`（详情/表单返回按钮在前），不包含页面级 `Breadcrumb`。
 - 页面 `dataSources` 全部为 `type: http`，URL 指向 `/api/d/**` mock 端点；客户端构建时自动为模块内导航加上 `/console` 前缀。
 
@@ -42,7 +42,7 @@ packages/nm-console/
 
 1. 用真实 Console 端点替换 `src/server/<feature>/endpoint/*` 的实现，保留 `register-*` 与路径契约测试作为回归基线。
 2. 将 `src/server/mock/` 的领域操作迁移为 `nm-core` 的实体/仓储/服务与三方言迁移；`nm-core` 当前仅占位。
-3. 启用 `apps/shell` 的 Admin/IAM 安全预设后，把页面与端点 `access` 从 `public` 收敛为资源码（见 `resource-catalog.yaml`）。
+3. 启用 `apps/console` 的 Admin/IAM 安全预设后，把页面与端点 `access` 从 `public` 收敛为资源码（见 `resource-catalog.yaml`）。
 4. Runtime `/v1/**` 与真实调试穿透由后续 `nm-runtime` 实现替换调试台 mock 响应。
 
 ## 构建与验证

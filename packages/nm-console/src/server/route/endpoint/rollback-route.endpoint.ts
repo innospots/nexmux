@@ -1,20 +1,28 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { rollbackRoute } from '../../mock/routes.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, bodyOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { RouteCompatService } from '../service/route-compat.service.js'
 
-/** Rollback route (mock). */
-export function registerRollbackRouteEndpoint(context: Context, store: MockStore): void {
+/** Rollback route to a historical version as a new published version. */
+export function registerRollbackRouteEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.route.rollback-route',
     method: 'POST',
     path: '/api/d/routes/:code/rollback',
-    summary: 'Rollback route (mock)',
+    summary: 'Rollback route',
     tags: ['nexmux-console', 'route'],
-    access: { type: 'public' },
-    schema: {},
-    handler: (request) => rollbackRoute(store, paramsOf(request).code ?? "")
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.routePublish, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    audit: { action: 'nexmux.route.rollback', resource: NEXMUX_RESOURCE_CODES.routePublish },
+    schema: { body: { type: 'object' } },
+    handler: (request) =>
+      new RouteCompatService(runtime, runtime.forActor(actorOf(request))).rollback(
+        paramsOf(request).code ?? '',
+        bodyOf(request),
+        queryOf(request)
+      )
   })
 }

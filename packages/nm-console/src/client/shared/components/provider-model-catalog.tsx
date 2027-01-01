@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOptionalRenderer } from '@pactor-app/ui'
+import { csrfFetch } from '../http.js'
 
 interface ModelSettings {
   displayName: string
@@ -82,7 +83,7 @@ interface Envelope<T> {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
+  const response = await csrfFetch(url, {
     credentials: 'include',
     headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
     ...init,

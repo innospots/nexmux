@@ -1,20 +1,22 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { listTemplates } from '../../mock/access.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, queryOf } from '../../shared/endpoint-utils.js'
+import { ClientTemplateCompatService } from '../service/client-template-compat.service.js'
 
-/** List client templates. */
-export function registerListClientTemplatesEndpoint(context: Context, store: MockStore): void {
+/** List gateway templates */
+export function registerListClientTemplatesEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.access.list-client-templates',
+    id: 'nexmux.console.access.listClientTemplates',
     method: 'GET',
     path: '/api/d/client-templates',
-    summary: 'List client templates',
+    summary: 'List gateway templates',
     tags: ['nexmux-console', 'access'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.clientTemplateView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
     schema: {},
-    handler: (request) => listTemplates(store, queryOf(request))
+    handler: (request) => new ClientTemplateCompatService(runtime, runtime.forActor(actorOf(request))).list(queryOf(request))
   })
 }

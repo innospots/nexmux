@@ -1,20 +1,23 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { setClientStatus } from '../../mock/access.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { AccessCompatService } from '../service/access-compat.service.js'
 
-/** Enable client (mock). */
-export function registerEnableClientEndpoint(context: Context, store: MockStore): void {
+/** Enable gateway */
+export function registerEnableClientEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.access.enable-client',
+    id: 'nexmux.console.access.enableClient',
     method: 'POST',
     path: '/api/d/clients/:id/enable',
-    summary: 'Enable client (mock)',
+    summary: 'Enable gateway',
     tags: ['nexmux-console', 'access'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.clientManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    audit: { action: 'nexmux.client.enable', resource: NEXMUX_RESOURCE_CODES.clientManage },
     schema: {},
-    handler: (request) => setClientStatus(store, paramsOf(request).id ?? "", true)
+    handler: (request) => new AccessCompatService(runtime, runtime.forActor(actorOf(request))).setStatus(paramsOf(request).id ?? '', true)
   })
 }

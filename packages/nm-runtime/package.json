@@ -20,7 +20,16 @@
     "cockatiel": "catalog:",
     "decimal.js": "catalog:",
     "p-queue": "catalog:",
-    "rate-limiter-flexible": "catalog:"
+    "rate-limiter-flexible": "catalog:",
+    "@comlino/core": "catalog:",
+    "@comlino/service": "catalog:",
+    "@nexmux/nm-core": "workspace:*",
+    "eventsource-parser": "catalog:",
+    "hdr-histogram-js": "catalog:",
+    "prom-client": "catalog:",
+    "undici": "catalog:",
+    "croner": "catalog:",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

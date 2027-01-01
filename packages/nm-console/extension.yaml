@@ -17,7 +17,8 @@ compatibility:
     - mysql
     - postgresql
 dependencies:
-  extensions: {}
+  extensions:
+    nexmux.core: ^0.1.0
   optionalExtensions: {}
 backend:
   contributions: ./dist/server/contributions.js

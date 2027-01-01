@@ -29,6 +29,7 @@ export interface ClientInvokeDebugRequest {
 }
 
 export interface ClientInvokeDebugResult extends ModelInvokeDebugResult {
+  clientCode?: string
   requestJson: string
   requestCompact: string
   responseJson: string

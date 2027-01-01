@@ -1,0 +1,64 @@
+schemaVersion: '1.0'
+application:
+  id: nexmux-console
+  name: Nexmux Model Console
+  realm: admin
+  profile: prod
+  defaultLocale: zh-CN
+  timezone: UTC
+server:
+  host: 0.0.0.0
+  port: 8082
+  cors:
+    enabled: false
+    origins: []
+    credentials: false
+  trustedProxies: []
+database:
+  driver: mysql
+  connection:
+    host: ${DB_HOST}
+    port: ${DB_PORT}
+    database: ${DB_NAME}
+    user: ${DB_USER}
+    password: ${DB_PASSWORD}
+    tls: ${DB_TLS}
+  pool:
+    max: 20
+    idleTimeoutMs: 30000
+    connectTimeoutMs: 10000
+web:
+  enabled: true
+  mode: production
+  resourceRoot: ./src/server/yaml
+  publicRoot: ./public
+  hmr: false
+  modules:
+    - "@comlino/ui-admin"
+    - "@comlino/ui-shared"
+  defaultLayout: admin
+  loginPath: /login
+  clientRoot: ./dist/web
+logging:
+  level: info
+  format: json
+extensionsRoot: ../../extensions
+extensionsFile: ../../config/extensions.admin.yaml
+lockFile: ../../config/extensions.admin.lock.yaml
+security:
+  defaultPolicy: deny
+  requireAccessDeclaration: true
+  csrf: true
+  cookie:
+    secure: true
+    httpOnly: true
+    sameSite: lax
+    names:
+      session: nexmux_admin_session
+      csrf: nexmux_admin_csrf
+      tenant: nexmux_admin_tenant
+      workspace: nexmux_admin_workspace
+      project: nexmux_admin_project
+  keyProvider: {type: environment, reference: COMLINO_MASTER_KEY}
+  authKeyRef: ADMIN_AUTH_KEY
+  masking: true

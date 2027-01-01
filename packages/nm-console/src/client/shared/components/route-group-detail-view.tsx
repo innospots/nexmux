@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useOptionalRenderer } from '@pactor-app/ui'
+import { csrfFetch } from '../http.js'
 
 interface Envelope<T> {
   success?: boolean
@@ -142,7 +143,7 @@ function withModuleBase(href: string): string {
 }
 
 async function requestJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { credentials: 'include', headers: { 'content-type': 'application/json' } })
+  const response = await csrfFetch(url, { credentials: 'include', headers: { 'content-type': 'application/json' } })
   const payload = (await response.json().catch(() => ({}))) as Envelope<T>
   if (!response.ok || payload.success === false) {
     throw new Error(payload.message ?? `请求失败（HTTP ${response.status}）`)

@@ -1,20 +1,24 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { createClient } from '../../mock/access.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, bodyOf } from '../../shared/endpoint-utils.js'
+import { AccessCompatService } from '../service/access-compat.service.js'
 
-/** Create client (mock). */
-export function registerCreateClientEndpoint(context: Context, store: MockStore): void {
+/** Create gateway */
+export function registerCreateClientEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.access.create-client',
+    id: 'nexmux.console.access.createClient',
     method: 'POST',
     path: '/api/d/clients',
-    summary: 'Create client (mock)',
+    summary: 'Create gateway',
     tags: ['nexmux-console', 'access'],
-    access: { type: 'public' },
-    schema: {},
-    handler: (request) => createClient(store, bodyOf(request))
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.clientManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    audit: { action: 'nexmux.client.create', resource: NEXMUX_RESOURCE_CODES.clientManage },
+    schema: { body: { type: 'object' } },
+    successStatus: 201,
+    handler: (request) => new AccessCompatService(runtime, runtime.forActor(actorOf(request))).create(bodyOf(request))
   })
 }

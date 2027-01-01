@@ -1,0 +1,49 @@
+schemaVersion: '1.0'
+application:
+  id: nexmux-gateway
+  name: Nexmux Gateway
+  realm: admin
+  profile: prod
+  defaultLocale: zh-CN
+  timezone: UTC
+server:
+  host: 0.0.0.0
+  port: 8083
+  cors:
+    enabled: false
+    origins: []
+    credentials: false
+  trustedProxies: []
+database:
+  driver: mysql
+  connection:
+    host: ${DB_HOST}
+    port: ${DB_PORT}
+    database: ${DB_NAME}
+    user: ${DB_USER}
+    password: ${DB_PASSWORD}
+    tls: ${DB_TLS}
+  pool:
+    max: 20
+    idleTimeoutMs: 30000
+    connectTimeoutMs: 10000
+logging:
+  level: info
+  format: json
+security:
+  defaultPolicy: deny
+  requireAccessDeclaration: true
+  csrf: false
+  cookie:
+    secure: true
+    httpOnly: true
+    sameSite: lax
+    names:
+      session: nexmux_gateway_session
+      csrf: nexmux_gateway_csrf
+      tenant: nexmux_gateway_tenant
+      workspace: nexmux_gateway_workspace
+      project: nexmux_gateway_project
+  keyProvider: {type: environment, reference: COMLINO_MASTER_KEY}
+  authKeyRef: ADMIN_AUTH_KEY
+  masking: true

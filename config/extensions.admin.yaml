@@ -4,3 +4,7 @@ extensions:
     version: 0.1.0
     targets:
       admin: true
+  nexmux.core:
+    version: 0.1.0
+    targets:
+      admin: true

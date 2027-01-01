@@ -1,20 +1,23 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { testProviderModels } from '../../mock/providers.mock.js'
-import { bodyOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, bodyOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { ProviderCatalogService } from '../service/provider-catalog.service.js'
 
 /** Test selected (or requested) models for a provider. */
-export function registerTestProviderModelsEndpoint(context: Context, store: MockStore): void {
+export function registerTestProviderModelsEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.provider.test-provider-models',
     method: 'POST',
     path: '/api/d/providers/:code/models-test',
-    summary: 'Test provider models (mock)',
+    summary: 'Test provider models',
     tags: ['nexmux-console', 'provider'],
-    access: { type: 'public' },
-    schema: {},
-    handler: (request) => testProviderModels(store, paramsOf(request).code ?? '', bodyOf(request))
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.providerManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    schema: { body: { type: 'object' } },
+    handler: (request) =>
+      new ProviderCatalogService(runtime, runtime.forActor(actorOf(request))).testModels(paramsOf(request).code ?? '', bodyOf(request))
   })
 }

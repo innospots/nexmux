@@ -7,37 +7,43 @@ Nexmux 是一个企业级模型网关与 Model Console：统一管理上游模�
 本仓库正在基于 [Comlino](../comlino)（TypeScript 全栈扩展框架）与 [Pactor](../pactor)（Server-Driven UI 运行时）重构，分支为 `refactor/comlino`。
 
 - 旧 Java（Maven / Spring / H2）技术栈与 `nexmux-ui`（Next.js）已归档到 [`archive/legacy/`](./archive/legacy/)，**只读参考**，不参与构建、测试与发布。
-- **当前为第一阶段：页面端功能优化 + 全量 mock 数据**。页面原型与功能仍可能变化，后端真实接口与数据库结构暂不冻结：页面 `dataSources` 全部使用 `/api/d/**` mock 端点与内存 mock 数据；服务启动仅打开本地 SQLite 基线文件（`data/application.db`，无实体/无业务表/无迁移），不迁移原始 Java 代码/核心实体、不实现 Runtime 网关。
-- 重构方案见 [`docs/refactor-design.md`](./docs/refactor-design.md)。
-- 第一阶段工程骨架已按方案落地：pnpm workspace、最小可运行 `apps/shell`（端口 `8082`，本地 SQLite 基线、无真实 IAM）、`packages/nm-console`（41 个 Pactor 页面 + 客户端组件/动作 + 全量 `/api/d/**` 内存 mock 端点）、`packages/nm-core` / `packages/nm-runtime` 占位目录、`config/extensions.admin.yaml` 与 lock。
-- 模块 `basePath` 为 `/console`（访问 `/` 自动进入 `/console` 仪表盘）；mock 数据来自 `packages/nm-console/src/server/mock/`，进程重启恢复 fixtures。整体导航采用 Pactor 1.80 最新 Navigation 元素，并新增「外观与导航」页面（基于 `@pactor-app/appearance` 的 AppearanceStudio，支持主题、字体、导航形态与容器背景配置）。业务菜单按两级收敛为「模型与路由 / 观测监控 / 调试 / 系统」：重点提供供应商快速接入、路由组与网关入口（原客户端）发布、路由监控与网关入口用量；原独立模型菜单收敛到供应商详情中的模型管理。第一阶段不包含业务表/迁移/实体/仓储/服务层与 Runtime `/v1/**`。
-- 第一阶段实施计划与验收记录见 [`docs/superpowers/plans/2026-12-28-nexmux-phase1.md`](./docs/superpowers/plans/2026-12-28-nexmux-phase1.md)。
+- 第一、第二阶段已完成：
+  - `packages/nm-core`：15 张 `nm_` 业务表、三方言迁移、仓储与领域服务、计费/对账/告警/rollup/明细日志/插件实例服务；
+  - `packages/nm-console`：真实 `/api/d/**` 端点、Comlino Admin IAM/Audit/Settings 鉴权、resource/internal 资源声明，已删除 MockStore 与 mock 端点；
+  - `packages/nm-runtime`：策略引擎、`/v1/chat/completions`、`/v1/responses`、`/v1/models` 网关、Undici/SSE/协议适配、快照/计费/遥测、函数式插件宿主与官方插件（`plugins/default-providers`、`plugins/tools`）；
+  - `apps/console`：管理面应用（Admin preset + Pactor host + 默认内嵌 `nm-runtime` 提供 `/v1/**`），登录页使用框架 `comlino.admin.login`（`/login`）与强制改密页 `comlino.admin.change-password`；默认角色/用户初始化 YAML 位于 `apps/console/config/bootstrap/{roles,users}.yaml`；
+  - `apps/gateway`：独立数据面应用（仅装配 `nm-runtime`，通过服务 token 拉取内部配置快照）；
+  - 旧过渡壳 `apps/shell` 已删除。
+- 第二阶段计划与执行记录见 [`docs/superpowers/plans/2027-01-01-nexmux-phase2-admin-plan.md`](./docs/superpowers/plans/2027-01-01-nexmux-phase2-admin-plan.md)；第三阶段将推进生产化收口、插件生态扩展、安全加固与 MySQL/PostgreSQL live 验证。
 
 ## 目标形态
 
 ```text
 nexmux/
 ├── apps/
-│   └── shell/              # 唯一运行壳（admin realm）：最小 Cordis 组合根、布局/菜单、Pactor host、静态资源
+│   ├── console/            # 管理面（Admin realm）：Comlino Admin preset + Pactor host + 内嵌 nm-runtime（默认提供 /v1/**）
+│   └── gateway/            # 数据面超轻量壳：仅装配 nm-runtime，通过 HTTP 内部快照拉取配置
 ├── packages/
-│   ├── nm-core/            # 领域核心（第一阶段仅占位，无实体/迁移/服务）
-│   ├── nm-console/         # 第一阶段核心：41 个页面 + 客户端组件/动作 + /api/d/** mock 端点
-│   └── nm-runtime/         # 模型网关（第一阶段仅占位，无网关实现）
+│   ├── nm-core/            # 领域核心：实体/迁移/仓储/领域服务/安全/快照
+│   ├── nm-console/         # 控制台扩展：Pactor 页面/客户端组件 + 真实 /api/d/** 端点
+│   └── nm-runtime/         # 运行时：策略引擎、网关管线、协议适配、遥测、插件宿主
+├── plugins/                # 函数式插件（manifest.yaml + 标准函数 + 标准 Schema + plugins.lock.yaml）
 ├── config/                 # 扩展期望状态与 lock（extensions.admin.yaml / extensions.admin.lock.yaml）
 ├── docs/                   # 重构方案、实施计划与新架构文档
-├── scripts/                # 扩展打包/安装/apply 脚本（install-extension.mjs）
+├── scripts/                # 扩展打包/安装/apply 与插件 lock 脚本
 └── archive/legacy/         # 旧代码与旧文档（只读）
 ```
 
 依赖方向：
 
 ```text
-apps/shell ──▶ @nexmux/nm-console ──┐
-           └──▶ @nexmux/nm-runtime ─┴──▶ @nexmux/nm-core ──▶ @comlino/*（npm 版本依赖）
+apps/console ──▶ @nexmux/nm-console ──┐
+     └────────▶ @nexmux/nm-runtime ──┤
+apps/gateway ──▶ @nexmux/nm-runtime ──┴──▶ @nexmux/nm-core ──▶ @comlino/*（npm 版本依赖）
 ```
 
 - `nm-console` 与 `nm-runtime` 互不依赖、互不 import；`nm-core` 不依赖 HTTP/UI。
-- `apps/shell` 是当前第一阶段唯一组合根；目标阶段拆分为 `apps/console`（管理面，可选内嵌 runtime）与 `apps/gateway`（超轻量数据面壳），业务包不改动（见 `docs/tech-design/01`、`03`）。
+- `apps/console` 为管理面组合根（默认内嵌 runtime，单应用即可同时提供 `/console` 页面、`/api/d/**` 与 `/v1/**`）；`apps/gateway` 仅作超轻量数据面壳，两种部署共用同一套 `nm-runtime` 实现与契约测试。
 - 不复制、不 fork Comlino 源码；以发布后的 `@comlino/*` 版本依赖接入。
 - 技术基线：TypeScript strict ESM、Node 22 LTS、pnpm 11、Cordis + Fastify + MikroORM、Pactor。
 
@@ -77,12 +83,12 @@ apps/shell ──▶ @nexmux/nm-console ──┐
 - 新建/修改后端模块或契约：先 `cml-design` → `cml-dev` → `cml-check`。
 - 新增/修改页面：`cml-page`（Comlino 装配、授权、资源码、数据源契约）+ `pactor-dsl`（DSL 语法与组件）；批量按线框图出页时用 `pactor-prd`。
 - 新增/打包/装配模块：必须用 `pactor-module` 完成模块初始化、`pactor.module.json`、`build/validate/pack` 与 Shell 装配。
-- 新建工程/壳：`pactor-project`（仅在新建 Pactor 独立工程时；本仓库的 `apps/shell` 为 Comlino realm shell，按 `cml-dev` 装配）。
+- 新建工程/壳：`pactor-project`（仅在新建 Pactor 独立工程时；本仓库的 `apps/console` / `apps/gateway` 为 Comlino 应用组合根，按 `cml-dev` 装配）。
 
 ## 开发规范要点
 
 1. **先设计后编码**：先 `cml-design` 产出边界、契约、权限、数据、页面与测试方案，再实施。
-2. **功能模块一律按 Cordis 插件模式开发与扩展**：后端业务能力以 Cordis component / extension 交付，不把业务堆进 `apps/shell` 或单一入口。三种边界要分清：
+2. **功能模块一律按 Cordis 插件模式开发与扩展**：后端业务能力以 Cordis component / extension 交付，不把业务堆进 `apps/console` / `apps/gateway` 或单一入口。三种边界要分清：
    - **Contribution**：在启动收集阶段纯声明资源、消息、i18n、设置、字典、导航、前端模块与迁移；`contribute(registrar)` 无副作用，不打开数据库、不启动定时器、不注册路由、不修改部署状态。
    - **Component**：在 Cordis 上下文中执行，依赖就绪后创建服务、注册端点并持有清理责任；每个 feature 拥有自己的 `src/<feature>/component.ts`，包级 `src/server/component.ts` 只做组合。
    - **Extension**：用 `extension.yaml` 打包 contributions、component 入口、targets、依赖与前端模块，是受信进程内代码而非沙箱。
@@ -93,11 +99,11 @@ apps/shell ──▶ @nexmux/nm-console ──┐
    - 服务端：`src/server/<feature>/{domain,endpoint,mapper,service,repository}`、`component.ts`、`resources/i18n/<locale>.json`（第一阶段 mock 模式：仅 `src/server/<feature>/{domain,endpoint,mapper}` 与 `src/server/mock/`，不建 service/repository/entity）；
    - 数据：`migrations/{sqlite,mysql,postgresql}/`、实体/仓储/服务、`src/` 导出与 `index.ts`（**第一阶段不建数据库、不建迁移/实体/仓储/服务**，`nm-core`、`nm-runtime` 仅保留目录占位）；
    - 测试：包内 `test/`、页面/端点契约测试；
-   - 接入：`config/extensions.admin.yaml` 期望状态、`extensions.admin.lock.yaml`、`apps/shell` 装配与菜单引用。
+   - 接入：`config/extensions.admin.yaml` 期望状态、`extensions.admin.lock.yaml`、`apps/console` 装配与菜单引用。
 4. **feature-first，禁止全局大桶**：按业务能力组织目录（`provider`、`model`、`route`、`access`、`ops`、`stats`、`audit`、`settings`、`debug` 等），禁止全局 `components/`、`endpoints/`、`pages/`、`services/`。
-5. **边界约束**：`nm-console` / `nm-runtime` 互不依赖；`nm-core` 不含 HTTP/UI；`apps/shell` 只做 realm shell；扩展是插件，不 Fork 框架、不把业务写进框架包。
+5. **边界约束**：`nm-console` / `nm-runtime` 互不依赖；`nm-core` 不含 HTTP/UI；`apps/console` / `apps/gateway` 只做应用组合根；扩展是插件，不 Fork 框架、不把业务写进框架包。
 6. **后端规范**：端点统一走 `ApiRegistry`，一个端点文件一个路由；显式声明 `access`（`public` / `authenticated` / `resource` / `service` / `internal`）；全局表路由声明 `dataScope: { require: 'none', reason }` 并使用 `globalRepository`；业务错误用 `<Feature>Codes`；凭证加密、密钥与 IAM 复用 Comlino 能力；生产迁移独立执行，不依赖启动建表。
-7. **前端规范**：页面 YAML 仅服务端保存；一级页面首块用 `PageHeader`，不写面包屑；表单用 `Form` + `Field`；列表操作列用文本链接；页面显式声明 `access`，菜单仅由 `apps/shell` sitemap 定义；页面 API 与页面访问分别校验；客户端组件按 feature 分目录，不 import 服务端/Node/`@comlino/*` 内部；i18n 键覆盖全部支持语言。
+7. **前端规范**：页面 YAML 仅服务端保存；一级页面首块用 `PageHeader`，不写面包屑；表单用 `Form` + `Field`；列表操作列用文本链接；页面显式声明 `access`，菜单仅由 `apps/console` sitemap 定义；页面 API 与页面访问分别校验；客户端组件按 feature 分目录，不 import 服务端/Node/`@comlino/*` 内部；i18n 键覆盖全部支持语言。
 8. **生命周期**：扩展遵循 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用，`apply` 只写 lock，不支持在线热装。
 9. **质量门禁**：每批改动通过 `pnpm typecheck`、相关 `vitest`、`pnpm build`；涉及 schema、realm 或权限的改动追加对应的 schema/架构/浏览器验收，并在提交前执行 `cml-check`。
 
@@ -108,16 +114,19 @@ apps/shell ──▶ @nexmux/nm-console ──┐
 ```bash
 pnpm install
 pnpm setup          # 构建 nm-console → validate/pack/install/plan/apply 扩展（不执行 migrate）
-pnpm dev            # setup + shell dev（Vite middleware + API，单端口 8082，本地 SQLite 基线）
+pnpm dev            # setup + console dev（Vite middleware + API + 内嵌 runtime，单端口 8082，本地 SQLite，dev 默认账号 admin/pactor123）
+pnpm dev:gateway    # 独立 gateway 应用（端口 8083，从 console 内部快照接口拉取配置）
 pnpm typecheck
 pnpm test
-pnpm build          # setup + shell 生产构建（dist/web + dist/server）
-pnpm start          # 生产模式启动 dist/server/main.js（读取 config/extensions.admin.lock.yaml）
+pnpm lint
+pnpm build          # setup + console/gateway 生产构建（dist/web + dist/server）
+pnpm start          # 生产模式启动 console dist/server/main.js（读取 config/extensions.admin.lock.yaml）
+pnpm db:migrate     # 执行本地 SQLite 迁移（15 张 nm_ 表）
 pnpm exec comlino extension validate packages/nm-console
 pnpm exec comlino extension explain packages/nm-console
 ```
 
-> 本阶段没有业务数据表与迁移步骤（不使用 `comlino db migrate`）；启动时仅打开本地 SQLite 基线 `data/application.db`，扩展 `apply` 只写 lock，重启生效。
+> 本地 dev 由 `apps/console` 的 `dev.ts` 在启动前执行迁移；生产环境先运行 `pnpm db:migrate`（三方言迁移文件在 `packages/nm-core/migrations`）再启动应用。
 
 ## 文档与归档
 

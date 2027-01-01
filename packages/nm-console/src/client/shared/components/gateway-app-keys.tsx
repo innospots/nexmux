@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { csrfFetch } from '../http.js'
 
 interface Envelope<T> {
   success?: boolean
@@ -37,7 +38,7 @@ interface RotateAppKeyResponse {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
+  const response = await csrfFetch(url, {
     credentials: 'include',
     headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
     ...init

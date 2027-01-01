@@ -1,20 +1,22 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { listClients } from '../../mock/access.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, queryOf } from '../../shared/endpoint-utils.js'
+import { AccessCompatService } from '../service/access-compat.service.js'
 
-/** List clients. */
-export function registerListClientsEndpoint(context: Context, store: MockStore): void {
+/** List gateways */
+export function registerListClientsEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.access.list-clients',
+    id: 'nexmux.console.access.listClients',
     method: 'GET',
     path: '/api/d/clients',
-    summary: 'List clients',
+    summary: 'List gateways',
     tags: ['nexmux-console', 'access'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.clientView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
     schema: {},
-    handler: (request) => listClients(store, queryOf(request))
+    handler: (request) => new AccessCompatService(runtime, runtime.forActor(actorOf(request))).list(queryOf(request))
   })
 }

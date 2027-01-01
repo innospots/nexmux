@@ -42,6 +42,9 @@ export interface InvokeInput {
   path: string
   query?: Record<string, unknown>
   body?: unknown
+  headers?: Record<string, string>
+  actorId?: string
+  authorization?: unknown
 }
 
 export async function invoke(api: TestApiRegistry, input: InvokeInput): Promise<{ status: number; result: unknown }> {
@@ -55,12 +58,14 @@ export async function invoke(api: TestApiRegistry, input: InvokeInput): Promise<
     if (segment.startsWith(':')) params[segment.slice(1)] = decodeURIComponent(parts[index] ?? '')
   })
   const handler = route.handler as (request: unknown) => unknown
+  const actorId = input.actorId ?? 'test-admin'
   const result = await handler({
     params,
     query: input.query ?? {},
     body: input.body,
-    headers: {},
-    context: { requestId: 'test', traceId: 'test', principal: { id: 'anonymous', kind: 'anonymous' }, scope: { type: 'system' }, locale: 'zh-CN', timezone: 'UTC' }
+    headers: input.headers ?? {},
+    authorization: input.authorization ?? { actor: { id: actorId, kind: 'user' }, scope: { type: 'system' } },
+    context: { requestId: 'test', traceId: 'test', principal: { id: actorId, kind: 'user' }, scope: { type: 'system' }, locale: 'zh-CN', timezone: 'UTC' }
   })
   return { status: route.responseMode === 'native' ? 200 : 200, result }
 }

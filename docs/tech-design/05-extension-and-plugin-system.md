@@ -6,6 +6,10 @@
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [模块与包结构](./03-module-and-package-structure.md) · [接口设计](./04-api-and-interface-design.md) · [数据模型](./02-data-model-and-entity-design.md) · [模型调用](./09-model-invocation-design.md) · [监控体系](./06-monitoring-design.md) · [开发规范](./12-development-standards.md) |
 
+
+> **实现状态（2027-01-01）**：函数式插件宿主 `PluginHost` 已落地于 `packages/nm-runtime/src/plugins/`：支持 `manifest.yaml`（id/name/version/kind/entry/capabilities/configSchema/setupSchema/auth）校验、标准 JSON Schema 子集校验与 secret 字段分离、`plugins/plugins.lock.yaml` 摘要校验、`setup` / `authorize`（API Key + OAuth2 token exchange）/ `diagnostics` 标准函数、工具注册/调用与供应商模板注册；官方插件 `plugins/default-providers`（8 个供应商模板）与 `plugins/tools`（`current_time` / `json_format` / `text_stats`）已通过 lock 校验加载；插件配置与密文持久化到 `nm_plugin_instance`。管理端点见 [04](./04-api-and-interface-design.md)，工具目录无插件时为空。
+
+
 ## 1. 目标与分层原则
 
 1. **插件是核心之外的可选能力**：供应商模板/适配、工具、Prompt 技能、MCP 接入、监控扩展、可选中间件等全部以插件形式放在 `plugins/` 下的独立插件包中；`packages/nm-core`/`nm-console`/`nm-runtime` 只保留契约、registry、调用入口与通用页面容器。停用/删除全部插件后核心仍可启动、配置、路由与基础模型调用。

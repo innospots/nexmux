@@ -25,4 +25,5 @@ body:
             to: /routes
   - type: RouteGroupEditor
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.route:manage

@@ -1,20 +1,23 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { rotateClientAppKey } from '../../mock/access.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { AccessCompatService } from '../service/access-compat.service.js'
 
-/** Rotate client AppKey (mock). */
-export function registerRotateClientAppKeyEndpoint(context: Context, store: MockStore): void {
+/** Rotate default AppKey */
+export function registerRotateClientAppKeyEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.access.rotate-client-app-key',
+    id: 'nexmux.console.access.rotateClientAppKey',
     method: 'POST',
     path: '/api/d/clients/:id/rotate-app-key',
-    summary: 'Rotate client AppKey (mock)',
+    summary: 'Rotate default AppKey',
     tags: ['nexmux-console', 'access'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.clientRotateSecret, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    audit: { action: 'nexmux.client.app-key.rotate', resource: NEXMUX_RESOURCE_CODES.clientRotateSecret },
     schema: {},
-    handler: (request) => rotateClientAppKey(store, paramsOf(request).id ?? "")
+    handler: (request) => new AccessCompatService(runtime, runtime.forActor(actorOf(request))).rotateDefaultAppKey(paramsOf(request).id ?? '')
   })
 }

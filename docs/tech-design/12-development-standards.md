@@ -43,7 +43,7 @@ pnpm typecheck
 pnpm test                    # setup + vitest run（当前 29 测试）
 pnpm build:console           # build nm-console（server + client）
 node scripts/install-extension.mjs
-pnpm --filter @nexmux/shell dev
+pnpm --filter @nexmux/console-app dev
 pnpm exec comlino extension validate packages/nm-console
 pnpm exec comlino extension explain packages/nm-console
 ```

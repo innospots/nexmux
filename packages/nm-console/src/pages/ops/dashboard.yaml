@@ -743,4 +743,5 @@ body:
             params:
               to: /client-usage
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.ops:view

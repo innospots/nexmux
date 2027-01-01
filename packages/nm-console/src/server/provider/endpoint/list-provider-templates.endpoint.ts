@@ -1,11 +1,12 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { listProviderTemplates } from '../../mock/provider-templates.mock.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
 import { queryOf } from '../../shared/endpoint-utils.js'
+import { ProviderTemplateService } from '../service/provider-template.service.js'
 
-/** List curated provider templates for onboarding. */
-export function registerListProviderTemplatesEndpoint(context: Context, store: MockStore): void {
+/** List provider templates supplied by enabled plugins (empty without plugins). */
+export function registerListProviderTemplatesEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.provider.list-provider-templates',
@@ -13,8 +14,9 @@ export function registerListProviderTemplatesEndpoint(context: Context, store: M
     path: '/api/d/provider-templates',
     summary: 'List provider onboarding templates',
     tags: ['nexmux-console', 'provider'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.providerView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global template registry' },
     schema: {},
-    handler: (request) => listProviderTemplates(store, queryOf(request))
+    handler: (request) => new ProviderTemplateService(runtime).list(queryOf(request))
   })
 }

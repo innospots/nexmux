@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { csrfFetch } from '../http.js'
 
 interface AuthRoute {
   code: string
@@ -179,7 +180,7 @@ export function GatewayAccess({ code }: { code?: string }) {
     if (!code) return
     let cancelled = false
     setLoading(true)
-    void fetch(`/api/d/clients/${encodeURIComponent(code)}`, { credentials: 'include' })
+    void csrfFetch(`/api/d/clients/${encodeURIComponent(code)}`, { credentials: 'include' })
       .then(async (response) => {
         const body = (await response.json().catch(() => ({}))) as { data?: ClientDetail; result?: ClientDetail } & Partial<ClientDetail>
         if (!response.ok) throw new Error('加载网关信息失败')

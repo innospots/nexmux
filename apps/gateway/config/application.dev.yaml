@@ -1,0 +1,43 @@
+schemaVersion: '1.0'
+application:
+  id: nexmux-gateway
+  name: Nexmux Gateway
+  realm: admin
+  profile: dev
+  defaultLocale: zh-CN
+  timezone: UTC
+server:
+  host: 0.0.0.0
+  port: 8083
+  cors:
+    enabled: false
+    origins: []
+    credentials: false
+  trustedProxies: []
+database:
+  driver: sqlite
+  connection:
+    filename: ../../data/console.db
+  options:
+    journalMode: WAL
+    busyTimeoutMs: 5000
+logging:
+  level: info
+  format: pretty
+security:
+  defaultPolicy: deny
+  requireAccessDeclaration: true
+  csrf: false
+  cookie:
+    secure: false
+    httpOnly: true
+    sameSite: lax
+    names:
+      session: nexmux_gateway_session
+      csrf: nexmux_gateway_csrf
+      tenant: nexmux_gateway_tenant
+      workspace: nexmux_gateway_workspace
+      project: nexmux_gateway_project
+  keyProvider: {type: environment, reference: COMLINO_MASTER_KEY}
+  authKeyRef: ADMIN_AUTH_KEY
+  masking: true

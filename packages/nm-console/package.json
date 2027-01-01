@@ -37,7 +37,11 @@
   "dependencies": {
     "@comlino/base": "catalog:",
     "@comlino/service": "catalog:",
-    "cordis": "catalog:"
+    "cordis": "catalog:",
+    "@nexmux/nm-core": "workspace:*",
+    "@comlino/console": "catalog:",
+    "@comlino/core": "catalog:",
+    "@comlino/ui-modules": "catalog:"
   },
   "devDependencies": {
     "@comlino/cli": "catalog:",

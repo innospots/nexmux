@@ -1,3 +1,4 @@
+import { csrfFetch } from '../shared/http.js'
 /**
  * 调试页浏览器侧数据源：全部经数据接口转发层（/api/d/*）取服务端数据。
  * 与页面 actions（src/pactor/actions.ts）配套；错误以异常上抛，
@@ -100,7 +101,7 @@ export interface ClientDebugRound {
 // ── http 基础 ──────────────────────────────────────────────────
 
 export async function callJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
+  const response = await csrfFetch(url, {
     headers: { "content-type": "application/json" },
     ...init,
   });
@@ -313,7 +314,7 @@ export async function streamDebugCall(
   handlers: DebugStreamHandlers,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(url, {
+  const response = await csrfFetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),

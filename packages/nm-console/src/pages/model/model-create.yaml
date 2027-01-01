@@ -533,4 +533,5 @@ body:
             variant: primary
             submit: true
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.provider:manage

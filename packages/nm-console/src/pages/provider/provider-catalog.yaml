@@ -175,4 +175,5 @@ body:
       title: 未找到匹配的供应商
       description: 调整搜索关键词或分类后重试；也可以返回供应商列表自定义接入。
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.provider:view

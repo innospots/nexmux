@@ -1,0 +1,42 @@
+# Nexmux Admin bootstrap users (optional, applied on startup when enabled).
+# Users are created only when missing; existing users keep their password.
+# New users default to requirePasswordChange: true and must change the default
+# password on first login (set false only for controlled automation/tests).
+#
+# The fixture is disabled by default (matching the Comlino Admin example).
+# For a first production start either:
+#   1. set enabled: true and replace the CHANGE_ME placeholders, or
+#   2. provide BOOTSTRAP_ADMIN_USERNAME / BOOTSTRAP_ADMIN_PASSWORD env vars.
+# Local development (`pnpm dev`) creates `admin / pactor123` via the dev-only
+# bootstrap path unless NEXMUX_DEV_BOOTSTRAP=false.
+enabled: false
+users:
+  - loginName: admin
+    displayName: Admin
+    email: admin@nexmux.local
+    userType: opt
+    realm: admin
+    password: CHANGE_ME_ADMIN_PASSWORD
+    roleCodes:
+      - sys_admin
+    requirePasswordChange: true
+
+  - loginName: operator
+    displayName: Operator
+    email: operator@nexmux.local
+    userType: opt
+    realm: admin
+    password: CHANGE_ME_OPERATOR_PASSWORD
+    roleCodes:
+      - operator
+    requirePasswordChange: true
+
+  - loginName: viewer
+    displayName: Viewer
+    email: viewer@nexmux.local
+    userType: opt
+    realm: admin
+    password: CHANGE_ME_VIEWER_PASSWORD
+    roleCodes:
+      - viewer
+    requirePasswordChange: true

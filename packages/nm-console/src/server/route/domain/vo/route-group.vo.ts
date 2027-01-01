@@ -337,6 +337,8 @@ export interface RouteMonitorLiveResult {
   buckets: RouteLiveBucketVo[]
   routes: RouteLiveRouteVo[]
   events: RouteLiveEventVo[]
+  source?: 'MEMORY' | 'DATABASE'
+  fallback?: boolean
 }
 
 export interface RouteMetricSeed {

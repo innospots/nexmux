@@ -27,4 +27,5 @@ body:
     children:
     - type: ProviderQuickCreate
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.provider:manage

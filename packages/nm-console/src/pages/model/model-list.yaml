@@ -443,4 +443,5 @@ body:
       title: 无匹配模型
       description: 调整类型或厂商筛选后重试；也可以新建空白模型
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.model:view

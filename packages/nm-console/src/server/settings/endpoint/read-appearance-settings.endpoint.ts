@@ -1,10 +1,11 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { readAppearanceSettings } from '../../mock/settings.mock.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { NexmuxSettingsService } from '../service/settings.service.js'
 
-/** Read Pactor appearance & navigation settings. */
-export function registerReadAppearanceSettingsEndpoint(context: Context, store: MockStore): void {
+/** Read Pactor appearance & navigation settings from framework Settings. */
+export function registerReadAppearanceSettingsEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.settings.read-appearance-settings',
@@ -12,8 +13,9 @@ export function registerReadAppearanceSettingsEndpoint(context: Context, store: 
     path: '/api/d/appearance-settings',
     summary: 'Read appearance and navigation settings',
     tags: ['nexmux-console', 'settings'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.settingsView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global settings' },
     schema: {},
-    handler: () => readAppearanceSettings(store)
+    handler: () => new NexmuxSettingsService(runtime).readAppearance()
   })
 }

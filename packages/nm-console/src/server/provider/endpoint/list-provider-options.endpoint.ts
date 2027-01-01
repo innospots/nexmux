@@ -1,11 +1,12 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { listProviderOptions } from '../../mock/providers.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf } from '../../shared/endpoint-utils.js'
+import { ProviderCatalogService } from '../service/provider-catalog.service.js'
 
-/** List provider options. */
-export function registerListProviderOptionsEndpoint(context: Context, store: MockStore): void {
+/** List provider select options. */
+export function registerListProviderOptionsEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.provider.list-provider-options',
@@ -13,8 +14,10 @@ export function registerListProviderOptionsEndpoint(context: Context, store: Moc
     path: '/api/d/provider-options',
     summary: 'List provider options',
     tags: ['nexmux-console', 'provider'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.providerView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
     schema: {},
-    handler: (request) => listProviderOptions(store)
+    handler: (request) =>
+      new ProviderCatalogService(runtime, runtime.forActor(actorOf(request))).options()
   })
 }

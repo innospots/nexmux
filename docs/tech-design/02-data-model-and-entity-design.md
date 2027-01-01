@@ -2,10 +2,12 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 技术设计稿（目标生产架构；数据模型，落地时按 MikroORM 实体 + SQLite/MySQL/PostgreSQL 三方言迁移实现） |
+| 状态 | 已落地（第二阶段）：15 张 `nm_` 实体与 SQLite/MySQL/PostgreSQL 三方言迁移已实现；MySQL/PostgreSQL live 迁移未在本地执行（unverified） |
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [接口设计](./04-api-and-interface-design.md) · [数据采集与聚合](./08-data-collection-and-aggregation.md) · [安全与权限](./10-security-and-permissions.md) |
 | 数据库 | 本地开发/快速体验：嵌入式 SQLite 文件（单进程，仅 dev/本地 profile）；测试/多实例/正式生产：MySQL（推荐）或 PostgreSQL；MikroORM 三方言迁移（Comlino 规范要求三方言齐全） |
+
+> **实现状态（2027-01-01）**：`packages/nm-core` 的 15 张业务表、仓储与领域服务已落地，`apps/shell` / `apps/console` 迁移在本地 SQLite 实际创建并写入 `nm_` 表；`nm_request_log` 明细正文按 `logContentPolicy=FULL` 写入 Runtime 本地文件存储 `DetailLogStore`（引用结构为 `{ type:'local', path, writtenAt, size }`，由 `detail-log-cleanup` 按 `detailLogRetentionDays` 清理）；`nm_limit_counter` 通过事务/行锁原子递增（`LimitCounterService`），Runtime 侧 `DistributedRateLimiter` 在数据库计数失败/超时时自动降级到进程内 `RateLimiterMemory`；`nm_plugin_instance` 由 `PluginInstanceService` 管理，secret 仅存 AES-256-GCM 密文（`secretCipherJson`），列表只返回 `secretKeys` 与掩码元数据；告警规则评估与指标 rollup 任务复用 `nm_metric_aggregate` / `nm_alert_event`，不新增表。
 
 ## 1. 设计原则与边界
 

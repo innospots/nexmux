@@ -1,11 +1,12 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { saveProviderModelSettings } from '../../mock/providers.mock.js'
-import { bodyOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, bodyOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { ProviderCatalogService } from '../service/provider-catalog.service.js'
 
-/** Save per-model settings (alias, limits, pricing, protocol, prompt, headers). */
-export function registerSaveProviderModelSettingsEndpoint(context: Context, store: MockStore): void {
+/** Save per-model settings (limits, pricing, protocol, prompt, headers). */
+export function registerSaveProviderModelSettingsEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.provider.save-provider-model-settings',
@@ -13,8 +14,11 @@ export function registerSaveProviderModelSettingsEndpoint(context: Context, stor
     path: '/api/d/providers/:code/models-settings',
     summary: 'Save provider model settings',
     tags: ['nexmux-console', 'provider'],
-    access: { type: 'public' },
-    schema: {},
-    handler: (request) => saveProviderModelSettings(store, paramsOf(request).code ?? '', bodyOf(request))
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.providerManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    audit: { action: 'nexmux.provider.model.settings', resource: NEXMUX_RESOURCE_CODES.providerManage },
+    schema: { body: { type: 'object' } },
+    handler: (request) =>
+      new ProviderCatalogService(runtime, runtime.forActor(actorOf(request))).saveModelSettings(paramsOf(request).code ?? '', bodyOf(request))
   })
 }

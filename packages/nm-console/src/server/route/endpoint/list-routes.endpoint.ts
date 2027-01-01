@@ -1,11 +1,12 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { listRoutes } from '../../mock/routes.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, queryOf } from '../../shared/endpoint-utils.js'
+import { RouteCompatService } from '../service/route-compat.service.js'
 
 /** List routes. */
-export function registerListRoutesEndpoint(context: Context, store: MockStore): void {
+export function registerListRoutesEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.route.list-routes',
@@ -13,8 +14,10 @@ export function registerListRoutesEndpoint(context: Context, store: MockStore): 
     path: '/api/d/routes',
     summary: 'List routes',
     tags: ['nexmux-console', 'route'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.routeView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
     schema: {},
-    handler: (request) => listRoutes(store, queryOf(request))
+    handler: (request) =>
+      new RouteCompatService(runtime, runtime.forActor(actorOf(request))).list(queryOf(request))
   })
 }

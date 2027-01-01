@@ -1,20 +1,22 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { getCallLog } from '../../mock/ops.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { OpsQueryService } from '../service/ops-query.service.js'
 
-/** Read a call log. */
-export function registerReadCallLogEndpoint(context: Context, store: MockStore): void {
+/** Read call log detail */
+export function registerReadCallLogEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.ops.read-call-log',
+    id: 'nexmux.console.ops.readCallLog',
     method: 'GET',
     path: '/api/d/call-logs/:id',
-    summary: 'Read a call log',
+    summary: 'Read call log detail',
     tags: ['nexmux-console', 'ops'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.opsView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global request logs' },
     schema: {},
-    handler: (request) => getCallLog(store, paramsOf(request).id ?? "")
+    handler: (request) => new OpsQueryService(runtime, runtime.forActor(actorOf(request))).getCallLog(paramsOf(request).id ?? '')
   })
 }

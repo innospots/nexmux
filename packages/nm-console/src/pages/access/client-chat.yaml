@@ -47,4 +47,5 @@ body:
     props:
       code: ${route.params.code}
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.client:view

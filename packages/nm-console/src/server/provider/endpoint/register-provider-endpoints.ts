@@ -1,5 +1,5 @@
 import type { Context } from 'cordis'
-import type { MockStore } from '../../mock/store.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
 import { registerListProvidersEndpoint } from './list-providers.endpoint.js'
 import { registerReadProviderEndpoint } from './read-provider.endpoint.js'
 import { registerPullProviderModelsEndpoint } from './pull-provider-models.endpoint.js'
@@ -24,29 +24,29 @@ import { registerDiscoverProviderModelsEndpoint } from './discover-provider-mode
 import { registerFetchProviderIconEndpoint } from './fetch-provider-icon.endpoint.js'
 import { registerCheckProviderModelEndpoint } from './check-provider-model.endpoint.js'
 
-/** Register all provider mock endpoints (one route per endpoint file). */
-export function registerProviderEndpoints(context: Context, store: MockStore): void {
-  registerListProvidersEndpoint(context, store)
-  registerReadProviderEndpoint(context, store)
-  registerPullProviderModelsEndpoint(context, store)
-  registerListProviderOptionsEndpoint(context, store)
-  registerCreateProviderEndpoint(context, store)
-  registerSaveProviderEndpoint(context, store)
-  registerDeleteProviderEndpoint(context, store)
-  registerEnableProviderEndpoint(context, store)
-  registerDisableProviderEndpoint(context, store)
-  registerConnectionTestProviderEndpoint(context, store)
-  registerListProviderTemplatesEndpoint(context, store)
-  registerReadProviderTemplateEndpoint(context, store)
-  registerApplyProviderModelsEndpoint(context, store)
-  registerListProviderModelsViewEndpoint(context, store)
-  registerAddProviderModelEndpoint(context, store)
-  registerTestProviderModelsEndpoint(context, store)
-  registerClearProviderModelCacheEndpoint(context, store)
-  registerSaveProviderModelSettingsEndpoint(context, store)
-  registerDetectProviderProtocolEndpoint(context, store)
-  registerQuickTestProviderEndpoint(context, store)
-  registerDiscoverProviderModelsEndpoint(context, store)
-  registerFetchProviderIconEndpoint(context, store)
-  registerCheckProviderModelEndpoint(context, store)
+/** Register all provider endpoints (one route per endpoint file). */
+export function registerProviderEndpoints(context: Context, runtime: ConsoleRuntime): void {
+  registerListProvidersEndpoint(context, runtime)
+  registerReadProviderEndpoint(context, runtime)
+  registerPullProviderModelsEndpoint(context, runtime)
+  registerListProviderOptionsEndpoint(context, runtime)
+  registerCreateProviderEndpoint(context, runtime)
+  registerSaveProviderEndpoint(context, runtime)
+  registerDeleteProviderEndpoint(context, runtime)
+  registerEnableProviderEndpoint(context, runtime)
+  registerDisableProviderEndpoint(context, runtime)
+  registerConnectionTestProviderEndpoint(context, runtime)
+  registerListProviderTemplatesEndpoint(context, runtime)
+  registerReadProviderTemplateEndpoint(context, runtime)
+  registerApplyProviderModelsEndpoint(context, runtime)
+  registerListProviderModelsViewEndpoint(context, runtime)
+  registerAddProviderModelEndpoint(context, runtime)
+  registerTestProviderModelsEndpoint(context, runtime)
+  registerClearProviderModelCacheEndpoint(context, runtime)
+  registerSaveProviderModelSettingsEndpoint(context, runtime)
+  registerDetectProviderProtocolEndpoint(context, runtime)
+  registerQuickTestProviderEndpoint(context, runtime)
+  registerDiscoverProviderModelsEndpoint(context, runtime)
+  registerFetchProviderIconEndpoint(context, runtime)
+  registerCheckProviderModelEndpoint(context, runtime)
 }

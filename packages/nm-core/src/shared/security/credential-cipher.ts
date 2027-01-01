@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 
 const ALGORITHM = 'aes-256-gcm'
 const VERSION = 'v1'
@@ -60,4 +60,15 @@ export class CredentialCipher {
 export function maskSecret(secret: string): string {
   if (secret.length <= 4) return '****'
   return `****${secret.slice(-4)}`
+}
+
+/** Resolve the credential cipher from env vars, deriving a stable dev key from the master key. */
+export function credentialCipherFromEnv(env: NodeJS.ProcessEnv = process.env): CredentialCipher {
+  const explicit = env.NEXMUX_CREDENTIAL_KEY
+  if (explicit !== undefined && explicit.trim() !== '') return CredentialCipher.fromEncoded(explicit)
+  const master = env.COMLINO_MASTER_KEY
+  if (!master || master.trim() === '') {
+    throw new Error('Missing NEXMUX_CREDENTIAL_KEY or COMLINO_MASTER_KEY required to derive credential keys')
+  }
+  return new CredentialCipher(createHash('sha256').update(`${master}:nexmux-credential-v1`).digest())
 }

@@ -2296,4 +2296,5 @@ body:
           params:
             to: /models
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.model:view

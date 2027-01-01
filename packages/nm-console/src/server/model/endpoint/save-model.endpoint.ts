@@ -1,20 +1,23 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { updateModel } from '../../mock/models.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, bodyOf, codeOf } from '../../shared/endpoint-utils.js'
+import { ModelCompatService } from '../service/model-compat.service.js'
 
-/** Save model (mock). */
-export function registerSaveModelEndpoint(context: Context, store: MockStore): void {
+/** Update a model entry */
+export function registerSaveModelEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.model.save-model',
+    id: 'nexmux.console.model.saveModel',
     method: 'POST',
     path: '/api/d/ops/model-save',
-    summary: 'Save model (mock)',
+    summary: 'Update a model entry',
     tags: ['nexmux-console', 'model'],
-    access: { type: 'public' },
-    schema: {},
-    handler: (request) => updateModel(store, codeOf(request), bodyOf(request))
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.providerManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    audit: { action: 'nexmux.model.update', resource: NEXMUX_RESOURCE_CODES.providerManage },
+    schema: { body: { type: 'object' } },
+    handler: (request) => new ModelCompatService(runtime, runtime.forActor(actorOf(request))).update(codeOf(request), bodyOf(request))
   })
 }

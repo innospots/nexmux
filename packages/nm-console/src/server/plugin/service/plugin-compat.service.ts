@@ -1,0 +1,123 @@
+import { BusinessCodes, BusinessError, NotFoundError, ValidationError } from '@comlino/base'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { asRecord } from '../../shared/query.js'
+
+function stringRecord(value: unknown): Record<string, string> {
+  const record: Record<string, string> = {}
+  for (const [key, item] of Object.entries(asRecord(value))) {
+    if (typeof item === 'string' && item !== '') record[key] = item
+  }
+  return record
+}
+
+function mapRegistryError(error: unknown): never {
+  const candidate = error as { code?: string; message?: string; fields?: Array<{ field: string; message: string }> }
+  if (candidate?.code === 'PLUGIN_TOOL_NOT_FOUND' || candidate?.code === 'PLUGIN_NOT_FOUND') {
+    throw new NotFoundError(undefined, { message: candidate.message })
+  }
+  if (candidate?.code === 'PLUGIN_VALIDATION' || candidate?.code === 'PLUGIN_OUTPUT_INVALID') {
+    throw new ValidationError(
+      (candidate.fields ?? []).map((field) => ({ field: field.field, code: candidate.code ?? 'INVALID', message: field.message }))
+    )
+  }
+  if (candidate?.code === 'PLUGIN_AUTH_INVALID' || candidate?.code === 'PLUGIN_AUTH_UNSUPPORTED' || candidate?.code === 'PLUGIN_AUTH_FAILED') {
+    throw new BusinessError(BusinessCodes.RULE_VIOLATION, { code: candidate.code, message: candidate.message })
+  }
+  throw error instanceof Error ? error : new Error(String(error))
+}
+
+/** Console adapter over the runtime plugin registry (empty when no runtime is mounted). */
+export class PluginCompatService {
+  constructor(
+    private readonly runtime: ConsoleRuntime,
+    private readonly actorId: string
+  ) {}
+
+  listPlugins(): { items: unknown[]; total: number; setupSchemas: unknown[] } {
+    const registry = this.runtime.pluginRegistry()
+    const items = registry?.list() ?? []
+    return {
+      items,
+      total: items.length,
+      setupSchemas: registry?.setupSchemas() ?? []
+    }
+  }
+
+  async diagnostics(pluginId: string): Promise<Record<string, unknown>> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined) return { plugins: [] }
+    try {
+      return await registry.diagnostics(pluginId)
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async setup(pluginId: string, rawBody: unknown): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    const body = asRecord(rawBody)
+    const config = body.config !== undefined ? asRecord(body.config) : { ...body }
+    delete (config as Record<string, unknown>).secrets
+    delete (config as Record<string, unknown>).options
+    delete (config as Record<string, unknown>).actorId
+    const secrets = body.secrets !== undefined ? stringRecord(body.secrets) : undefined
+    const options = body.options !== undefined ? asRecord(body.options) : undefined
+    try {
+      return await registry.setup(pluginId, {
+        config,
+        ...(secrets !== undefined && Object.keys(secrets).length > 0 ? { secrets } : {}),
+        ...(options !== undefined ? { options } : {}),
+        actorId: this.actorId
+      })
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async authorize(pluginId: string, rawBody: unknown): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    const body = asRecord(rawBody)
+    const input: Record<string, unknown> = { actorId: this.actorId }
+    for (const key of ['method', 'apiKey', 'clientId', 'clientSecret', 'code', 'redirectUri', 'account']) {
+      if (body[key] !== undefined) input[key] = body[key]
+    }
+    try {
+      return await registry.authorize(pluginId, input)
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async setStatus(pluginId: string, status: 'ENABLED' | 'DISABLED'): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    try {
+      return await registry.setStatus(pluginId, status, this.actorId)
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  listTools(): { items: unknown[]; total: number } {
+    const registry = this.runtime.pluginRegistry()
+    const items = registry?.tools() ?? []
+    return { items, total: items.length }
+  }
+
+  async invokeTool(rawName: string, rawBody: unknown): Promise<{ ok: true; tool: string; result: unknown }> {
+    const name = decodeURIComponent(rawName)
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined) throw new NotFoundError(undefined, { tool: name })
+    const body = asRecord(rawBody)
+    const args = body.args !== undefined ? asRecord(body.args) : body
+    try {
+      const result = await registry.invokeTool(name, args)
+      return { ok: true, tool: name, result }
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+}
+

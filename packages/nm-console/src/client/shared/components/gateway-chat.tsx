@@ -5,6 +5,7 @@ import {
   type DebugStreamError,
   type DebugStreamMeta
 } from '../../debug/debug-data.js'
+import { csrfFetch } from '../http.js'
 
 interface AuthRoute {
   code: string
@@ -74,7 +75,7 @@ export function GatewayChat({ code }: { code?: string }) {
     if (!code) return
     let cancelled = false
     setLoading(true)
-    void fetch(`/api/d/clients/${encodeURIComponent(code)}`, { credentials: 'include' })
+    void csrfFetch(`/api/d/clients/${encodeURIComponent(code)}`, { credentials: 'include' })
       .then(async (response) => {
         if (!response.ok) throw new Error('加载网关信息失败')
         const payload = (await response.json().catch(() => ({}))) as {

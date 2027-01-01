@@ -299,4 +299,5 @@ body:
       title: 暂无匹配的网关
       description: 调整搜索关键词后重试，或点击右上角「新建网关」创建网关。
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.client:view

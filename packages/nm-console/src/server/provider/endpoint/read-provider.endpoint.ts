@@ -1,11 +1,12 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { getProvider } from '../../mock/providers.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { ProviderViewService } from '../service/provider-view.service.js'
 
-/** Read a provider. */
-export function registerReadProviderEndpoint(context: Context, store: MockStore): void {
+/** Read a provider with models, credentials mask and route references. */
+export function registerReadProviderEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.provider.read-provider',
@@ -13,8 +14,10 @@ export function registerReadProviderEndpoint(context: Context, store: MockStore)
     path: '/api/d/providers/:code',
     summary: 'Read a provider',
     tags: ['nexmux-console', 'provider'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.providerView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
     schema: {},
-    handler: (request) => getProvider(store, paramsOf(request).code ?? "")
+    handler: (request) =>
+      new ProviderViewService(runtime, runtime.forActor(actorOf(request))).getByCode(paramsOf(request).code ?? '')
   })
 }

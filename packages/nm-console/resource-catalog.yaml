@@ -7,8 +7,8 @@ metadata:
     zh-CN: Nexmux Model Console
     en-US: Nexmux Model Console
   description:
-    zh-CN: 控制台页面、客户端组件与 mock 端点资源声明（第一阶段占位）
-    en-US: Console pages, client components and mock endpoint resource declarations (phase 1 placeholders)
+    zh-CN: 控制台 API 与页面资源声明
+    en-US: Console API and page resource declarations
 domains:
   - key: model-assets
     displayName:
@@ -23,33 +23,35 @@ domains:
         orderIndex: 10
         resources:
           - code: nexmux.console.provider:view
-            displayName:
-              zh-CN: 查看供应商
-              en-US: View providers
+            displayName: { zh-CN: 查看供应商, en-US: View providers }
             group: view
             orderIndex: 10
           - code: nexmux.console.provider:manage
-            displayName:
-              zh-CN: 管理供应商
-              en-US: Manage providers
+            displayName: { zh-CN: 管理供应商, en-US: Manage providers }
             group: operation
             orderIndex: 20
       - key: model
         displayName:
-          zh-CN: 模型
-          en-US: Models
+          zh-CN: 模型目录
+          en-US: Model catalog
         orderIndex: 20
         resources:
           - code: nexmux.console.model:view
-            displayName:
-              zh-CN: 查看模型
-              en-US: View models
+            displayName: { zh-CN: 查看模型目录, en-US: View model catalog }
             group: view
             orderIndex: 10
-          - code: nexmux.console.model:manage
-            displayName:
-              zh-CN: 管理模型
-              en-US: Manage models
+      - key: pricing
+        displayName:
+          zh-CN: 价格方案
+          en-US: Price books
+        orderIndex: 30
+        resources:
+          - code: nexmux.console.pricing:view
+            displayName: { zh-CN: 查看价格方案, en-US: View price books }
+            group: view
+            orderIndex: 10
+          - code: nexmux.console.pricing:manage
+            displayName: { zh-CN: 管理价格方案, en-US: Manage price books }
             group: operation
             orderIndex: 20
   - key: routing
@@ -62,23 +64,18 @@ domains:
         displayName:
           zh-CN: 路由
           en-US: Routes
+        orderIndex: 10
         resources:
           - code: nexmux.console.route:view
-            displayName:
-              zh-CN: 查看路由
-              en-US: View routes
+            displayName: { zh-CN: 查看路由, en-US: View routes }
             group: view
             orderIndex: 10
           - code: nexmux.console.route:manage
-            displayName:
-              zh-CN: 管理路由
-              en-US: Manage routes
+            displayName: { zh-CN: 管理路由, en-US: Manage routes }
             group: operation
             orderIndex: 20
           - code: nexmux.console.route:publish
-            displayName:
-              zh-CN: 发布路由
-              en-US: Publish routes
+            displayName: { zh-CN: 发布路由, en-US: Publish routes }
             group: operation
             orderIndex: 30
   - key: access-governance
@@ -89,42 +86,34 @@ domains:
     modules:
       - key: client
         displayName:
-          zh-CN: 客户端
-          en-US: Clients
+          zh-CN: 网关
+          en-US: Gateways
+        orderIndex: 10
         resources:
           - code: nexmux.console.client:view
-            displayName:
-              zh-CN: 查看客户端
-              en-US: View clients
+            displayName: { zh-CN: 查看网关, en-US: View gateways }
             group: view
             orderIndex: 10
           - code: nexmux.console.client:manage
-            displayName:
-              zh-CN: 管理客户端
-              en-US: Manage clients
+            displayName: { zh-CN: 管理网关, en-US: Manage gateways }
             group: operation
             orderIndex: 20
           - code: nexmux.console.client:rotate-secret
-            displayName:
-              zh-CN: 轮换客户端密钥
-              en-US: Rotate client secret
+            displayName: { zh-CN: 轮换网关密钥, en-US: Rotate gateway secret }
             group: operation
             orderIndex: 30
       - key: client-template
         displayName:
-          zh-CN: 客户端模板
-          en-US: Client templates
+          zh-CN: 网关模板
+          en-US: Gateway templates
+        orderIndex: 20
         resources:
           - code: nexmux.console.client-template:view
-            displayName:
-              zh-CN: 查看客户端模板
-              en-US: View client templates
+            displayName: { zh-CN: 查看网关模板, en-US: View gateway templates }
             group: view
             orderIndex: 10
           - code: nexmux.console.client-template:manage
-            displayName:
-              zh-CN: 管理客户端模板
-              en-US: Manage client templates
+            displayName: { zh-CN: 管理网关模板, en-US: Manage gateway templates }
             group: operation
             orderIndex: 20
   - key: operations
@@ -135,24 +124,30 @@ domains:
     modules:
       - key: ops
         displayName:
-          zh-CN: 日志与用量
-          en-US: Logs and usage
+          zh-CN: 日志与观测
+          en-US: Logs and observability
+        orderIndex: 10
         resources:
           - code: nexmux.console.ops:view
-            displayName:
-              zh-CN: 查看运行数据
-              en-US: View operations data
+            displayName: { zh-CN: 查看运行数据, en-US: View operations data }
             group: view
             orderIndex: 10
+          - code: nexmux.console.monitor:view
+            displayName: { zh-CN: 查看路由监控, en-US: View route monitor }
+            group: view
+            orderIndex: 20
+          - code: nexmux.console.usage:view
+            displayName: { zh-CN: 查看用量与成本, en-US: View usage and costs }
+            group: view
+            orderIndex: 30
       - key: debug
         displayName:
           zh-CN: 调试台
           en-US: Debug console
+        orderIndex: 20
         resources:
           - code: nexmux.console.debug:invoke
-            displayName:
-              zh-CN: 发起调试调用
-              en-US: Invoke debug calls
+            displayName: { zh-CN: 发起调试调用, en-US: Invoke debug calls }
             group: operation
             orderIndex: 10
   - key: system
@@ -165,21 +160,55 @@ domains:
         displayName:
           zh-CN: 服务设置
           en-US: Service settings
+        orderIndex: 10
         resources:
-          - code: nexmux.console.settings:manage
-            displayName:
-              zh-CN: 管理服务设置
-              en-US: Manage service settings
-            group: operation
-            orderIndex: 10
-      - key: audit
-        displayName:
-          zh-CN: 审计
-          en-US: Audit
-        resources:
-          - code: nexmux.console.audit:view
-            displayName:
-              zh-CN: 查看审计日志
-              en-US: View audit logs
+          - code: nexmux.console.settings:view
+            displayName: { zh-CN: 查看服务设置, en-US: View service settings }
             group: view
+            orderIndex: 10
+          - code: nexmux.console.settings:manage
+            displayName: { zh-CN: 管理服务设置, en-US: Manage service settings }
+            group: operation
+            orderIndex: 20
+          - code: nexmux.console.appearance:manage
+            displayName: { zh-CN: 管理外观与导航, en-US: Manage appearance }
+            group: operation
+            orderIndex: 30
+      - key: plugin
+        displayName:
+          zh-CN: 插件
+          en-US: Plugins
+        orderIndex: 20
+        resources:
+          - code: nexmux.console.plugin:view
+            displayName: { zh-CN: 查看插件, en-US: View plugins }
+            group: view
+            orderIndex: 10
+          - code: nexmux.console.plugin:manage
+            displayName: { zh-CN: 管理插件, en-US: Manage plugins }
+            group: operation
+            orderIndex: 20
+      - key: tool
+        displayName:
+          zh-CN: 工具
+          en-US: Tools
+        orderIndex: 30
+        resources:
+          - code: nexmux.console.tool:view
+            displayName: { zh-CN: 查看工具, en-US: View tools }
+            group: view
+            orderIndex: 10
+          - code: nexmux.console.tool:invoke
+            displayName: { zh-CN: 调用工具, en-US: Invoke tools }
+            group: operation
+            orderIndex: 20
+      - key: internal
+        displayName:
+          zh-CN: 内部接口
+          en-US: Internal APIs
+        orderIndex: 40
+        resources:
+          - code: nexmux.console.internal:read
+            displayName: { zh-CN: 读取内部快照, en-US: Read internal snapshot }
+            group: operation
             orderIndex: 10

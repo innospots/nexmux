@@ -6,8 +6,13 @@
     "outDir": "dist",
     "rootDir": "src",
     "noEmit": false,
-    "types": ["node"],
-    "paths": {}
+    "types": [
+      "node"
+    ],
+    "paths": {},
+    "declaration": true
   },
-  "include": ["src/**/*.ts"]
+  "include": [
+    "src/**/*.ts"
+  ]
 }

@@ -1,20 +1,21 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { listRouteTemplates } from '../../mock/routes.mock.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { RouteTemplateService } from '../service/route-template.service.js'
 
-/** List built-in route creation templates. */
-export function registerListRouteTemplatesEndpoint(context: Context, store: MockStore): void {
+/** List route creation templates. */
+export function registerListRouteTemplatesEndpoint(context: Context, _runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
-  void store
   api.register({
     id: 'nexmux.console.route.list-route-templates',
     method: 'GET',
     path: '/api/d/route-templates',
-    summary: 'List route creation templates',
+    summary: 'List route templates',
     tags: ['nexmux-console', 'route'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.routeView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global templates' },
     schema: {},
-    handler: () => listRouteTemplates()
+    handler: () => new RouteTemplateService().list()
   })
 }

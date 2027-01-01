@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 const SECRET_PREFIX = 'nmxk_'
 const SECRET_BYTES = 24
@@ -39,4 +39,16 @@ export class AppKeySecretHasher {
     if (actual.length !== expected.length) return false
     return timingSafeEqual(actual, expected)
   }
+}
+
+/** Resolve the AppKey HMAC pepper from env vars, deriving a stable value from the master key. */
+export function appKeyHasherFromEnv(env: NodeJS.ProcessEnv = process.env): AppKeySecretHasher {
+  const explicit = env.NEXMUX_APP_KEY_PEPPER
+  if (explicit !== undefined && explicit.trim().length >= 16) return new AppKeySecretHasher(explicit)
+  const master = env.COMLINO_MASTER_KEY
+  if (!master || master.trim() === '') {
+    throw new Error('Missing NEXMUX_APP_KEY_PEPPER or COMLINO_MASTER_KEY required to derive AppKey pepper')
+  }
+  const pepper = createHash('sha256').update(`${master}:nexmux-app-key-pepper-v1`).digest('hex')
+  return new AppKeySecretHasher(pepper)
 }

@@ -1,3 +1,4 @@
+import type { AuthorizationContext } from '@comlino/base'
 import type { RouteRequest } from '@comlino/service'
 import { asRecord, str } from './query.js'
 
@@ -23,4 +24,16 @@ export function codeOf(request: RouteRequest): string {
   const query = queryOf(request)
   const params = paramsOf(request)
   return str(query.code) || params.code || params.id || str(asRecord(request.body).code)
+}
+
+export function actorOf(request: RouteRequest): string {
+  return request.context.principal.id
+}
+
+/** Authorization context attached to protected (resource/internal) routes. */
+export function authorizationOf(request: RouteRequest): AuthorizationContext {
+  if (request.authorization === undefined) {
+    throw new Error('Protected route is missing an authorization context')
+  }
+  return request.authorization
 }

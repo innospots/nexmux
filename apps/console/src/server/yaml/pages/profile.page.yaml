@@ -1,0 +1,205 @@
+dsl: '1.0'
+page:
+  id: profile
+  title: 个人资料
+  name: profile
+  description: 个人中心 / 个人资料：查看 Comlino 账号信息并修改登录密码
+access:
+  type: resource
+  resource: admin.profile.setting:read
+dataSources:
+  profile:
+    type: http
+    autoLoad: true
+    request:
+      method: GET
+      url: /api/auth/me
+body:
+  type: Page
+  props:
+    className: cl-page profile-page
+  children:
+    - type: PageHeader
+      props:
+        title: 个人资料
+        description: 管理个人账号信息与登录密码。
+    - type: Card
+      when: ${data.profile != null}
+      props:
+        className: gw-form-card
+      children:
+        - type: Flex
+          props:
+            direction: vertical
+            gap: 2
+          children:
+            - type: Text
+              props:
+                text: 基本信息
+                className: gw-section-title
+            - type: Text
+              props:
+                text: 账号资料由 Comlino Admin Identity 管理。
+                type: secondary
+                className: gw-section-desc
+        - type: Descriptions
+          props:
+            column: 2
+            items:
+              - label: 用户名
+                value: ${data.profile.username}
+              - label: 显示名称
+                value: "${data.profile.displayName != null && data.profile.displayName != '' ? data.profile.displayName : '—'}"
+              - label: 邮箱
+                value: "${data.profile.email != null && data.profile.email != '' ? data.profile.email : '—'}"
+              - label: 用户类型
+                value: "${data.profile.userType != null && data.profile.userType != '' ? data.profile.userType : '—'}"
+              - label: Realm
+                value: "${data.profile.realm != null && data.profile.realm != '' ? data.profile.realm : 'admin'}"
+              - label: 状态
+                value: ${data.profile.status}
+              - label: 密码状态
+                value: "${data.profile.passwordChangeRequired == true ? '待修改密码' : '正常'}"
+              - label: 最近登录
+                value: "${data.profile.lastLoginAt != null && data.profile.lastLoginAt != '' ? data.profile.lastLoginAt : '—'}"
+    - type: Card
+      props:
+        className: gw-form-card
+      children:
+        - type: Flex
+          props:
+            justify: space-between
+            align: flex-start
+            gap: middle
+          children:
+            - type: Flex
+              props:
+                direction: vertical
+                gap: 2
+              children:
+                - type: Text
+                  props:
+                    text: 登录密码
+                    className: gw-section-title
+                - type: Text
+                  props:
+                    text: 修改成功后所有会话将失效，需要使用新密码重新登录。
+                    type: secondary
+                    className: gw-section-desc
+            - type: Button
+              props:
+                text: 修改密码
+                icon: pencil
+                size: small
+              events:
+                onClick:
+                  - action: overlay.open
+                    params:
+                      overlay:
+                        type: modal
+                        title: 修改密码
+                        width: 480
+                        content:
+                          type: Form
+                          props:
+                            name: passwordForm
+                            layout: vertical
+                            initialValues:
+                              currentPassword: ''
+                              newPassword: ''
+                              confirmPassword: ''
+                          events:
+                            onSubmit:
+                              - action: if
+                                params:
+                                  condition: ${event.newPassword != event.confirmPassword}
+                                then:
+                                  - action: message
+                                    params:
+                                      messageType: error
+                                      text: 两次输入的新密码不一致
+                                else:
+                                  - id: savePasswordResult
+                                    action: request
+                                    params:
+                                      method: POST
+                                      url: /api/auth/password
+                                      body:
+                                        currentPassword: ${event.currentPassword}
+                                        newPassword: ${event.newPassword}
+                                  - action: if
+                                    params:
+                                      condition: ${actions.savePasswordResult == null || actions.savePasswordResult.ok == false || actions.savePasswordResult.changed != true}
+                                    then:
+                                      - action: message
+                                        params:
+                                          messageType: error
+                                          text: 密码更新失败，请检查当前密码与新密码（至少 8 位且不能与当前密码相同）。
+                                    else:
+                                      - action: message
+                                        params:
+                                          messageType: success
+                                          text: 密码已更新，请使用新密码重新登录。
+                                      - action: overlay.close
+                                      - action: navigate
+                                        params:
+                                          to: /login
+                          children:
+                            - type: Field
+                              props:
+                                label: 当前密码
+                                required: true
+                              children:
+                                - type: Input
+                                  props:
+                                    name: currentPassword
+                                    type: password
+                                    placeholder: 请输入当前密码
+                                    rules:
+                                      - required: true
+                                        message: 请输入当前密码
+                            - type: Field
+                              props:
+                                label: 新密码
+                                required: true
+                              children:
+                                - type: Input
+                                  props:
+                                    name: newPassword
+                                    type: password
+                                    placeholder: 至少 8 位
+                                    rules:
+                                      - required: true
+                                        min: 8
+                                        message: 请输入至少 8 位的新密码
+                            - type: Field
+                              props:
+                                label: 确认新密码
+                                required: true
+                              children:
+                                - type: Input
+                                  props:
+                                    name: confirmPassword
+                                    type: password
+                                    placeholder: 请再次输入新密码
+                                    rules:
+                                      - required: true
+                                        message: 请再次输入新密码
+                            - type: Flex
+                              props:
+                                justify: end
+                                gap: small
+                                className: mt-4
+                              children:
+                                - type: Button
+                                  props:
+                                    text: 取消
+                                  events:
+                                    onClick:
+                                      - action: overlay.close
+                                - type: Button
+                                  props:
+                                    text: 保存
+                                    variant: primary
+                                    submit: true
+                                    htmlType: submit

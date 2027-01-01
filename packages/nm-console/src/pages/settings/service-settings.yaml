@@ -2265,4 +2265,5 @@ body:
             when: ${state.editingKey == 'debugDailyQuota'}
     when: ${data.settings != null}
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.settings:view

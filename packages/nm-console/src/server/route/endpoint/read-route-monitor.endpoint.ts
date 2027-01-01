@@ -1,20 +1,23 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { queryOf } from '../../shared/endpoint-utils.js'
-import { getRouteMonitor } from '../../mock/route-groups.mock.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, queryOf } from '../../shared/endpoint-utils.js'
+import { RouteMonitorService } from '../service/route-monitor.service.js'
 
-/** Route and route-group monitoring overview. */
-export function registerReadRouteMonitorEndpoint(context: Context, store: MockStore): void {
+/** Historical route monitoring overview. */
+export function registerReadRouteMonitorEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.route.read-route-monitor',
     method: 'GET',
     path: '/api/d/route-monitor',
-    summary: 'Read route and route-group monitoring',
-    tags: ['nexmux-console', 'route-group', 'monitor'],
-    access: { type: 'public' },
+    summary: 'Read route monitoring overview',
+    tags: ['nexmux-console', 'monitor'],
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.monitorView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global request logs' },
     schema: {},
-    handler: (request) => getRouteMonitor(store, queryOf(request))
+    handler: (request) =>
+      new RouteMonitorService(runtime, runtime.forActor(actorOf(request))).overview(queryOf(request))
   })
 }

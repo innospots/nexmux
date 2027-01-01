@@ -1,0 +1,97 @@
+# Nexmux Admin bootstrap roles (applied on startup by @comlino/admin).
+# `administrator: true` grants every resource targeting the admin realm.
+# The bootstrap runner removes `nexmux.console.internal:read` from user roles;
+# that code is reserved for the service principal (`nexmux.runtime`).
+roles:
+  - roleCode: sys_admin
+    roleName: 系统管理员
+    nameEn: System Administrator
+    description: 平台内置系统管理员，拥有全部管理能力
+    administrator: true
+    system: true
+    sortOrder: 10
+
+  - roleCode: operator
+    roleName: 系统运营
+    nameEn: System Operator
+    description: 负责模型网关运营：供应商/路由/网关配置、观测查询与插件管理
+    administrator: false
+    system: true
+    sortOrder: 20
+    resources:
+      # Comlino Admin 框架资源（用户与审计只读 + 用户生命周期）
+      - admin.console.home:read
+      - admin.iam.user:list
+      - admin.iam.user:read
+      - admin.iam.user:create
+      - admin.iam.user:disable
+      - admin.iam.user:reset-password
+      - admin.iam.role:list
+      - admin.iam.role:read
+      - admin.iam.binding:list
+      - admin.iam.resource:list
+      - admin.audit.operation:list
+      - admin.audit.login:list
+      - admin.system.dictionary:list
+      - admin.system.setting:list
+      - admin.system.navigation:list
+      - admin.profile.setting:read
+      - admin.profile.setting:update
+      # Nexmux 控制台资源
+      - nexmux.console.provider:view
+      - nexmux.console.provider:manage
+      - nexmux.console.model:view
+      - nexmux.console.pricing:view
+      - nexmux.console.pricing:manage
+      - nexmux.console.route:view
+      - nexmux.console.route:manage
+      - nexmux.console.route:publish
+      - nexmux.console.client:view
+      - nexmux.console.client:manage
+      - nexmux.console.client:rotate-secret
+      - nexmux.console.client-template:view
+      - nexmux.console.client-template:manage
+      - nexmux.console.ops:view
+      - nexmux.console.monitor:view
+      - nexmux.console.usage:view
+      - nexmux.console.debug:invoke
+      - nexmux.console.settings:view
+      - nexmux.console.settings:manage
+      - nexmux.console.appearance:manage
+      - nexmux.console.plugin:view
+      - nexmux.console.plugin:manage
+      - nexmux.console.tool:view
+      - nexmux.console.tool:invoke
+
+  - roleCode: viewer
+    roleName: 只读查看
+    nameEn: Read-only Viewer
+    description: 只读查看模型网关配置、观测数据与基本信息
+    administrator: false
+    system: true
+    sortOrder: 30
+    resources:
+      - admin.console.home:read
+      - admin.iam.user:list
+      - admin.iam.user:read
+      - admin.iam.role:list
+      - admin.iam.role:read
+      - admin.iam.binding:list
+      - admin.audit.operation:list
+      - admin.audit.login:list
+      - admin.system.dictionary:list
+      - admin.system.setting:list
+      - admin.profile.setting:read
+      - admin.profile.setting:update
+      - nexmux.console.provider:view
+      - nexmux.console.model:view
+      - nexmux.console.pricing:view
+      - nexmux.console.route:view
+      - nexmux.console.client:view
+      - nexmux.console.client-template:view
+      - nexmux.console.ops:view
+      - nexmux.console.monitor:view
+      - nexmux.console.usage:view
+      - nexmux.console.settings:view
+      - nexmux.console.plugin:view
+      - nexmux.console.tool:view

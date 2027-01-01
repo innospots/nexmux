@@ -2,9 +2,19 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 技术设计稿（目标生产契约；当前 `/api/d/**` 仍由第一阶段 mock 实现，路径/字段以本文为演进基准） |
+| 状态 | 已落地（第二阶段）：`/api/d/**` 真实数据库实现，`/api/internal/config/snapshot` 与 `/v1/**` Gateway 路由已启用；旧 mock 端点已删除 |
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [数据模型](./02-data-model-and-entity-design.md) · [安全与权限](./10-security-and-permissions.md) · [熔断限流](./11-circuit-breaker-and-rate-limiting.md) |
+
+
+> **实现状态（2027-01-01）**：
+> - 管理端 `/api/d/**` 全部经 `ApiRegistry` 注册并改为 `resource`（`nexmux.console.*:view|manage|publish|rotate-secret|invoke`）或 `internal`（`/api/internal/config/snapshot` + `nexmux.console.internal:read`），所有路由显式声明 `access/schema/dataScope/id/summary/tags`，写操作声明 `audit`。
+> - 页面 `access` 同步迁移为 resource 并引用真实资源码；`/console/users`、`/console/roles`、`/console/login-logs`、`/console/audit` 复用 `@comlino/ui-admin` 的 `comlino.console.*` 页面与 `/api/iam/*`、`/api/identity/*`、`/api/audit/*` 框架接口；`/console/profile` 使用 `/api/auth/me`、`/api/auth/password`；`/api/d/iam-*`、`/api/d/audit-*`、`/api/d/profile*` 与 `/api/d/route-groups*` 模拟端点已删除。
+> - 新增/真实化端点：`/api/d/model-catalog`、`/api/d/price-books*`、`/api/d/route-monitor(-live)`、`/api/d/alert-rules*`、`/api/d/alert-events`、`/api/d/alert-evaluate`、`/api/d/cost-reconciliation`、`/api/d/plugins*`、`/api/d/tools*`、`/api/d/debug/*`（走 Runtime 内部调试通道）；旧 `/api/d/models*` 保留兼容映射到 ProviderModel 目录聚合（不再有逻辑模型资产语义）。
+> - 运行时数据面（受控例外，经 `ApiRegistry.registerSystem` 注册为系统路由，AppKey 鉴权）：`POST /v1/chat/completions`、`POST /v1/responses`、`GET /v1/models`，以及按网关限定的 `/gw/:clientCode/v1/chat/completions`、`/gw/:clientCode/v1/responses`、`/gw/:clientCode/v1/models`；错误统一为 OpenAI 兼容 `{ error: { message, type, param, code } }`。`GET /metrics` 暴露 Prometheus 指标。
+> - 内部快照接口支持 `ETag: "<snapshotHash>"`、`If-None-Match` 304、原子替换与失败保留旧快照；Runtime 进程可通过 `HttpSnapshotSource` 条件拉取，内嵌挂载通过进程内快照源并在配置写后失效刷新。
+> - 兼容说明：列表/监控 DTO 在第二阶段保持旧 VO 字段（`page` 同时存在，目标 `pageNo` 仍按兼容策略输出 `total/page/pageSize`）；MySQL/PostgreSQL live 集成测试未执行（unverified）。
+
 
 ## 1. 接口分层与通用约定
 

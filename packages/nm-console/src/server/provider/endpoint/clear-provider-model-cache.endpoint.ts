@@ -1,11 +1,12 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { clearProviderModelCache } from '../../mock/providers.mock.js'
-import { paramsOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { ProviderCatalogService } from '../service/provider-catalog.service.js'
 
 /** Clear cached upstream model catalog for a provider. */
-export function registerClearProviderModelCacheEndpoint(context: Context, store: MockStore): void {
+export function registerClearProviderModelCacheEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.provider.clear-provider-model-cache',
@@ -13,8 +14,10 @@ export function registerClearProviderModelCacheEndpoint(context: Context, store:
     path: '/api/d/providers/:code/model-cache/clear',
     summary: 'Clear provider model catalog cache',
     tags: ['nexmux-console', 'provider'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.providerManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
     schema: {},
-    handler: (request) => clearProviderModelCache(store, paramsOf(request).code ?? '')
+    handler: (request) =>
+      new ProviderCatalogService(runtime, runtime.forActor(actorOf(request))).clearCache(paramsOf(request).code ?? '')
   })
 }

@@ -377,4 +377,5 @@ body:
         params:
           dataSource: logs
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.ops:view

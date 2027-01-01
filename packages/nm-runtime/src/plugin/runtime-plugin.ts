@@ -1,0 +1,344 @@
+import { resolve } from 'node:path'
+import type { Context } from 'cordis'
+import type { ComlinoComponentDefinition } from '@comlino/core/runtime'
+import type { DatabaseService } from '@comlino/core/database'
+import type { ApiRegistry } from '@comlino/service'
+import {
+  ConfigSnapshotBuilder,
+  DetailLogStore,
+  LimitCounterService,
+  PluginInstanceService,
+  RequestLogService,
+  credentialCipherFromEnv,
+  type AppKeySecretHasher,
+  type ConfigSnapshot,
+  type CredentialCipher
+} from '@nexmux/nm-core'
+import { DistributedRateLimiter } from '../policy/distributed-rate-limit.js'
+import { PluginHost } from '../plugins/plugin-host.js'
+import { RuntimeDebugChannel } from '../debug/runtime-debug-channel.js'
+import { GatewayService, type GatewayServiceOptions } from '../gateway/gateway-service.js'
+import type { GatewayPolicyOptions } from '../gateway/policy-engine.js'
+import type { GatewayNativeResponse } from '../gateway/types.js'
+import { HttpSnapshotSource } from '../snapshot/http-snapshot-source.js'
+import { SnapshotManager, type SnapshotSource } from '../snapshot/snapshot-manager.js'
+import { RuntimeTelemetry } from '../telemetry/runtime-telemetry.js'
+import { UndiciTransport, type UpstreamTransport, type UpstreamTransportOptions } from '../upstream/transport.js'
+
+export interface NexmuxRuntimeComponentOptions {
+  snapshotSource?: SnapshotSource
+  snapshotManager?: SnapshotManager
+  snapshotUrl?: string
+  snapshotToken?: string | (() => Promise<string> | string)
+  useLocalDatabaseSnapshot?: boolean
+  snapshotRefreshMs?: number
+  transport?: UpstreamTransport
+  upstream?: UpstreamTransportOptions
+  telemetry?: RuntimeTelemetry
+  policyOptions?: GatewayPolicyOptions
+  cipher?: CredentialCipher
+  appKeyHasher?: AppKeySecretHasher
+  defaultTimeoutMs?: number
+  disableRequestLog?: boolean
+  registerRoutes?: boolean
+  env?: NodeJS.ProcessEnv
+  pluginsDir?: string
+  pluginsLockFile?: string
+  verifyPluginLock?: boolean
+  detailLogDir?: string
+  useDatabaseRateLimit?: boolean
+  metricsPath?: string | false
+  oauthFetcher?: typeof fetch
+}
+
+export const NEXMUX_RUNTIME_LIVE_SERVICE = 'nexmux.runtime.live'
+export const NEXMUX_RUNTIME_DEBUG_SERVICE = 'nexmux.runtime.debug'
+export const NEXMUX_RUNTIME_GATEWAY_SERVICE = 'nexmux.runtime.gateway'
+export const NEXMUX_RUNTIME_PLUGINS_SERVICE = 'nexmux.runtime.plugins'
+
+function settingsMapOf(
+  settings: { list(): Promise<Array<{ key: string; value: unknown }>> } | undefined
+): () => Promise<Record<string, unknown>> {
+  return async () => {
+    if (settings === undefined) return {}
+    const entries = await settings.list()
+    const result: Record<string, unknown> = {}
+    for (const entry of entries) {
+      if (entry.key.startsWith('nexmux.service.')) {
+        result[entry.key.slice('nexmux.service.'.length)] = entry.value
+      }
+    }
+    return result
+  }
+}
+
+/** Build the runtime Cordis component (gateway routes, snapshot manager, live telemetry, debug channel). */
+export function createNexmuxRuntimeComponent(
+  options: NexmuxRuntimeComponentOptions = {}
+): ComlinoComponentDefinition {
+  const inject =
+    options.useLocalDatabaseSnapshot === true &&
+    options.snapshotSource === undefined &&
+    options.snapshotManager === undefined
+      ? ['api', 'database', 'settings']
+      : ['api']
+  return {
+    id: 'nexmux.runtime',
+    provides: [
+      NEXMUX_RUNTIME_LIVE_SERVICE,
+      NEXMUX_RUNTIME_DEBUG_SERVICE,
+      NEXMUX_RUNTIME_GATEWAY_SERVICE
+    ],
+    inject,
+    async apply(ctx: Context) {
+      let manager = options.snapshotManager
+      if (manager === undefined) {
+        let source = options.snapshotSource
+        if (source === undefined && options.snapshotUrl !== undefined) {
+          source = new HttpSnapshotSource({
+            baseUrl: options.snapshotUrl,
+            ...(options.snapshotToken !== undefined ? { token: options.snapshotToken } : {})
+          })
+        }
+        if (source === undefined && options.useLocalDatabaseSnapshot === true) {
+          const db = ctx.get('database') as DatabaseService
+          const settings = ctx.get('settings') as
+            | { list(): Promise<Array<{ key: string; value: unknown }>> }
+            | undefined
+          const builder = new ConfigSnapshotBuilder(db, { serviceSettings: settingsMapOf(settings) })
+          source = { get: (): Promise<ConfigSnapshot> => builder.build() }
+        }
+        if (source === undefined) {
+          throw new Error('Nexmux runtime requires snapshotSource, snapshotUrl or useLocalDatabaseSnapshot')
+        }
+        manager = new SnapshotManager({ source })
+      }
+      const snapshotManager = manager
+      await snapshotManager.refresh().catch(() => undefined)
+      const refreshMs = options.snapshotRefreshMs ?? 15_000
+      let timer: ReturnType<typeof setInterval> | undefined
+      if (refreshMs > 0) {
+        timer = setInterval(() => {
+          void snapshotManager.refresh().catch(() => undefined)
+        }, refreshMs)
+        timer.unref?.()
+      }
+
+      const telemetry = options.telemetry ?? new RuntimeTelemetry()
+      const db = (() => {
+        try {
+          return ctx.get('database') as DatabaseService | undefined
+        } catch {
+          return undefined
+        }
+      })()
+      const requestLog =
+        db !== undefined && options.disableRequestLog !== true ? new RequestLogService(db) : undefined
+      const cipher =
+        options.cipher ??
+        (() => {
+          try {
+            return credentialCipherFromEnv(options.env)
+          } catch {
+            return undefined
+          }
+        })()
+      const detailLogDir =
+        options.detailLogDir ?? process.env.NEXMUX_DETAIL_LOG_DIR ?? resolve(process.cwd(), 'data', 'detail-logs')
+      const detailStore = new DetailLogStore(detailLogDir)
+      const pluginInstances = db !== undefined ? new PluginInstanceService(db, cipher) : undefined
+      const pluginHost = new PluginHost({
+        ...(options.pluginsDir !== undefined
+          ? { pluginsDir: options.pluginsDir }
+          : process.env.NEXMUX_PLUGINS_DIR !== undefined
+            ? { pluginsDir: process.env.NEXMUX_PLUGINS_DIR }
+            : {}),
+        ...(options.pluginsLockFile !== undefined ? { lockFile: options.pluginsLockFile } : {}),
+        verifyLock: options.verifyPluginLock ?? true,
+        ...(pluginInstances !== undefined ? { instanceService: pluginInstances } : {}),
+        ...(options.oauthFetcher !== undefined ? { oauthFetcher: options.oauthFetcher } : {}),
+        ...(options.env !== undefined ? { env: options.env } : {})
+      })
+      await pluginHost.load()
+      let distributedRateLimit: DistributedRateLimiter | undefined
+      if (db !== undefined && options.useDatabaseRateLimit !== false) {
+        const counters = new LimitCounterService(db)
+        distributedRateLimit = new DistributedRateLimiter({
+          store: {
+            consume: (input) => counters.consume(input)
+          },
+          metrics: telemetry.policySink()
+        })
+      }
+      const ownsTransport = options.transport === undefined
+      const transport = options.transport ?? new UndiciTransport(options.upstream ?? {})
+      const gatewayOptions: GatewayServiceOptions = {
+        snapshotManager,
+        transport,
+        telemetry,
+        policyOptions: {
+          telemetry,
+          ...(distributedRateLimit !== undefined ? { distributedRateLimit } : {}),
+          ...(options.policyOptions ?? {})
+        },
+        ...(cipher !== undefined ? { cipher } : {}),
+        ...(options.appKeyHasher !== undefined ? { appKeyHasher: options.appKeyHasher } : {}),
+        ...(options.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: options.defaultTimeoutMs } : {}),
+        ...(options.env !== undefined ? { env: options.env } : {}),
+        ...(requestLog !== undefined
+          ? {
+              requestLogWriter: (draft) =>
+                requestLog.record(draft as unknown as Parameters<RequestLogService['record']>[0])
+            }
+          : {}),
+        detailWriter: async (entry) => ({ ...(await detailStore.write(entry)) })
+      }
+      const gateway = new GatewayService(gatewayOptions)
+      const debugChannel = new RuntimeDebugChannel(transport)
+
+      const disposers: Array<() => void> = []
+      const provide = (name: string, value: unknown): void => {
+        const dispose = ctx.provide(name, value)
+        if (typeof dispose === 'function') disposers.push(dispose as () => void)
+      }
+      provide(NEXMUX_RUNTIME_LIVE_SERVICE, {
+        snapshot: (input?: Record<string, unknown>) => telemetry.snapshot(input ?? {})
+      })
+      provide(NEXMUX_RUNTIME_DEBUG_SERVICE, debugChannel)
+      provide(NEXMUX_RUNTIME_GATEWAY_SERVICE, {
+        snapshotLoaded: () => snapshotManager.currentSnapshot() !== undefined,
+        refreshSnapshot: () => {
+          snapshotManager.invalidate()
+          return snapshotManager.refresh()
+        },
+        telemetry,
+        metrics: () => telemetry.metricsText(),
+        gateway
+      })
+      provide(NEXMUX_RUNTIME_PLUGINS_SERVICE, {
+        list: () => pluginHost.list(),
+        setupSchemas: () => pluginHost.setupSchemas(),
+        providerTemplates: () => pluginHost.providerTemplates(),
+        tools: () => pluginHost.tools(),
+        invokeTool: (name: string, args: Record<string, unknown>) => pluginHost.invokeTool(name, args),
+        setup: (pluginId: string, input: Record<string, unknown>) => pluginHost.setup(pluginId, input),
+        authorize: (pluginId: string, input: Record<string, unknown>) => pluginHost.authorize(pluginId, input),
+        setStatus: (pluginId: string, status: 'ENABLED' | 'DISABLED', actorId?: string) =>
+          pluginHost.setStatus(pluginId, status, actorId),
+        diagnostics: (pluginId?: string) => pluginHost.diagnostics(pluginId)
+      })
+
+      if (options.registerRoutes !== false) {
+        const api = ctx.get('api') as ApiRegistry
+        registerGatewayRoutes(api, gateway, telemetry, options.metricsPath ?? '/metrics')
+      }
+
+      return async () => {
+        if (timer !== undefined) clearInterval(timer)
+        for (const dispose of disposers) dispose()
+        await gateway.dispose()
+        if (ownsTransport && transport.close !== undefined) await transport.close().catch(() => undefined)
+      }
+    }
+  }
+}
+
+function registerGatewayRoutes(api: ApiRegistry, gateway: GatewayService, telemetry: RuntimeTelemetry, metricsPath: string | false): void {
+  const tags = ['nexmux-runtime', 'gateway', 'openai']
+  const hooks = {
+    access: { type: 'public' as const },
+    dataScope: {
+      require: 'none' as const,
+      reason: 'Gateway endpoints authenticate with AppKey credentials instead of admin sessions'
+    },
+    responseMode: 'native' as const,
+    schema: {}
+  }
+  const register = (
+    id: string,
+    method: 'GET' | 'POST',
+    path: string,
+    summary: string,
+    handler: (input: {
+      headers: Record<string, string | string[] | undefined>
+      body?: unknown
+      requestId: string
+      requestPath: string
+      signal?: AbortSignal
+      expectedClientCode?: string
+    }) => Promise<GatewayNativeResponse>
+  ): void => {
+    api.registerSystem({
+      id,
+      method,
+      path,
+      summary,
+      tags,
+      ...hooks,
+      handler: (request) => {
+        const params = (request.params ?? {}) as Record<string, string>
+        const expectedClientCode = typeof params.clientCode === 'string' ? params.clientCode : undefined
+        return handler({
+          headers: request.headers,
+          body: request.body,
+          requestId: request.requestId,
+          requestPath: path,
+          ...(request.signal !== undefined ? { signal: request.signal } : {}),
+          ...(expectedClientCode !== undefined ? { expectedClientCode } : {})
+        })
+      }
+    })
+  }
+  register('nexmux.runtime.gateway.models', 'GET', '/v1/models', 'List models available to the AppKey', (input) =>
+    gateway.handleModels(input)
+  )
+  register(
+    'nexmux.runtime.gateway.chat-completions',
+    'POST',
+    '/v1/chat/completions',
+    'OpenAI-compatible chat completions',
+    (input) => gateway.handleChat(input)
+  )
+  register('nexmux.runtime.gateway.responses', 'POST', '/v1/responses', 'OpenAI-compatible responses API', (input) =>
+    gateway.handleResponses(input)
+  )
+  register(
+    'nexmux.runtime.gateway.client-models',
+    'GET',
+    '/gw/:clientCode/v1/models',
+    'List models for a named gateway',
+    (input) => gateway.handleModels(input)
+  )
+  register(
+    'nexmux.runtime.gateway.client-chat-completions',
+    'POST',
+    '/gw/:clientCode/v1/chat/completions',
+    'OpenAI-compatible chat completions for a named gateway',
+    (input) => gateway.handleChat(input)
+  )
+  register(
+    'nexmux.runtime.gateway.client-responses',
+    'POST',
+    '/gw/:clientCode/v1/responses',
+    'OpenAI-compatible responses API for a named gateway',
+    (input) => gateway.handleResponses(input)
+  )
+  if (metricsPath !== false) {
+    api.registerSystem({
+      id: 'nexmux.runtime.gateway.metrics',
+      method: 'GET',
+      path: metricsPath,
+      summary: 'Prometheus metrics for the runtime gateway',
+      tags: ['nexmux-runtime', 'gateway', 'metrics'],
+      access: { type: 'public' },
+      dataScope: { require: 'none', reason: 'Gateway metrics expose aggregate counters without secrets' },
+      responseMode: 'native',
+      schema: {},
+      handler: async () => ({
+        statusCode: 200,
+        headers: { 'content-type': 'text/plain; version=0.0.4; charset=utf-8' },
+        body: await telemetry.metricsText()
+      })
+    })
+  }
+}

@@ -1,20 +1,22 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { readDashboard } from '../../stats/mapper/stats.mapper.js'
-import { queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, queryOf } from '../../shared/endpoint-utils.js'
+import { StatsQueryService } from '../service/stats-query.service.js'
 
-/** Read dashboard stats. */
-export function registerReadStatsDashboardEndpoint(context: Context, store: MockStore): void {
+/** Read dashboard statistics */
+export function registerReadStatsDashboardEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.stats.read-stats-dashboard',
+    id: 'nexmux.console.stats.readStatsDashboard',
     method: 'GET',
     path: '/api/d/stats-dashboard',
-    summary: 'Read dashboard stats',
+    summary: 'Read dashboard statistics',
     tags: ['nexmux-console', 'stats'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.opsView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global request logs' },
     schema: {},
-    handler: (request) => readDashboard(store, queryOf(request))
+    handler: (request) => new StatsQueryService(runtime.forActor(actorOf(request))).dashboard(queryOf(request))
   })
 }

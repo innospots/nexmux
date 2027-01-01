@@ -1,20 +1,23 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { updateClientRouteGrants } from '../../mock/access.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, bodyOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { AccessCompatService } from '../service/access-compat.service.js'
 
-/** Update client route grants (mock). */
-export function registerUpdateClientRouteGrantsEndpoint(context: Context, store: MockStore): void {
+/** Update gateway route grants */
+export function registerUpdateClientRouteGrantsEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
-    id: 'nexmux.console.access.update-client-route-grants',
+    id: 'nexmux.console.access.updateClientRouteGrants',
     method: 'PUT',
     path: '/api/d/clients/:id/route-grants',
-    summary: 'Update client route grants (mock)',
+    summary: 'Update gateway route grants',
     tags: ['nexmux-console', 'access'],
-    access: { type: 'public' },
-    schema: {},
-    handler: (request) => updateClientRouteGrants(store, paramsOf(request).id ?? "", bodyOf(request))
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.clientManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    audit: { action: 'nexmux.client.route-grants.update', resource: NEXMUX_RESOURCE_CODES.clientManage },
+    schema: { body: { type: 'object' } },
+    handler: (request) => new AccessCompatService(runtime, runtime.forActor(actorOf(request))).saveRouteGrants(paramsOf(request).id ?? '', bodyOf(request))
   })
 }

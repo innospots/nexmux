@@ -1,20 +1,24 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { setRouteStatus } from '../../mock/routes.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, codeOf } from '../../shared/endpoint-utils.js'
+import { RouteCompatService } from '../service/route-compat.service.js'
 
-/** Disable route (mock). */
-export function registerDisableRouteEndpoint(context: Context, store: MockStore): void {
+/** Disable route. */
+export function registerDisableRouteEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.route.disable-route',
     method: 'POST',
     path: '/api/d/ops/route-disable',
-    summary: 'Disable route (mock)',
+    summary: 'Disable route',
     tags: ['nexmux-console', 'route'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.routeManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    audit: { action: 'nexmux.route.disable', resource: NEXMUX_RESOURCE_CODES.routeManage },
     schema: {},
-    handler: (request) => setRouteStatus(store, codeOf(request), false)
+    handler: (request) =>
+      new RouteCompatService(runtime, runtime.forActor(actorOf(request))).setStatus(codeOf(request), 'DISABLED')
   })
 }

@@ -6,6 +6,10 @@
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [数据模型](./02-data-model-and-entity-design.md) · [接口设计](./04-api-and-interface-design.md) · [开发规范](./12-development-standards.md) |
 
+
+> **实现状态（2027-01-01）**：`packages/nm-console/src/server/mock/**` 已整体删除（无 MockStore/fixtures）；`nm-console` 的兼容适配层位于各 feature `service/`（不建 entity/repository/migrations）；新增 `apps/console`（管理面，Admin preset + `nm-console` 扩展 + `nm-runtime` 辅助挂载，不暴露 `/v1`）与 `apps/gateway`（纯数据面，仅 `nm-runtime` + HTTP 快照拉取）；`apps/shell` 过渡壳已删除；`apps/console` 默认内嵌 `nm-runtime` 提供 `/v1/**`，`apps/gateway` 作为独立数据面壳存在。依赖方向由 `eslint.config.mjs` 的文件级 `no-restricted-imports` 门禁强制校验。
+
+
 ## 1. 目标与原则
 
 1. **feature-first**：按业务域（provider、model、route、access、ops、stats、settings、monitor、plugin 等；用户/角色/登录日志/审计不建业务域，复用 Comlino 框架）组织目录，禁止全局 `components/`、`endpoints/`、`pages/`、`services/` 大桶。
@@ -52,7 +56,7 @@ nexmux/
 └── pnpm-workspace.yaml
 ```
 
-> **目标阶段应用只保留 `apps/console` 与 `apps/gateway`（不保留 `apps/shell` 壳）**：`apps/console` 装配 `nm-console`（Admin realm、Pactor host），并可按部署配置同时装配 `nm-runtime`；`apps/gateway` 是超轻量壳，仅加载配置、扩展期望状态并装配 `nm-runtime`、管理监听/进程生命周期，**不得包含任何业务逻辑/实体/仓储/服务/管线/协议适配**。分离式部署时 `apps/console` 只装 `nm-console`、`apps/gateway` 装 `nm-runtime`；单应用部署时仅部署 `apps/console` 并同时装配 `nm-runtime`，由 Console 对外提供 `/api/d/**` 与 `/v1/**`（不需要 gateway）。当前第一阶段暂由过渡壳 `apps/shell` 单进程装配 `nm-console` 用于原型开发；进入目标阶段后迁移并移除过渡壳。
+> **目标阶段应用只保留 `apps/console` 与 `apps/gateway`（不保留 `apps/shell` 壳）**：`apps/console` 装配 `nm-console`（Admin realm、Pactor host），并可按部署配置同时装配 `nm-runtime`；`apps/gateway` 是超轻量壳，仅加载配置、扩展期望状态并装配 `nm-runtime`、管理监听/进程生命周期，**不得包含任何业务逻辑/实体/仓储/服务/管线/协议适配**。分离式部署时 `apps/console` 只装 `nm-console`、`apps/gateway` 装 `nm-runtime`；单应用部署时仅部署 `apps/console` 并同时装配 `nm-runtime`，由 Console 对外提供 `/api/d/**` 与 `/v1/**`（不需要 gateway）。过渡壳 `apps/shell` 已删除；当前由 `apps/console`（默认内嵌 runtime）与 `apps/gateway` 两个应用承载。
 
 ### 2.1 官方插件目录 `plugins/` 规范
 

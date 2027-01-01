@@ -7,28 +7,29 @@ import { loadApplicationConfig } from '@comlino/core/config'
 import { ArtifactStore, ExtensionInstaller, OperationLog } from '@comlino/extensions'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const consoleDir = 'packages/nm-console'
-const appRoot = join(root, 'apps/shell')
-const distDir = join(root, consoleDir, 'dist')
+const extensions = ['packages/nm-core', 'packages/nm-console']
+const appRoot = join(root, 'apps/console')
 
 function run(args) {
   execFileSync('pnpm', ['exec', ...args], { cwd: root, stdio: 'inherit' })
 }
 
-run(['comlino', 'extension', 'validate', consoleDir])
-run(['comlino', 'extension', 'explain', consoleDir])
-run(['comlino', 'extension', 'pack', consoleDir, '--format', 'tgz'])
+function latestArchive(distDir) {
+  if (!existsSync(distDir)) throw new Error(`Extension dist directory missing: ${distDir}`)
+  const archive = readdirSync(distDir)
+    .filter((name) => name.endsWith('.tgz'))
+    .sort()
+    .at(-1)
+  if (!archive) throw new Error(`No packed extension archive found in ${distDir}`)
+  return join(distDir, archive)
+}
 
-if (!existsSync(distDir)) throw new Error(`Extension dist directory missing: ${distDir}`)
-const archive = readdirSync(distDir)
-  .filter((name) => name.endsWith('.tgz'))
-  .sort()
-  .at(-1)
-if (!archive) throw new Error('No packed extension archive found')
+for (const extensionDir of extensions) {
+  run(['comlino', 'extension', 'validate', extensionDir])
+  run(['comlino', 'extension', 'explain', extensionDir])
+  run(['comlino', 'extension', 'pack', extensionDir, '--format', 'tgz'])
+}
 
-// The shell lives at apps/shell (not apps/admin), so the CLI's realm-based
-// application discovery cannot find config/application.*.yaml. Drive the same
-// @comlino/extensions lifecycle with the shell's explicit extension paths.
 const profile = process.env.COMLINO_PROFILE === 'prod' ? 'prod' : 'dev'
 const config = await loadApplicationConfig({ root: appRoot, profile })
 const installedVersion = (name) => {
@@ -55,16 +56,17 @@ const installer = new ExtensionInstaller({
   operations: new OperationLog()
 })
 
-const installed = await installer.installArchive(join(distDir, archive))
-console.log(
-  `Installed ${installed.artifact.id}@${installed.artifact.version} (${installed.artifact.digest})`
-)
-// Make sure the desired state points at the installed version/target.
-await installer.enable({
-  id: installed.artifact.id,
-  version: installed.artifact.version,
-  targets: { admin: true }
-})
+for (const extensionDir of extensions) {
+  const installed = await installer.installArchive(latestArchive(join(root, extensionDir, 'dist')))
+  console.log(
+    `Installed ${installed.artifact.id}@${installed.artifact.version} (${installed.artifact.digest})`
+  )
+  await installer.enable({
+    id: installed.artifact.id,
+    version: installed.artifact.version,
+    targets: { admin: true }
+  })
+}
 const plan = await installer.plan()
 console.log(`Plan ${plan.planId} revision=${plan.revision} actions=${plan.actions.length}`)
 const applied = await installer.apply(plan)

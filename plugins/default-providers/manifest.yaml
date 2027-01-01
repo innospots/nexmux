@@ -1,0 +1,40 @@
+schemaVersion: '1.0'
+id: default-providers
+name: Default Providers
+version: 0.1.0
+description: Curated provider templates and onboarding presets for Nexmux Model Console.
+kind: provider
+entry: ./plugin.mjs
+capabilities:
+  - provider-templates
+configSchema:
+  type: object
+  additionalProperties: false
+  properties:
+    region:
+      type: string
+      enum:
+        - global
+        - cn
+      default: global
+      description: Preferred provider region
+setupSchema:
+  type: object
+  additionalProperties: false
+  properties:
+    region:
+      type: string
+      enum:
+        - global
+        - cn
+      default: global
+    apiKey:
+      type: string
+      format: secret
+      description: Optional shared provider API key
+auth:
+  methods:
+    - apiKey
+  apiKey:
+    headerName: Authorization
+    description: Optional shared provider API key used by onboarding presets.

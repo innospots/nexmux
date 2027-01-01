@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { csrfFetch } from '../http.js'
 
 interface LiveBucket {
   time: string
@@ -167,7 +168,7 @@ export function RouteLiveMonitor({
       requestSeq.current = seq
       try {
         const query = activeRange === 'live' ? '' : `?streamRange=${encodeURIComponent(activeRange)}`
-        const response = await fetch(`${endpoint}${query}`, {
+        const response = await csrfFetch(`${endpoint}${query}`, {
           credentials: 'include',
           headers: { accept: 'application/json' }
         })

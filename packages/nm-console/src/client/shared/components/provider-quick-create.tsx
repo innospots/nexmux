@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useOptionalRenderer } from '@pactor-app/ui'
 import { ProviderIconPicker } from './provider-icon-picker.js'
+import { csrfFetch } from '../http.js'
 
 interface Envelope<T> {
   success?: boolean
@@ -58,7 +59,7 @@ function withModuleBase(href: string): string {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
+  const response = await csrfFetch(url, {
     credentials: 'include',
     headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
@@ -271,7 +272,6 @@ export function ProviderQuickCreate() {
       void runVerification()
     }, 450)
     return () => window.clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseUrl, protocol, apiKey, selectedModels.join(',')])
 
   const submit = (): void => {

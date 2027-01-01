@@ -1,11 +1,12 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { updateAppearanceSettings } from '../../mock/settings.mock.js'
-import { bodyOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { authorizationOf } from '../../shared/endpoint-utils.js'
+import { NexmuxSettingsService } from '../service/settings.service.js'
 
-/** Save Pactor appearance & navigation settings. */
-export function registerSaveAppearanceSettingsEndpoint(context: Context, store: MockStore): void {
+/** Replace the Pactor appearance & navigation document in framework Settings. */
+export function registerSaveAppearanceSettingsEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.settings.save-appearance-settings',
@@ -13,8 +14,11 @@ export function registerSaveAppearanceSettingsEndpoint(context: Context, store: 
     path: '/api/d/appearance-settings',
     summary: 'Save appearance and navigation settings',
     tags: ['nexmux-console', 'settings'],
-    access: { type: 'public' },
-    schema: {},
-    handler: (request) => updateAppearanceSettings(store, bodyOf(request))
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.appearanceManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global settings' },
+    audit: { action: 'nexmux.appearance.update', resource: NEXMUX_RESOURCE_CODES.appearanceManage },
+    schema: { body: { type: 'object' } },
+    handler: (request) =>
+      new NexmuxSettingsService(runtime).updateAppearance(request.body, authorizationOf(request))
   })
 }

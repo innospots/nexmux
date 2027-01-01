@@ -1,20 +1,24 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { setProviderStatus } from '../../mock/providers.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { actorOf, codeOf } from '../../shared/endpoint-utils.js'
+import { ProviderCommandService } from '../service/provider-command.service.js'
 
-/** Disable provider (mock). */
-export function registerDisableProviderEndpoint(context: Context, store: MockStore): void {
+/** Disable a provider. */
+export function registerDisableProviderEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.provider.disable-provider',
     method: 'POST',
     path: '/api/d/ops/provider-disable',
-    summary: 'Disable provider (mock)',
+    summary: 'Disable provider',
     tags: ['nexmux-console', 'provider'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.providerManage, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global table' },
+    audit: { action: 'nexmux.provider.disable', resource: NEXMUX_RESOURCE_CODES.providerManage },
     schema: {},
-    handler: (request) => setProviderStatus(store, codeOf(request), false)
+    handler: (request) =>
+      new ProviderCommandService(runtime, runtime.forActor(actorOf(request))).setStatus(codeOf(request), 'DISABLED')
   })
 }

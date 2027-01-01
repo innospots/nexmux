@@ -3,12 +3,16 @@ packages:
   - packages/*
 
 catalog:
+  '@comlino/admin': 0.5.1
   '@comlino/base': 0.5.1
   '@comlino/cli': 0.5.1
+  '@comlino/console': 0.5.1
   '@comlino/core': 0.5.1
   '@comlino/extensions': 0.5.1
   '@comlino/service': 0.5.1
+  '@comlino/ui-admin': 0.5.1
   '@comlino/ui-modules': 0.5.1
+  '@comlino/ui-shared': 0.5.1
   '@comlino/web': 0.5.1
   '@pactor-app/app': 1.80.0
   '@pactor-app/appearance': 1.80.0
@@ -43,7 +47,12 @@ catalog:
   cockatiel: ^4.0.0
   decimal.js: ^10.6.0
   p-queue: ^10.0.0
+  prom-client: ^15.1.3
+  hdr-histogram-js: ^3.0.1
+  eventsource-parser: ^4.1.5
+  croner: ^9.1.0
   rate-limiter-flexible: ^11.10.0
+  undici: ^7.30.5
 
 overrides:
   '@pactor-app/app': 1.80.0

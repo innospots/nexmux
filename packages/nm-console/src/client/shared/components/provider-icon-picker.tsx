@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Icon, useFormContext } from '@pactor-app/ui'
+import { csrfFetch } from '../http.js'
 
 interface Envelope<T> {
   success?: boolean
@@ -95,7 +96,7 @@ const ICON_LABELS: Record<string, string> = {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
+  const response = await csrfFetch(url, {
     credentials: 'include',
     headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
@@ -147,7 +148,6 @@ export function ProviderIconPicker({
     form.registerField(name)
     if (form.values[name] === undefined) form.setValue(name, localIcon)
     return () => form.unregisterField(name)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, controlled])
 
   useEffect(() => {

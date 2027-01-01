@@ -1997,4 +1997,5 @@ body:
               text: 尚未配置限流规则。
               type: secondary
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.client:view

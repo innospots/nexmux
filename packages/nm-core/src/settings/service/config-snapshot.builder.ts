@@ -9,6 +9,11 @@ import {
 } from '../../provider/repository/provider.repository.js'
 import { RouteRepository } from '../../route/repository/route.repository.js'
 
+export interface ConfigSnapshotOptions {
+  /** Resolve framework Settings values included in the deterministic snapshot. */
+  serviceSettings?: () => Promise<Record<string, unknown>> | Record<string, unknown>
+}
+
 export interface ConfigSnapshot {
   snapshotHash: string
   generatedAt: string
@@ -32,8 +37,10 @@ export class ConfigSnapshotBuilder {
   private readonly clients: ClientRepository
   private readonly appKeys: ClientAppKeyRepository
   private readonly prices: PriceBookRepository
+  private readonly options: ConfigSnapshotOptions
 
-  constructor(db: DatabaseService) {
+  constructor(db: DatabaseService, options: ConfigSnapshotOptions = {}) {
+    this.options = options
     this.providers = new ProviderRepository(db)
     this.credentials = new ProviderCredentialRepository(db)
     this.models = new ProviderModelRepository(db)
@@ -70,6 +77,7 @@ export class ConfigSnapshotBuilder {
         providerId: row.providerId,
         status: row.status,
         hint: row.secretHint ?? null,
+        secretEnvelope: row.secretCipher,
         weight: row.weight,
         priority: row.priority ?? null,
         keyVersion: row.keyVersion
@@ -90,6 +98,9 @@ export class ConfigSnapshotBuilder {
         alias: row.alias,
         status: row.status,
         strategy: row.strategy ?? null,
+        path: row.path ?? null,
+        protocol: row.protocol ?? null,
+        operation: row.operation ?? null,
         config: row.configJson ?? null,
         currentRouteVersionId: row.currentRouteVersionId ?? null
       })),
@@ -102,6 +113,9 @@ export class ConfigSnapshotBuilder {
         name: row.name,
         status: row.status,
         expiresAt: row.expiresAt ? new Date(row.expiresAt).toISOString() : null,
+        externalProtocols: row.externalProtocolsJson ?? null,
+        externalPath: row.externalPath ?? null,
+        allowModelList: row.allowModelList,
         config: row.configJson ?? null
       })),
       appKeys: keyBy(appKeys, (row) => row.appKeyId, (row) => ({
@@ -127,7 +141,7 @@ export class ConfigSnapshotBuilder {
           timeRules: row.timeRulesJson ?? []
         })
       ),
-      serviceSettings: {}
+      serviceSettings: this.options.serviceSettings ? await this.options.serviceSettings() : {}
     }
     const canonical = canonicalJson(snapshot)
     const snapshotHash = createHash('sha256').update(canonical).digest('hex')

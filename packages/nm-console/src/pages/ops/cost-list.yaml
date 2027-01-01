@@ -285,4 +285,5 @@ body:
       title: 无数据
       description: 当前时间范围与筛选条件下没有成本记录，调整筛选后重试
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.usage:view

@@ -4,6 +4,8 @@ export interface RouteModelRowVo {
   modelCode: string
   modelName: string
   providerSummary: string
+  contextLabel?: string
+  providerModelId?: string
   weight: number
   priority: string
   costRate: number | null

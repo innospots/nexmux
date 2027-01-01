@@ -54,7 +54,6 @@ export function ApiKeyManager({ name = 'keyItems' }: { name?: string }) {
     form.registerField(name)
     if (form.values[name] === undefined) form.setValue(name, initialRef.current)
     return () => form.unregisterField(name)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name])
 
   const commit = (next: ApiKeyItem[]): void => {

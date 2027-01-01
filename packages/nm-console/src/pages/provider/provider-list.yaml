@@ -368,4 +368,5 @@ body:
       title: 无匹配供应商
       description: 调整搜索关键词后重试，或点击「添加供应商」接入新供应商。
 access:
-  type: public
+  type: resource
+  resource: nexmux.console.provider:view

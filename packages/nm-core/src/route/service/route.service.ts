@@ -189,8 +189,22 @@ export class RouteService {
       publishedAt
     })
     const config = (snapshot.config as RouteConfig | undefined) ?? null
+    const snapshotAlias = typeof snapshot.alias === 'string' && snapshot.alias !== '' ? snapshot.alias : route.alias
+    if (snapshotAlias !== route.alias) {
+      const aliasOwner = await this.routes.findByAlias(snapshotAlias)
+      if (aliasOwner && aliasOwner.routeId !== route.routeId) {
+        throw new BusinessError(RouteCodes.ALIAS_EXISTS, { alias: snapshotAlias })
+      }
+    }
     await this.routes.update(route.routeId, {
       status: 'ENABLED',
+      ...(typeof snapshot.name === 'string' && snapshot.name !== '' ? { name: snapshot.name } : {}),
+      alias: snapshotAlias,
+      ...(typeof snapshot.type === 'string' && snapshot.type !== '' ? { type: snapshot.type } : {}),
+      path: typeof snapshot.path === 'string' ? snapshot.path : null,
+      protocol: typeof snapshot.protocol === 'string' ? snapshot.protocol : null,
+      operation: typeof snapshot.operation === 'string' ? snapshot.operation : null,
+      strategy: typeof snapshot.strategy === 'string' ? snapshot.strategy : null,
       configJson: config,
       currentRouteVersionId: version.routeVersionId,
       publishedAt,

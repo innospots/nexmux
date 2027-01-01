@@ -1,11 +1,11 @@
 import type { Context } from 'cordis'
 import type { ApiRegistry } from '@comlino/service'
-import type { MockStore } from '../../mock/store.js'
-import { readServiceSettings } from '../../mock/settings.mock.js'
-import { bodyOf, codeOf, paramsOf, queryOf } from '../../shared/endpoint-utils.js'
+import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
+import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
+import { NexmuxSettingsService } from '../service/settings.service.js'
 
-/** Read service settings. */
-export function registerReadServiceSettingsEndpoint(context: Context, store: MockStore): void {
+/** Read service settings through the framework Settings service. */
+export function registerReadServiceSettingsEndpoint(context: Context, runtime: ConsoleRuntime): void {
   const api = context.get('api') as ApiRegistry
   api.register({
     id: 'nexmux.console.settings.read-service-settings',
@@ -13,8 +13,9 @@ export function registerReadServiceSettingsEndpoint(context: Context, store: Moc
     path: '/api/d/service-settings',
     summary: 'Read service settings',
     tags: ['nexmux-console', 'settings'],
-    access: { type: 'public' },
+    access: { type: 'resource', resource: NEXMUX_RESOURCE_CODES.settingsView, scope: 'system' },
+    dataScope: { require: 'none', reason: 'Nexmux platform global settings' },
     schema: {},
-    handler: (request) => readServiceSettings(store)
+    handler: () => new NexmuxSettingsService(runtime).readServiceSettings()
   })
 }

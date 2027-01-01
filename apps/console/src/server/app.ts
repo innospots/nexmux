@@ -100,7 +100,7 @@ export async function createNexmuxConsoleApp(options: NexmuxConsoleOptions = {})
       listen: options.listen ?? true,
       multipart: true,
       authService: NEXMUX_SERVICE_AUTH_SERVICE,
-      after: ['nexmuxServiceAuth', 'web', 'adminEndpoints', ...requiredServices, 'operations'],
+      after: ['nexmuxServiceAuth', 'web', 'adminEndpoints', ...requiredServices, 'operations', 'nexmux.runtime.gateway'],
       authorizationService: 'iam',
       auditService: 'audit',
       ...(options.serveClient === true && clientRoot !== undefined

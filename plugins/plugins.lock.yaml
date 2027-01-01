@@ -2,9 +2,9 @@ schemaVersion: "1.0"
 generatedBy: scripts/lock-plugins.mjs
 plugins:
   - id: default-providers
-    version: 0.2.0
+    version: 0.3.0
     kind: provider
-    digest: sha256:702da6a11e65078434218691831fe01fb5138d9b596883e7471f9d6ed60f4c49
+    digest: sha256:9b018c1a464595a7090ef66e30d11621a62df6228bec3e3ba35c8884149d9fd1
   - id: tools
     version: 0.1.0
     kind: tools

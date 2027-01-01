@@ -68,6 +68,8 @@ export interface ProviderTemplateSeed {
   links?: Record<string, unknown>
   i18n?: Record<string, { name?: string; description?: string }>
   source?: string
+  /** Optional provider adapter id (plugin adapter or built-in protocol) used at runtime. */
+  adapterId?: string
 }
 
 export interface PluginContext {
@@ -123,6 +125,60 @@ export interface PluginAuthorizeInput {
   [key: string]: unknown
 }
 
+export type PluginAdapterUpstreamProtocol = 'openai-chat' | 'openai-responses' | 'anthropic-messages' | 'gemini'
+
+export interface PluginProviderAdapterRequest {
+  /** Adapter lookup key (provider adapterId or protocol). */
+  protocol: string
+  /** Gateway operation such as chat.completions, responses, messages or embeddings. */
+  operation: string
+  provider: {
+    code?: string
+    name?: string
+    protocol: string
+    baseUrl: string
+    advanced?: Record<string, unknown>
+  }
+  credential: { secret: string }
+  upstreamProtocol: PluginAdapterUpstreamProtocol
+  request: {
+    url: string
+    headers: Record<string, string>
+    body: Record<string, unknown>
+  }
+}
+
+export interface PluginProviderAdapterPatch {
+  url?: string
+  headers?: Record<string, string>
+  /** Header names to remove from the default request (case-insensitive). */
+  removeHeaders?: string[]
+  query?: Record<string, string>
+  body?: Record<string, unknown>
+}
+
+/** Standard provider adapter contract exported by plugin `adapters(context)` functions. */
+export interface PluginProviderAdapter {
+  id: string
+  /** Provider adapter keys/protocols matched by this adapter (case-insensitive). */
+  protocols: string[]
+  /** Built-in wire protocol used to serialize/parse requests after `prepareRequest` (default openai-chat). */
+  upstreamProtocol?: PluginAdapterUpstreamProtocol
+  prepareRequest?(
+    input: PluginProviderAdapterRequest,
+    context: PluginContext
+  ): Promise<PluginProviderAdapterPatch | void> | PluginProviderAdapterPatch | void
+}
+
+export interface PluginProviderAdapterDescriptor {
+  pluginId: string
+  id: string
+  qualifiedId: string
+  protocols: string[]
+  upstreamProtocol: PluginAdapterUpstreamProtocol
+  active: boolean
+}
+
 export interface PluginModule {
   setup?(
     context: PluginContext,
@@ -134,6 +190,7 @@ export interface PluginModule {
   ): Promise<{ auth: Record<string, unknown>; secrets?: Record<string, string> } | void> | { auth: Record<string, unknown>; secrets?: Record<string, string> } | void
   diagnostics?(context: PluginContext): Promise<Record<string, unknown>> | Record<string, unknown>
   providerTemplates?(context: PluginContext): Promise<ProviderTemplateSeed[]> | ProviderTemplateSeed[]
+  adapters?(context: PluginContext): Promise<PluginProviderAdapter[]> | PluginProviderAdapter[]
   tools?(context: PluginContext): Promise<PluginToolDefinition[]> | PluginToolDefinition[]
 }
 

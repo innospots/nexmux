@@ -230,6 +230,8 @@ capabilities:
 - 常见厂商模板复用宿主内置协议适配器（`openai-chat`/`openai-responses`/`anthropic-messages`/`gemini`/`openai-compatible` 等）；仅特殊签名/鉴权/目录行为才在插件中提供 `adapters` 函数。
 - `id`/`code` 全局唯一；标准厂商 code 由官方 `default-providers` 占用，第三方使用自有前缀；冲突宿主拒绝加载。模板升级不改写已有供应商实例，用户创建时复制默认值到 `nm_provider`（`source_template`）与可选 `nm_provider_model`。
 
+**已落地的标准 `adapters` 导出（阶段 3A-4）**：入口模块导出 `adapters(context)`，返回适配器数组，每项 `{ id, protocols[], upstreamProtocol?, prepareRequest?(input, context) }`。`upstreamProtocol` 取内置 `openai-chat` / `openai-responses` / `anthropic-messages` / `gemini`（默认 `openai-chat`），决定补丁后的编解码协议；`input` 含 `protocol`（适配器查找键）、`operation`、`provider`（不含凭证密钥）、`credential.secret`、`upstreamProtocol` 与内置构建的 `request{url,headers,body}`；`prepareRequest` 返回可选补丁 `{ url?, headers?, removeHeaders?, query?, body? }`。宿主对补丁做字段校验、5 秒超时与错误脱敏，失败映射为上游适配器错误。模板 YAML 可通过 `adapterId` 绑定适配器（未声明时按 `protocol` 查找）；创建供应商时写入 `advanced.adapterId`，Runtime 按适配器 id/protocol 解析并优先调用插件适配器；插件停用/卸载后引用非内置 `adapterId` 的供应商不静默降级，`GET /api/d/provider-diagnostics` 输出不可用诊断。`plugins/default-providers` 已通过该契约提供 `azure-openai`（`api-key` 头部鉴权）适配器与 `azure` 模板绑定；其余 96 个模板复用内置协议。
+
 ### 4.2 工具 / 技能（`capabilities.tools` / `capabilities.promptSkills`）
 
 ```yaml

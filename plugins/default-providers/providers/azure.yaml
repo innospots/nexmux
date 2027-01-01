@@ -7,6 +7,7 @@ providers:
   category: cloud
   providerType: COMMERCIAL
   protocol: openai-chat
+  adapterId: azure-openai
   baseUrl: https://YOUR_RESOURCE_NAME.openai.azure.com/openai/v1
   description: Replace YOUR_RESOURCE_NAME. OpenAI v1 base is https://YOUR_RESOURCE_NAME.openai.azure.com/openai/v1. Foundry
     may show the same path on https://YOUR_RESOURCE_NAME.services.ai.azure.com/openai/v1; either host is valid. Put the deployment

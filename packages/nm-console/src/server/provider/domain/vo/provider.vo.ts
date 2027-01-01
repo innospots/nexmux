@@ -88,6 +88,7 @@ export interface ProviderTemplateVo {
   links?: Record<string, unknown>
   descriptionI18n?: Record<string, { name?: string; description?: string }>
   source?: string
+  adapterId?: string
 }
 
 export interface ProviderTemplateListResult {

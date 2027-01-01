@@ -23,6 +23,7 @@ import { registerQuickTestProviderEndpoint } from './quick-test-provider.endpoin
 import { registerDiscoverProviderModelsEndpoint } from './discover-provider-models.endpoint.js'
 import { registerFetchProviderIconEndpoint } from './fetch-provider-icon.endpoint.js'
 import { registerCheckProviderModelEndpoint } from './check-provider-model.endpoint.js'
+import { registerProviderDiagnosticsEndpoint } from './provider-diagnostics.endpoint.js'
 
 /** Register all provider endpoints (one route per endpoint file). */
 export function registerProviderEndpoints(context: Context, runtime: ConsoleRuntime): void {
@@ -49,4 +50,5 @@ export function registerProviderEndpoints(context: Context, runtime: ConsoleRunt
   registerDiscoverProviderModelsEndpoint(context, runtime)
   registerFetchProviderIconEndpoint(context, runtime)
   registerCheckProviderModelEndpoint(context, runtime)
+  registerProviderDiagnosticsEndpoint(context, runtime)
 }

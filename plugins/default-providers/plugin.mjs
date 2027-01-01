@@ -41,8 +41,30 @@ export function providerTemplates(context) {
     ...(item.endpoints ? { endpoints: item.endpoints } : {}),
     ...(item.links ? { links: item.links } : {}),
     ...(item.i18n ? { i18n: item.i18n } : {}),
-    ...(item.source ? { source: item.source } : {})
+    ...(item.source ? { source: item.source } : {}),
+    ...(item.adapterId ? { adapterId: item.adapterId } : {})
   }))
+}
+
+/**
+ * Standard provider adapter contract (special protocol/authentication).
+ * Azure OpenAI keeps OpenAI-compatible wire protocol but authenticates with
+ * the `api-key` header instead of `Authorization: Bearer`.
+ */
+export function adapters() {
+  return [
+    {
+      id: 'azure-openai',
+      protocols: ['azure-openai'],
+      upstreamProtocol: 'openai-chat',
+      prepareRequest(input) {
+        return {
+          headers: { 'api-key': input.credential.secret },
+          removeHeaders: ['authorization']
+        }
+      }
+    }
+  ]
 }
 
 export function diagnostics(context) {

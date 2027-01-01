@@ -32,7 +32,7 @@ POST /v1/chat/completions | /v1/responses | /v1/embeddings
   ├─ 7. 并发与队列：P-Queue（按 provider/credential/route 分组）等待或拒绝（429/503）
   ├─ 8. 逐候选尝试循环（Cockatiel 超时/重试/熔断）：
   │      8.1 解析凭证引用（CredentialResolver）
-  │      8.2 ProviderAdapter.prepareRequest → 上游 HTTP（Undici）流式/非流式
+  │      8.2 ProviderAdapter.prepareRequest（内置协议构建 → 插件适配器 `adapters(context).prepareRequest` 补丁 url/headers/removeHeaders/query/body，5s 超时校验）→ 上游 HTTP（Undici）流式/非流式
   │      8.3 首包/首 token 监控；成功则流转换返回；失败可重试/切换下一候选
   ├─ 9. 响应转换：协议适配（IR → 下游协议）；流式逐事件 SSE；非流式聚合
   ├─ 10. 用量/计费：usage 提取/估算 → 成本方案（providerModel）+ 售价方案（route/member）快照 → Decimal 计算 → 事件入队（Observer/Live/Prometheus）
@@ -88,7 +88,7 @@ type StreamEventIR =
 - 协议特有字段放在 `raw`/`parameters.extra` 透传给同协议上游；跨协议时由适配器映射可映射项，未知字段按策略丢弃/报错（配置 allowPassthrough）。
 - 支持协议（逐步）：
   - 入站：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、OpenAI Embeddings（模型/网关 enabled protocols 白名单）；
-  - 出站/上游：openai-chat、openai-responses、anthropic-messages、gemini（Google Generative AI）、openai-compatible（归一化为 openai-chat）、embedding providers（OpenAI-compatible / Gemini）；常见协议适配器内置在 `protocol/adapters`，供应商模板由默认供应商插件 `default-providers` 提供（一个插件多个供应商定义），特殊协议/接入通过 `ProviderAdapter`/`ProviderTemplate` 插件扩展。
+  - 出站/上游：openai-chat、openai-responses、anthropic-messages、gemini（Google Generative AI）、openai-compatible（归一化为 openai-chat）、embedding providers（OpenAI-compatible / Gemini）；常见协议适配器内置在 `protocol/adapters`，供应商模板由默认供应商插件 `default-providers` 提供（一个插件多个供应商定义），特殊协议/接入通过插件 `adapters(context)` 返回标准适配器（`id/protocols/upstreamProtocol/prepareRequest`）与模板 `adapterId` 扩展，由 Runtime 在每次上游请求前调用；插件停用/卸载后引用该适配器的既有供应商不会静默回退内置协议，并在 `/api/d/provider-diagnostics` 标为不可用。
 - 能力矩阵：流式、tools/function calling、reasoning/thinking、vision、embeddings、response_format；路由/模型能力不匹配时在候选过滤阶段剔除或返回 400。
 - 转换细节（示例）：
   - Chat ↔ Responses：messages 与 input/instructions 互转；tool calls 结构与事件类型映射；usage 字段归一化；

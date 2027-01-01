@@ -52,6 +52,7 @@ export interface RuntimeProviderTemplateSeed {
   links?: Record<string, unknown>
   i18n?: Record<string, { name?: string; description?: string }>
   source?: string
+  adapterId?: string
   pluginId?: string
 }
 
@@ -59,6 +60,14 @@ export interface RuntimePluginRegistry {
   list(): unknown[]
   setupSchemas(): unknown[]
   providerTemplates(): RuntimeProviderTemplateSeed[]
+  providerAdapters?(): unknown[]
+  providerAdapterDiagnostics?(providers: Array<{
+    code: string
+    name?: string | null
+    protocol: string
+    adapterId?: string | null
+    sourceTemplate?: string | null
+  }>): Record<string, unknown>
   tools(): Array<Record<string, unknown>>
   invokeTool(name: string, args: Record<string, unknown>): Promise<unknown>
   setup(pluginId: string, input: Record<string, unknown>): Promise<unknown>

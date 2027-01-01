@@ -49,3 +49,41 @@ providers:
 Initial catalog data in `providers/*.yaml` is derived from the OctaFuse provider
 catalog (`catalog/providers.json` and `catalog/provider-models/*.json`) and can be
 extended or replaced without touching plugin code.
+
+## Provider adapters (`adapters`)
+
+Providers that need a special protocol or authentication can reference a plugin
+adapter through `adapterId` in their YAML entry. When a template is used to create
+a provider, `adapterId` is stored in the provider's `advanced.adapterId`; the
+runtime resolves it on every request and never silently falls back to a built-in
+protocol if the plugin is disabled or uninstalled.
+
+```yaml
+providers:
+  - code: azure
+    protocol: openai-chat      # built-in wire protocol used for parsing/serialization
+    adapterId: azure-openai    # plugin adapter id (see adapters() in plugin.mjs)
+```
+
+`plugin.mjs` exports the standard `adapters(context)` function:
+
+```js
+export function adapters(context) {
+  return [
+    {
+      id: 'azure-openai',
+      protocols: ['azure-openai'],   // adapter lookup keys (case-insensitive)
+      upstreamProtocol: 'openai-chat', // openai-chat | openai-responses | anthropic-messages | gemini
+      prepareRequest(input) {
+        // input: { protocol, operation, provider, credential, upstreamProtocol, request: { url, headers, body } }
+        // return optional patch: { url?, headers?, removeHeaders?, query?, body? }
+        return { headers: { 'api-key': input.credential.secret } }
+      }
+    }
+  ]
+}
+```
+
+Hooks run with a 5 second timeout and validated output; failures surface as
+upstream adapter errors without affecting other providers. Providers whose
+adapter is missing are reported by `GET /api/d/provider-diagnostics`.

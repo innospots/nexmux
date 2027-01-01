@@ -1,7 +1,7 @@
 schemaVersion: '1.0'
 id: default-providers
 name: Default Providers
-version: 0.2.0
+version: 0.3.0
 description: Curated provider templates and onboarding presets for Nexmux Model Console.
 kind: provider
 entry: ./plugin.mjs
@@ -9,6 +9,7 @@ data:
   providers: ./providers/*.yaml
 capabilities:
   - provider-templates
+  - provider-adapters
 configSchema:
   type: object
   additionalProperties: false

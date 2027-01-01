@@ -47,6 +47,15 @@ export function normalizeUpstreamProtocol(protocol: string | null | undefined): 
   throw invalidRequest(`Unsupported provider protocol: ${protocol}`)
 }
 
+export function isBuiltinUpstreamProtocol(protocol: string | null | undefined): boolean {
+  try {
+    normalizeUpstreamProtocol(protocol)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function parseInbound(protocolIn: GatewayProtocol, body: unknown): GatewayRequestIR {
   if (protocolIn === 'anthropic-messages') return parseAnthropicInbound(body)
   if (protocolIn === 'openai-responses') return parseResponsesInbound(body)

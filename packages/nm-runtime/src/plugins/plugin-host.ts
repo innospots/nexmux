@@ -5,13 +5,19 @@ import { parse as parseYaml } from 'yaml'
 import type { PluginInstanceService } from '@nexmux/nm-core'
 import { computePluginDigest } from './digest.js'
 import { applySchemaDefaults, extractSchemaSecrets, validateJsonSchema } from './schema.js'
+import { isBuiltinUpstreamProtocol, normalizeUpstreamProtocol } from '../protocol/registry.js'
 import type {
   JsonSchema,
+  PluginAdapterUpstreamProtocol,
   PluginAuthManifest,
   PluginAuthorizeInput,
   PluginContext,
   PluginManifest,
   PluginModule,
+  PluginProviderAdapter,
+  PluginProviderAdapterDescriptor,
+  PluginProviderAdapterPatch,
+  PluginProviderAdapterRequest,
   PluginSetupInput,
   PluginToolDefinition,
   PluginToolDescriptor
@@ -51,6 +57,8 @@ export interface PluginHostOptions {
   logger?: { info?: (message: string) => void; warn?: (message: string) => void; error?: (message: string) => void }
   env?: NodeJS.ProcessEnv
   now?: () => Date
+  /** Timeout for plugin provider adapter hooks (default 5000 ms). */
+  adapterTimeoutMs?: number
 }
 
 export interface PluginListDescriptor {
@@ -66,6 +74,7 @@ export interface PluginListDescriptor {
   authMethods: string[]
   tools: number
   providerTemplates: number
+  adapters: number
   config: Record<string, unknown>
   secretKeys: string[]
   auth: Record<string, unknown> | null
@@ -96,6 +105,7 @@ interface LoadedPlugin {
   data: Record<string, unknown[]>
   tools: PluginToolDefinition[]
   templates: ProviderTemplateSeed[]
+  adapters: PluginProviderAdapter[]
 }
 
 const SENSITIVE_KEY = /token|secret|password|api[-_]?key|authorization/i
@@ -120,6 +130,21 @@ function redactValue(value: unknown, secretValues: ReadonlySet<string>): unknown
   return value
 }
 
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return value !== null && (typeof value === 'object' || typeof value === 'function') && typeof (value as { then?: unknown }).then === 'function'
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new PluginHostError('PLUGIN_ADAPTER_TIMEOUT', message)), timeoutMs)
+    timer.unref?.()
+  })
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer)
+  })
+}
+
 function normalizeModule(imported: Record<string, unknown>): PluginModule {
   const defaultExport = imported.default !== null && typeof imported.default === 'object'
     ? (imported.default as Record<string, unknown>)
@@ -140,6 +165,8 @@ function normalizeModule(imported: Record<string, unknown>): PluginModule {
   if (diagnostics !== undefined) module.diagnostics = diagnostics
   const providerTemplates = pick('providerTemplates')
   if (providerTemplates !== undefined) module.providerTemplates = providerTemplates
+  const adapters = pick('adapters')
+  if (adapters !== undefined) module.adapters = adapters
   const tools = pick('tools')
   if (tools !== undefined) module.tools = tools
   return module
@@ -200,7 +227,8 @@ export class PluginHost {
           error: error instanceof Error ? error.message : String(error),
           data: {},
           tools: [],
-          templates: []
+          templates: [],
+          adapters: []
         })
         continue
       }
@@ -218,7 +246,8 @@ export class PluginHost {
         error: null,
         data: {},
         tools: [],
-        templates: []
+        templates: [],
+        adapters: []
       }
       this.entries.push(entry)
       const lockProblem = this.verifyLockEntry(manifest.id, manifest.version, digest)
@@ -256,6 +285,7 @@ export class PluginHost {
         authMethods: entry.manifest.auth?.methods ?? [],
         tools: entry.tools.length,
         providerTemplates: entry.templates.length,
+        adapters: entry.adapters.length,
         config,
         secretKeys: Object.keys(entry.secrets),
         auth: this.authSummary(entry),
@@ -305,6 +335,110 @@ export class PluginHost {
       }
     }
     return descriptors
+  }
+
+  /** All registered provider adapters (active and inactive) for diagnostics/listing. */
+  providerAdapters(): PluginProviderAdapterDescriptor[] {
+    const descriptors: PluginProviderAdapterDescriptor[] = []
+    for (const entry of this.entries) {
+      const active = this.isEntryActive(entry)
+      for (const adapter of entry.adapters) {
+        descriptors.push({
+          pluginId: entry.manifest.id,
+          id: adapter.id,
+          qualifiedId: `${entry.manifest.id}:${adapter.id}`,
+          protocols: [...adapter.protocols],
+          upstreamProtocol: adapter.upstreamProtocol ?? 'openai-chat',
+          active
+        })
+      }
+    }
+    return descriptors
+  }
+
+  /** Resolve an active provider adapter by adapter id or protocol (case-insensitive). */
+  resolveProviderAdapter(key: string): { pluginId: string; adapterId: string; upstreamProtocol: PluginAdapterUpstreamProtocol } | undefined {
+    const found = this.findAdapter(key)
+    if (found === undefined) return undefined
+    return {
+      pluginId: found.entry.manifest.id,
+      adapterId: found.adapter.id,
+      upstreamProtocol: found.adapter.upstreamProtocol ?? 'openai-chat'
+    }
+  }
+
+  /**
+   * Run the active plugin adapter for `key`. Returns `null` when no active adapter matches,
+   * `{}` when the adapter has no `prepareRequest` hook, or the validated request patch.
+   */
+  async prepareProviderRequest(key: string, input: PluginProviderAdapterRequest): Promise<PluginProviderAdapterPatch | null> {
+    const found = this.findAdapter(key)
+    if (found === undefined) return null
+    const { entry, adapter } = found
+    if (adapter.prepareRequest === undefined) return {}
+    const timeoutMs = this.options.adapterTimeoutMs ?? 5_000
+    let raw: unknown
+    try {
+      const outcome = adapter.prepareRequest(input, this.contextOf(entry))
+      raw = isThenable(outcome)
+        ? await withTimeout(Promise.resolve(outcome), timeoutMs, `Plugin adapter ${entry.manifest.id}:${adapter.id} timed out`)
+        : outcome
+    } catch (error) {
+      if (error instanceof PluginHostError) throw error
+      const message = error instanceof Error ? error.message : String(error)
+      throw new PluginHostError(
+        'PLUGIN_ADAPTER_FAILED',
+        `Plugin adapter ${entry.manifest.id}:${adapter.id} failed: ${this.redactMessage(entry, message, [input.credential.secret])}`
+      )
+    }
+    return this.validateAdapterPatch(entry, adapter, raw)
+  }
+
+  /** Report whether configured providers can still resolve an active built-in or plugin adapter. */
+  providerAdapterDiagnostics(
+    providers: Array<{ code: string; name?: string | null; protocol: string; adapterId?: string | null; sourceTemplate?: string | null }>
+  ): Record<string, unknown> {
+    const items = providers.map((provider) => {
+      const adapterId =
+        typeof provider.adapterId === 'string' && provider.adapterId !== '' ? provider.adapterId : provider.protocol
+      const resolution = this.resolveProviderAdapter(adapterId)
+      const base = {
+        code: provider.code,
+        name: provider.name ?? null,
+        protocol: provider.protocol,
+        adapterId,
+        sourceTemplate: provider.sourceTemplate ?? null
+      }
+      if (resolution !== undefined) {
+        return {
+          ...base,
+          available: true,
+          source: 'plugin' as const,
+          pluginId: resolution.pluginId,
+          adapter: resolution.adapterId,
+          upstreamProtocol: resolution.upstreamProtocol
+        }
+      }
+      if (isBuiltinUpstreamProtocol(adapterId) && isBuiltinUpstreamProtocol(provider.protocol)) {
+        return { ...base, available: true, source: 'builtin' as const, upstreamProtocol: normalizeUpstreamProtocol(provider.protocol) }
+      }
+      return {
+        ...base,
+        available: false,
+        source: 'missing' as const,
+        reason: `Provider adapter ${adapterId} is unavailable (plugin disabled or uninstalled)`
+      }
+    })
+    const missingProviders = items.filter((item) => !item.available).map((item) => item.code)
+    const missingProtocols = [...new Set(items.filter((item) => !item.available).map((item) => item.protocol))]
+    return {
+      checked: items.length,
+      unavailable: missingProviders.length,
+      missingProviders,
+      missingProtocols,
+      items,
+      adapters: this.providerAdapters()
+    }
   }
 
   async invokeTool(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
@@ -458,6 +592,12 @@ export class PluginHost {
         instance,
         tools: entry.tools.map((tool) => tool.name),
         providerTemplates: entry.templates.map((template) => template.code),
+        adapters: entry.adapters.map((adapter) => ({
+          id: adapter.id,
+          protocols: adapter.protocols,
+          upstreamProtocol: adapter.upstreamProtocol ?? 'openai-chat',
+          active: this.isEntryActive(entry)
+        })),
         diagnostics: redactValue(moduleDiagnostics, secretValues)
       })
     }
@@ -467,6 +607,115 @@ export class PluginHost {
       ...(this.lockError !== undefined ? { lockError: this.lockError } : {}),
       plugins: list
     }
+  }
+
+  private isEntryActive(entry: LoadedPlugin): boolean {
+    return entry.module !== null && entry.status !== 'DISABLED' && entry.status !== 'ERROR'
+  }
+
+  private findAdapter(key: string): { entry: LoadedPlugin; adapter: PluginProviderAdapter } | undefined {
+    const normalized = key.trim().toLowerCase()
+    if (normalized === '') return undefined
+    for (const entry of this.entries) {
+      if (!this.isEntryActive(entry)) continue
+      const byId = entry.adapters.find((adapter) => adapter.id.toLowerCase() === normalized)
+      if (byId !== undefined) return { entry, adapter: byId }
+    }
+    for (const entry of this.entries) {
+      if (!this.isEntryActive(entry)) continue
+      const byProtocol = entry.adapters.find((adapter) => adapter.protocols.some((protocol) => protocol.toLowerCase() === normalized))
+      if (byProtocol !== undefined) return { entry, adapter: byProtocol }
+    }
+    return undefined
+  }
+
+  private normalizeAdapters(entry: LoadedPlugin, raw: unknown): PluginProviderAdapter[] {
+    if (!Array.isArray(raw)) return []
+    const adapters: PluginProviderAdapter[] = []
+    for (const item of raw) {
+      if (item === null || typeof item !== 'object') continue
+      const candidate = item as Record<string, unknown>
+      const id = typeof candidate.id === 'string' ? candidate.id.trim() : ''
+      const protocols = Array.isArray(candidate.protocols)
+        ? candidate.protocols
+            .filter((protocol): protocol is string => typeof protocol === 'string' && protocol.trim() !== '')
+            .map((protocol) => protocol.trim())
+        : []
+      if (id === '' || protocols.length === 0) continue
+      const declared = typeof candidate.upstreamProtocol === 'string' ? candidate.upstreamProtocol : 'openai-chat'
+      if (!isBuiltinUpstreamProtocol(declared)) {
+        throw new PluginHostError('PLUGIN_ADAPTER_INVALID', `Adapter ${id} declares unsupported upstreamProtocol ${declared}`)
+      }
+      if (candidate.prepareRequest !== undefined && typeof candidate.prepareRequest !== 'function') {
+        throw new PluginHostError('PLUGIN_ADAPTER_INVALID', `Adapter ${id} prepareRequest must be a function`)
+      }
+      adapters.push({
+        id,
+        protocols,
+        upstreamProtocol: normalizeUpstreamProtocol(declared),
+        ...(typeof candidate.prepareRequest === 'function'
+          ? { prepareRequest: candidate.prepareRequest as PluginProviderAdapter['prepareRequest'] }
+          : {})
+      })
+    }
+    return adapters
+  }
+
+  private validateAdapterPatch(
+    entry: LoadedPlugin,
+    adapter: PluginProviderAdapter,
+    raw: unknown
+  ): PluginProviderAdapterPatch {
+    if (raw === undefined || raw === null) return {}
+    if (typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new PluginHostError('PLUGIN_ADAPTER_INVALID', `Plugin adapter ${entry.manifest.id}:${adapter.id} returned an invalid patch`)
+    }
+    const candidate = raw as Record<string, unknown>
+    const patch: PluginProviderAdapterPatch = {}
+    if (candidate.url !== undefined) {
+      if (typeof candidate.url !== 'string' || !/^https?:\/\//i.test(candidate.url)) {
+        throw new PluginHostError('PLUGIN_ADAPTER_INVALID', `Plugin adapter ${entry.manifest.id}:${adapter.id} returned an invalid url`)
+      }
+      patch.url = candidate.url
+    }
+    for (const field of ['headers', 'query'] as const) {
+      const value = candidate[field]
+      if (value === undefined) continue
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        throw new PluginHostError('PLUGIN_ADAPTER_INVALID', `Plugin adapter ${entry.manifest.id}:${adapter.id} returned invalid ${field}`)
+      }
+      const record: Record<string, string> = {}
+      for (const [name, item] of Object.entries(value as Record<string, unknown>)) {
+        if (typeof item !== 'string') {
+          throw new PluginHostError('PLUGIN_ADAPTER_INVALID', `Plugin adapter ${entry.manifest.id}:${adapter.id} returned non-string ${field}.${name}`)
+        }
+        record[name] = item
+      }
+      patch[field] = record
+    }
+    if (candidate.removeHeaders !== undefined) {
+      if (!Array.isArray(candidate.removeHeaders) || candidate.removeHeaders.some((item) => typeof item !== 'string')) {
+        throw new PluginHostError('PLUGIN_ADAPTER_INVALID', `Plugin adapter ${entry.manifest.id}:${adapter.id} returned invalid removeHeaders`)
+      }
+      patch.removeHeaders = (candidate.removeHeaders as string[]).map((item) => item.trim()).filter((item) => item !== '')
+    }
+    if (candidate.body !== undefined) {
+      if (candidate.body === null || typeof candidate.body !== 'object' || Array.isArray(candidate.body)) {
+        throw new PluginHostError('PLUGIN_ADAPTER_INVALID', `Plugin adapter ${entry.manifest.id}:${adapter.id} returned invalid body`)
+      }
+      patch.body = candidate.body as Record<string, unknown>
+    }
+    return patch
+  }
+
+  private redactMessage(entry: LoadedPlugin, message: string, extraSecrets: string[] = []): string {
+    let output = message.length > 300 ? `${message.slice(0, 300)}…` : message
+    for (const secret of [...Object.values(entry.secrets), ...extraSecrets]) {
+      if (typeof secret === 'string' && secret.length >= 4) {
+        output = output.split(secret).join('[REDACTED]')
+      }
+    }
+    return output
   }
 
   private async loadLock(root: string): Promise<void> {
@@ -514,11 +763,15 @@ export class PluginHost {
   private async refreshCapabilityLists(entry: LoadedPlugin): Promise<void> {
     entry.tools = []
     entry.templates = []
+    entry.adapters = []
     if (entry.module === null) return
     const context = this.contextOf(entry)
     if (entry.module.providerTemplates !== undefined) {
       const templates = await entry.module.providerTemplates(context)
       entry.templates = (templates ?? []).filter((template) => template && typeof template.code === 'string' && typeof template.baseUrl === 'string' && typeof template.protocol === 'string')
+    }
+    if (entry.module.adapters !== undefined) {
+      entry.adapters = this.normalizeAdapters(entry, await entry.module.adapters(context))
     }
     if (entry.module.tools !== undefined) {
       const tools = await entry.module.tools(context)
@@ -545,6 +798,7 @@ export class PluginHost {
       authMethods: entry.manifest.auth?.methods ?? [],
       tools: entry.tools.length,
       providerTemplates: entry.templates.length,
+      adapters: entry.adapters.length,
       config: entry.config,
       secretKeys: Object.keys(entry.secrets),
       auth: this.authSummary(entry),

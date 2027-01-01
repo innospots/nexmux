@@ -13,6 +13,7 @@ import type { SnapshotManager } from '../snapshot/snapshot-manager.js'
 import { RuntimeTelemetry, type GatewayTelemetryEvent } from '../telemetry/runtime-telemetry.js'
 import {
   buildUpstream,
+  isBuiltinUpstreamProtocol,
   normalizeUpstreamProtocol,
   parseInbound,
   parseUpstreamResponse,
@@ -80,6 +81,31 @@ export interface GatewayToolHost {
   invokeTool(name: string, args: Record<string, unknown>): Promise<unknown>
 }
 
+/** Optional plugin provider adapter host used for special protocols/authentication. */
+export interface GatewayProviderAdapterHost {
+  resolve(key: string): { pluginId: string; adapterId: string; upstreamProtocol: UpstreamProtocol } | undefined
+  prepare(input: {
+    protocol: string
+    operation: string
+    provider: {
+      code?: string
+      name?: string
+      protocol: string
+      baseUrl: string
+      advanced?: Record<string, unknown>
+    }
+    credential: { secret: string }
+    upstreamProtocol: UpstreamProtocol
+    request: { url: string; headers: Record<string, string>; body: Record<string, unknown> }
+  }): Promise<{
+    url?: string
+    headers?: Record<string, string>
+    removeHeaders?: string[]
+    query?: Record<string, string>
+    body?: Record<string, unknown>
+  } | null>
+}
+
 export interface GatewayServiceOptions {
   snapshotManager: SnapshotManager
   transport?: UpstreamTransport
@@ -93,6 +119,7 @@ export interface GatewayServiceOptions {
   policyOptions?: ConstructorParameters<typeof GatewayPolicyEngine>[0]
   env?: NodeJS.ProcessEnv
   toolHost?: GatewayToolHost
+  providerAdapters?: GatewayProviderAdapterHost
 }
 
 interface ResolvedCandidate {
@@ -102,6 +129,7 @@ interface ResolvedCandidate {
   provider: Record<string, unknown>
   credential: Record<string, unknown>
   upstreamProtocol: UpstreamProtocol
+  adapter?: { key: string; pluginId: string; adapterId: string }
 }
 
 class UpstreamHttpError extends Error {
@@ -240,6 +268,7 @@ export class GatewayService {
   private readonly defaultTimeoutMs: number
   private readonly resolver = new GatewayRouteResolver()
   private readonly toolHost?: GatewayToolHost
+  private readonly providerAdapters?: GatewayProviderAdapterHost
   private readonly now: () => Date
 
   constructor(options: GatewayServiceOptions) {
@@ -256,6 +285,7 @@ export class GatewayService {
     this.detailWriter = options.detailWriter
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 30_000
     this.toolHost = options.toolHost
+    this.providerAdapters = options.providerAdapters
     this.now = () => new Date()
   }
 
@@ -542,7 +572,13 @@ export class GatewayService {
       const attemptStart = performance.now()
       try {
         const target = this.buildTargetSnapshot(ctx.snapshot, candidate)
-        const upstream = buildEmbeddingsUpstream(candidate.upstreamProtocol, ir, target)
+        const upstream = await this.prepareUpstream(
+          ctx,
+          candidate,
+          target,
+          buildEmbeddingsUpstream(candidate.upstreamProtocol, ir, target),
+          'embeddings'
+        )
         const response = await this.runCandidateAttempt(ctx, candidate, (signal) =>
           this.transport
             .send({
@@ -862,13 +898,38 @@ export class GatewayService {
       if (!provider || provider.status !== 'ENABLED') continue
       const credential = this.pickCredential(snapshot, providerId)
       if (!credential) continue
+      const protocol = typeof provider.protocol === 'string' ? provider.protocol : ''
+      const advanced =
+        provider.advanced !== null && typeof provider.advanced === 'object' && !Array.isArray(provider.advanced)
+          ? (provider.advanced as Record<string, unknown>)
+          : undefined
+      const declaredAdapterId =
+        typeof advanced?.adapterId === 'string' && advanced.adapterId.trim() !== '' ? advanced.adapterId.trim() : undefined
+      const adapterKey = declaredAdapterId ?? protocol
+      const resolution = this.providerAdapters?.resolve(adapterKey)
       let upstreamProtocol: UpstreamProtocol
-      try {
-        upstreamProtocol = normalizeUpstreamProtocol(typeof provider.protocol === 'string' ? provider.protocol : null)
-      } catch {
-        continue
+      let adapter: ResolvedCandidate['adapter']
+      if (resolution !== undefined) {
+        upstreamProtocol = resolution.upstreamProtocol
+        adapter = { key: adapterKey, pluginId: resolution.pluginId, adapterId: resolution.adapterId }
+      } else {
+        // A provider explicitly bound to a plugin adapter must not silently fall back to a built-in protocol.
+        if (declaredAdapterId !== undefined && !isBuiltinUpstreamProtocol(declaredAdapterId)) continue
+        try {
+          upstreamProtocol = normalizeUpstreamProtocol(protocol)
+        } catch {
+          continue
+        }
       }
-      result.push({ providerModelId, member, model, provider, credential, upstreamProtocol })
+      result.push({
+        providerModelId,
+        member,
+        model,
+        provider,
+        credential,
+        upstreamProtocol,
+        ...(adapter !== undefined ? { adapter } : {})
+      })
     }
     return result
   }
@@ -922,6 +983,77 @@ export class GatewayService {
     }
   }
 
+  private async prepareUpstream(
+    ctx: InvocationContext,
+    candidate: ResolvedCandidate,
+    target: { baseUrl: string; upstreamModelId: string; secret: string; headers?: Record<string, string> },
+    built: { url: string; body: Record<string, unknown>; headers: Record<string, string> },
+    operation: string
+  ): Promise<{ url: string; body: Record<string, unknown>; headers: Record<string, string> }> {
+    if (candidate.adapter === undefined || this.providerAdapters === undefined) return built
+    const advanced =
+      candidate.provider.advanced !== null &&
+      typeof candidate.provider.advanced === 'object' &&
+      !Array.isArray(candidate.provider.advanced)
+        ? (candidate.provider.advanced as Record<string, unknown>)
+        : undefined
+    let patch: Awaited<ReturnType<GatewayProviderAdapterHost['prepare']>>
+    try {
+      patch = await this.providerAdapters.prepare({
+        protocol: candidate.adapter.key,
+        operation,
+        provider: {
+          ...(typeof candidate.provider.code === 'string' ? { code: candidate.provider.code } : {}),
+          ...(typeof candidate.provider.name === 'string' ? { name: candidate.provider.name } : {}),
+          protocol: String(candidate.provider.protocol ?? candidate.adapter.key),
+          baseUrl: typeof candidate.provider.baseUrl === 'string' ? candidate.provider.baseUrl : '',
+          ...(advanced !== undefined ? { advanced } : {})
+        },
+        credential: { secret: target.secret },
+        upstreamProtocol: candidate.upstreamProtocol,
+        request: { url: built.url, headers: { ...built.headers }, body: built.body }
+      })
+    } catch {
+      throw new GatewayError({
+        statusCode: 502,
+        code: 'NMX_UPSTREAM_ADAPTER',
+        type: 'upstream_error',
+        message: 'Provider adapter failed'
+      })
+    }
+    if (patch === null) {
+      throw new GatewayError({
+        statusCode: 503,
+        code: 'NMX_UPSTREAM_ADAPTER_UNAVAILABLE',
+        type: 'server_error',
+        message: 'Provider adapter is unavailable'
+      })
+    }
+    const url = typeof patch.url === 'string' && patch.url !== '' ? patch.url : built.url
+    if (!/^https?:\/\//i.test(url)) {
+      throw new GatewayError({ statusCode: 502, code: 'NMX_UPSTREAM_ADAPTER', type: 'upstream_error', message: 'Provider adapter returned an invalid url' })
+    }
+    let finalUrl = url
+    if (patch.query !== undefined && Object.keys(patch.query).length > 0) {
+      const parsed = new URL(url)
+      for (const [key, value] of Object.entries(patch.query)) parsed.searchParams.set(key, value)
+      finalUrl = parsed.toString()
+    }
+    const headers: Record<string, string> = { ...built.headers }
+    if (Array.isArray(patch.removeHeaders)) {
+      const removed = new Set(patch.removeHeaders.map((name) => name.toLowerCase()))
+      for (const key of Object.keys(headers)) {
+        if (removed.has(key.toLowerCase())) delete headers[key]
+      }
+    }
+    for (const [key, value] of Object.entries(patch.headers ?? {})) headers[key] = value
+    const body =
+      patch.body !== undefined && typeof patch.body === 'object' && !Array.isArray(patch.body)
+        ? { ...built.body, ...patch.body }
+        : built.body
+    return { url: finalUrl, body, headers }
+  }
+
   private runCandidateAttempt<T>(
     ctx: InvocationContext,
     candidate: ResolvedCandidate,
@@ -971,7 +1103,13 @@ export class GatewayService {
     const attemptStart = performance.now()
     try {
       const target = this.buildTargetSnapshot(ctx.snapshot, candidate)
-      const upstream = buildUpstream(candidate.upstreamProtocol, ctx.ir, target)
+      const upstream = await this.prepareUpstream(
+        ctx,
+        candidate,
+        target,
+        buildUpstream(candidate.upstreamProtocol, ctx.ir, target),
+        ctx.operation
+      )
       const response = await this.runCandidateAttempt(ctx, candidate, (signal) =>
         this.transport.send({
           url: upstream.url,
@@ -1033,7 +1171,13 @@ export class GatewayService {
     const attemptStart = performance.now()
     try {
       const target = this.buildTargetSnapshot(ctx.snapshot, candidate)
-      const upstream = buildUpstream(candidate.upstreamProtocol, ctx.ir, target)
+      const upstream = await this.prepareUpstream(
+        ctx,
+        candidate,
+        target,
+        buildUpstream(candidate.upstreamProtocol, ctx.ir, target),
+        ctx.operation
+      )
       const response = await this.runCandidateAttempt(ctx, candidate, (signal) =>
         this.transport
           .send({

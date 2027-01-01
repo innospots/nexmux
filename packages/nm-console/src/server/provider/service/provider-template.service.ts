@@ -70,7 +70,8 @@ export class ProviderTemplateService {
       ...(seed.endpoints !== undefined ? { endpoints: seed.endpoints } : {}),
       ...(seed.links !== undefined ? { links: seed.links } : {}),
       ...(seed.i18n !== undefined ? { descriptionI18n: seed.i18n } : {}),
-      ...(seed.source !== undefined ? { source: seed.source } : {})
+      ...(seed.source !== undefined ? { source: seed.source } : {}),
+      ...(seed.adapterId !== undefined ? { adapterId: seed.adapterId } : {})
     }
   }
 

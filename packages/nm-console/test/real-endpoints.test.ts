@@ -549,9 +549,26 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
             protocol: 'openai-chat',
             providerType: 'COMMERCIAL',
             capabilities: ['text'],
-            models: ['demo-model']
+            models: ['demo-model'],
+            adapterId: 'demo-adapter'
           }
         ]
+      },
+      providerAdapterDiagnostics(providers: Array<{ code: string; protocol: string; adapterId?: string | null }>) {
+        calls.push({ method: 'providerAdapterDiagnostics', args: [providers] })
+        const missing = providers.filter((provider) => provider.adapterId === 'demo-adapter')
+        return {
+          checked: providers.length,
+          unavailable: missing.length,
+          missingProviders: missing.map((provider) => provider.code),
+          missingProtocols: [...new Set(missing.map((provider) => provider.protocol))],
+          items: providers.map((provider) => ({
+            ...provider,
+            available: provider.adapterId !== 'demo-adapter',
+            source: provider.adapterId === 'demo-adapter' ? 'missing' : 'builtin'
+          })),
+          adapters: []
+        }
       },
       tools() {
         return [
@@ -623,7 +640,7 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
     })
     expect(listBody.filters.category.map((item) => item.value)).toEqual(['all', 'vendor', 'cloud', 'relay', 'local'])
     const detail = await h.call({ method: 'GET', path: '/api/d/provider-templates/demo-provider' })
-    expect(detail.result).toMatchObject({ code: 'demo-provider', providerType: 'COMMERCIAL', installed: false })
+    expect(detail.result).toMatchObject({ code: 'demo-provider', providerType: 'COMMERCIAL', installed: false, adapterId: 'demo-adapter' })
 
     const created = await h.call({
       method: 'POST',
@@ -637,10 +654,32 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
       protocol: 'openai-chat',
       icon: 'demo',
       modelCount: 1,
-      keyStatus: 'configured'
+      keyStatus: 'configured',
+      advanced: { adapterId: 'demo-adapter' }
     })
     const after = await h.call({ method: 'GET', path: '/api/d/provider-templates/demo-provider' })
     expect(after.result).toMatchObject({ installed: true, installedProviderCode: 'demo-provider', installedAvailable: true })
+
+    const diagnostics = await h.call({ method: 'GET', path: '/api/d/provider-diagnostics' })
+    expect(diagnostics.result).toMatchObject({
+      registryAvailable: true,
+      checked: 1,
+      unavailable: 1,
+      missingProviders: ['demo-provider'],
+      missingProtocols: ['openai-chat'],
+      items: [{ code: 'demo-provider', adapterId: 'demo-adapter', available: false, source: 'missing' }]
+    })
+  })
+
+  it('reports provider diagnostics without a plugin registry', async () => {
+    const diagnostics = await h.call({ method: 'GET', path: '/api/d/provider-diagnostics' })
+    expect(diagnostics.result).toMatchObject({
+      registryAvailable: false,
+      checked: 0,
+      unavailable: 0,
+      missingProviders: [],
+      items: []
+    })
   })
 
   it('lists and invokes plugin tools with registry error mapping', async () => {

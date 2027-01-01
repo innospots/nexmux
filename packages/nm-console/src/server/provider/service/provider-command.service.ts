@@ -76,6 +76,7 @@ export class ProviderCommandService {
     const advancedInput = pickAdvanced(body) ?? {}
     const meta: Record<string, unknown> = {
       ...advancedInput,
+      ...(template !== undefined ? { adapterId: template.adapterId ?? template.protocol } : {}),
       providerType,
       family,
       capabilities,

@@ -210,6 +210,18 @@ export function createNexmuxRuntimeComponent(
               description: tool.description
             })),
           invokeTool: (name, args) => pluginHost.invokeTool(name, args)
+        },
+        providerAdapters: {
+          resolve: (key) => pluginHost.resolveProviderAdapter(key),
+          prepare: (input) =>
+            pluginHost.prepareProviderRequest(input.protocol, {
+              protocol: input.protocol,
+              operation: input.operation,
+              provider: input.provider,
+              credential: input.credential,
+              upstreamProtocol: input.upstreamProtocol,
+              request: input.request
+            })
         }
       }
       const gateway = new GatewayService(gatewayOptions)
@@ -238,6 +250,10 @@ export function createNexmuxRuntimeComponent(
         list: () => pluginHost.list(),
         setupSchemas: () => pluginHost.setupSchemas(),
         providerTemplates: () => pluginHost.providerTemplates(),
+        providerAdapters: () => pluginHost.providerAdapters(),
+        providerAdapterDiagnostics: (
+          providers: Array<{ code: string; name?: string | null; protocol: string; adapterId?: string | null; sourceTemplate?: string | null }>
+        ) => pluginHost.providerAdapterDiagnostics(providers),
         tools: () => pluginHost.tools(),
         invokeTool: (name: string, args: Record<string, unknown>) => pluginHost.invokeTool(name, args),
         setup: (pluginId: string, input: Record<string, unknown>) => pluginHost.setup(pluginId, input),

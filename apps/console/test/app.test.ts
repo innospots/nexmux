@@ -561,14 +561,27 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
 
     const plugins = await http.inject({ method: 'GET', url: '/api/d/plugins', headers: adminHeaders })
     expect(plugins.statusCode).toBe(200)
-    const pluginBody = unwrap<{ items: Array<{ id: string; status: string; providerTemplates: number; tools: number }>; total: number }>(plugins)
+    const pluginBody = unwrap<{ items: Array<{ id: string; status: string; providerTemplates: number; tools: number; adapters: number }>; total: number }>(plugins)
     expect(pluginBody.total).toBe(2)
     expect(pluginBody.items).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: 'default-providers', status: 'LOADED', providerTemplates: 97 }),
+        expect.objectContaining({ id: 'default-providers', status: 'LOADED', providerTemplates: 97, adapters: 1 }),
         expect.objectContaining({ id: 'tools', status: 'LOADED', tools: 3 })
       ])
     )
+    const azureTemplate = await http.inject({ method: 'GET', url: '/api/d/provider-templates/azure', headers: adminHeaders })
+    expect(azureTemplate.statusCode).toBe(200)
+    expect(unwrap<{ code: string; protocol: string; adapterId?: string }>(azureTemplate)).toMatchObject({
+      code: 'azure',
+      protocol: 'openai-chat',
+      adapterId: 'azure-openai'
+    })
+    const providerDiagnostics = await http.inject({ method: 'GET', url: '/api/d/provider-diagnostics', headers: adminHeaders })
+    expect(providerDiagnostics.statusCode).toBe(200)
+    expect(unwrap<{ registryAvailable: boolean; checked: number; adapters: Array<{ id: string; active: boolean }> }>(providerDiagnostics)).toMatchObject({
+      registryAvailable: true,
+      adapters: expect.arrayContaining([expect.objectContaining({ id: 'azure-openai', active: true })])
+    })
 
     const tools = await http.inject({ method: 'GET', url: '/api/d/tools', headers: adminHeaders })
     const toolBody = unwrap<{ items: Array<{ name: string; qualifiedName: string }>; total: number }>(tools)

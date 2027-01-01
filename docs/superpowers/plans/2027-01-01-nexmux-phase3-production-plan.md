@@ -1,0 +1,70 @@
+# Nexmux 第三阶段（生产化收口 + 插件生态 + 方言/安全验证）开发任务与分阶段规划
+
+> 依据：`docs/tech-design/01~12`、第二阶段执行结果（`2027-01-01-nexmux-phase2-admin-plan.md`）。
+> 第二阶段已完成管理端真实化、Runtime `/v1/**` 闭环、监控/计费基础、函数式插件宿主与 `apps/console`/`apps/gateway` 双应用（过渡壳 `apps/shell` 已删除）。
+> 本文件为滚动实施计划，完成一项勾选一项；每个阶段结束必须通过该阶段退出门禁。
+
+**执行记录**
+
+- 2027-01-01：第三阶段计划立项；前置收口已完成（`apps/shell` 删除、`apps/console` 默认内嵌 `nm-runtime`、框架登录页 `comlino.admin.login` + `comlino.admin.change-password`、`apps/console/config/bootstrap/{roles,users}.yaml` 通用权限与默认角色/用户初始化、代码已提交并推送 `refactor/comlino`）。待执行：3A~3E。
+
+## 阶段 3A：数据面协议与计费补齐
+
+| 任务 | 交付 | 验收 |
+| --- | --- | --- |
+| 3A-1 协议与端点补齐 | 上游/下游协议适配补齐 `anthropic-messages`、`gemini`、`openai-compatible` 与 `/v1/embeddings`；模型请求 `tools`/`tool_calls` 字段在 IR 与上游/下游协议间映射；运行时工具调用入口 `POST /v1/tools/:toolId/invoke`（AppKey/client 授权） | 各协议 Mock 上游成功/失败/流式/工具调用测试；`/v1/embeddings` 契约测试 |
+| 3A-2 配额与限流跨实例 | 周期配额/TPM 接入 `nm_limit_counter`（与 RPM 一致的多实例共享计数 + 降级）；多规则最严与 Retry-After 校验 | 并发/周期重置/DB 失败降级/恢复测试 |
+| 3A-3 计费与对账任务 | `quota-counter-reconcile` 定期从 `nm_request_log` 重算/修复计数器；成本对账纳入定时任务并输出指标；流式 usage 缺失时的口径审计 | 成本对账测试、任务幂等测试、指标暴露测试 |
+| 3A-4 插件供应商适配器 | `plugins/default-providers` 支持标准 `adapters` 函数（特殊协议/鉴权），由 Runtime 适配调用；停用/卸载后已建供应商诊断 | 插件适配器加载/调用/停用测试 |
+
+## 阶段 3B：观测、聚合读路径与清理
+
+| 任务 | 交付 | 验收 |
+| --- | --- | --- |
+| 3B-1 聚合读路径 | Dashboard/模型用量/供应商用量/客户端用量/可用性优先查询 `nm_metric_aggregate`（缺失窗口按需回补）；分钟/小时/天 rollup 与补偿任务 | 聚合与请求日志口径一致性测试；大时间范围查询不再全表扫描 JSON |
+| 3B-2 实时看板完善 | HdrHistogram 实际用于实时看板 p50/p95/p99 与分钟直方图；Console 进程内短缓存；`DATABASE_ONLY` 多实例查询验收 | 实时与历史区间口径对照测试；HdrHistogram 单元测试 |
+| 3B-3 告警通知 | 告警通知通道（webhook/日志）与 `notifyStateJson` 记录、重试/去重；按规则评估、恢复通知 | 通知成功/失败/重试/幂等测试 |
+| 3B-4 统一保留清理 | `retention-cleanup` 覆盖 `nm_request_log`、`nm_metric_aggregate`、过期 `nm_limit_counter`、`nm_plugin_instance.auth_json.pendingAuth`；与 `detail-log-cleanup` 统一调度与指标 | 过期清理幂等测试、`detailLogRetentionDays` 生效测试 |
+
+## 阶段 3C：插件生态与完整生命周期
+
+| 任务 | 交付 | 验收 |
+| --- | --- | --- |
+| 3C-1 官方插件补齐 | `plugins/tools/web-search`、`privacy-search`、`mcp-connector`（动态工具/提示词映射）、`prompt-skills`；插件内一工具/技能一文件，入口聚合 | 各插件加载→setup→授权→工具/技能可见→调用→停用测试；清空 `plugins/` 核心仍可启动与基础调用 |
+| 3C-2 插件生命周期管理 | 插件安装/升级/卸载（本地白名单目录/NPM/Git 固定版本），制品目录内容寻址、plugin-lock 全链路多节点漂移校验；启停写 `nm_plugin_instance` 并存审计 | 安装/升级/卸载/锁漂移/重启生效测试；管理 API 权限矩阵 |
+| 3C-3 完整授权流程 | OAuth2 授权码/PKCE/设备码流程、`pendingAuth` 加密持久化（TTL 10 分钟、单次消费、多实例共享 DB）、refresh/revoke；API Key 轮换 | 授权流程/过期/重放/多实例/吊销测试 |
+| 3C-4 Hook 隔离与插件中心 | 插件 hook（工具/provider/monitor/middleware）超时、异常隔离与熔断禁用；插件中心管理页面/诊断页（固定资源码） | 超时/异常/失败不影响核心链路测试；插件中心页面契约与权限测试 |
+
+## 阶段 3D：安全专项与三方言验证
+
+| 任务 | 交付 | 验收 |
+| --- | --- | --- |
+| 3D-1 安全加固 | SSRF 防护（Provider baseUrl / 图标抓取 / 插件外连白名单）、字段级权限与导出权限、审计 before/after diff 脱敏、密钥轮换策略 | SSRF 拒绝用例、敏感字段脱敏/导出权限/审计 diff 测试 |
+| 3D-2 MySQL/PostgreSQL 实测 | 启动本地 MySQL 与 PostgreSQL，执行三方言迁移、关键读写/事务/并发计数/快照/统计集成测试与 SQL 审查；CI 配置 live 方言任务 | MySQL/PostgreSQL live 迁移与集成测试通过，不再标记 unverified |
+| 3D-3 安全回归 | 认证/会话/CSRF/CORS/限流绕过/密钥泄露/路径穿越安全用例集，日志脱敏检查 | 安全测试集全部通过 |
+
+## 阶段 3E：性能、验收与发布门禁
+
+| 任务 | 交付 | 验收 |
+| --- | --- | --- |
+| 3E-1 日志与可观测完善 | Pino redact 敏感字段、OTel trace 兼容上下文、Observer 有界队列与 `observer_dropped_total` 指标、优雅停机排空 | 日志脱敏/队列丢弃/优雅停机测试 |
+| 3E-2 压测与故障演练 | 压测脚本与基线（并发/SSE/长流/故障注入/快照刷新/队列满/DB 断开降级）；结果记录文档 | 压测基线达标、故障演练通过并留存报告 |
+| 3E-3 浏览器验收与收口 | ego-browser 关键页面验收（登录/改密/概览/供应商/路由/网关/监控/插件/系统管理）；`apps/console` 单应用内嵌与 `apps/console`+`apps/gateway` 分离部署双形态验收；发布门禁与运维手册 | 两形态 `/v1/**` 契约一致；关键页面验收通过；文档与计划更新 |
+
+## 每次改动质量门禁
+
+```bash
+pnpm typecheck
+pnpm --filter @nexmux/nm-core test
+pnpm --filter @nexmux/nm-runtime test
+pnpm --filter @nexmux/nm-console test
+pnpm --filter @nexmux/console-app test
+pnpm --filter @nexmux/gateway-app test
+pnpm lint
+pnpm build
+git diff --check
+```
+
+- 数据模型变化同步 `docs/tech-design/02` 与迁移校验测试。
+- 接口/资源码变化同步 `docs/tech-design/04`/`10` 与契约测试。
+- MySQL/PostgreSQL live 测试需真实执行（3D-2 前标注 skipped/unverified，完成后移除标注）。

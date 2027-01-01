@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | 技术设计稿（目标生产架构：运行应用仅 `apps/console` + `apps/gateway`，不设 shell 壳；当前第一阶段由过渡壳 `apps/shell` + `nm-console` 实现） |
+| 状态 | 技术设计稿（目标生产架构：应用仅 `apps/console` + `apps/gateway`，不设 shell 壳；`nm-runtime` 可同时装配进 gateway 与 console，`apps/gateway` 仅为超轻量壳；当前第一阶段由过渡壳 `apps/shell` + `nm-console` 实现） |
 | 日期 | 2026-12-31 |
 | 关联 | [整体架构](./01-overall-architecture.md) · [数据模型](./02-data-model-and-entity-design.md) · [接口设计](./04-api-and-interface-design.md) · [开发规范](./12-development-standards.md) |
 
@@ -11,7 +11,7 @@
 1. **feature-first**：按业务域（provider、model、route、access、ops、stats、settings、monitor、plugin 等；用户/角色/登录日志/审计不建业务域，复用 Comlino 框架）组织目录，禁止全局 `components/`、`endpoints/`、`pages/`、`services/` 大桶。
 2. **依赖单向**：`apps/* → nm-console / nm-runtime → nm-core → @comlino/*`；`nm-console` 与 `nm-runtime` 互不依赖、互相禁止 import。
 3. **领域与传输分离**：`nm-core` 不依赖 Fastify/Pactor/React/HTTP；实体只做持久化；Model 不可变、realm/transport-neutral；Service 拥规则/事务/编排；VO/Mapper 只在端点边界。
-4. **扩展即插件**：业务能力以 Cordis Component / Comlino Extension 交付；目标阶段只保留 `apps/console` 与 `apps/gateway` 两个应用做组合根与布局/登录，不设 `apps/shell` 壳（当前第一阶段 `apps/shell` 仅为过渡开发壳）。
+4. **扩展即插件**：业务能力以 Cordis Component / Comlino Extension 交付；目标阶段只保留 `apps/console` 与 `apps/gateway` 两个应用做组合根/启动壳，不设 `apps/shell` 壳（当前第一阶段 `apps/shell` 仅为过渡开发壳）。**所有运行时逻辑与功能都落在 `packages/nm-runtime`；`nm-runtime` 可同时装配进 `apps/gateway` 与 `apps/console`**——`apps/gateway` 只是超轻量启动/配置/监听壳；不部署 gateway 时 `apps/console` 挂载 runtime 后即可对外提供完整 `/v1/**` 能力。
 5. **前后端边界清晰**：页面 DSL 与实际模块分离；前端只通过 `/api/d/**`（管理）与 `/v1/**`（运行时）交互；客户端不 import 服务端/Node/`@comlino/*` 内部。
 6. **最小模块粒度**：一个文件一个清晰职责（一文件一 Service/Repository/端点路由），禁止大文件堆多个实现类/定义类；单文件 ≤ 300 行、单方法 ≤ 50 行、单类 ≤ 15 个方法，超限按能力拆分（详见 [12 文档 3.1](./12-development-standards.md#31-文件与模块粒度最小模块原则)）。
 
@@ -20,8 +20,8 @@
 ```text
 nexmux/
 ├── apps/
-│   ├── console/                   # 管理面应用（Comlino Admin realm：登录/布局/菜单/Pactor Host + nm-console）
-│   └── gateway/                   # 数据面应用（standalone realm/runtime：/v1/** + nm-runtime + /metrics）
+│   ├── console/                   # 管理面应用（Admin realm：登录/布局/菜单/Pactor Host + nm-console；可选内嵌 nm-runtime，单应用部署时同时提供 /v1/**）
+│   └── gateway/                   # 超轻量数据面壳（仅组合根/配置/扩展装配/监听；全部运行时逻辑在 packages/nm-runtime）
 ├── packages/
 │   ├── nm-core/                   # 领域核心（实体/仓储/服务/契约/快照/计费/迁移，无 HTTP/UI）
 │   ├── nm-console/                # 管理面扩展：/api/d/** + Pactor 页面/组件 + 资源目录
@@ -50,7 +50,7 @@ nexmux/
 └── pnpm-workspace.yaml
 ```
 
-> **目标阶段只有 `apps/console` 与 `apps/gateway` 两个应用，不保留 `apps/shell` 壳**：`apps/console` 装配 `nm-console`（Admin realm、Pactor host），`apps/gateway` 装配 `nm-runtime`（`/v1/**`、`/metrics`）。当前第一阶段暂由过渡壳 `apps/shell` 单进程装配 `nm-console`（Vite + Fastify :8082、页面 + mock API）用于原型开发；进入目标阶段后，过渡壳的装配/页面迁入 `nm-console` 与两个应用，`apps/shell` 不进入目标结构并被移除。
+> **目标阶段应用只保留 `apps/console` 与 `apps/gateway`（不保留 `apps/shell` 壳）**：`apps/console` 装配 `nm-console`（Admin realm、Pactor host），并可按部署配置同时装配 `nm-runtime`；`apps/gateway` 是超轻量壳，仅加载配置、扩展期望状态并装配 `nm-runtime`、管理监听/进程生命周期，**不得包含任何业务逻辑/实体/仓储/服务/管线/协议适配**。分离式部署时 `apps/console` 只装 `nm-console`、`apps/gateway` 装 `nm-runtime`；单应用部署时仅部署 `apps/console` 并同时装配 `nm-runtime`，由 Console 对外提供 `/api/d/**` 与 `/v1/**`（不需要 gateway）。当前第一阶段暂由过渡壳 `apps/shell` 单进程装配 `nm-console` 用于原型开发；进入目标阶段后迁移并移除过渡壳。
 
 ### 2.1 官方插件目录 `plugins/` 规范
 
@@ -63,6 +63,15 @@ nexmux/
 - **工程结构**（每个插件一致）：`package.json`、`nexmux.plugin.ts`（`defineNexmuxPlugin`）、`src/server/*`、`src/client/*`（如有页面/组件）、`test/`；构建时由 `nexmux-plugin build` 生成 `extension.yaml`、`pactor.module.json`（如有前端）、`resource-catalog.yaml`、`dist/` 与 `dist-module/`。
 - **workspace/打包**：根 `pnpm-workspace.yaml` 纳入 `plugins/*/*` 便于统一安装/构建/测试；发布/安装可独立打包为扩展 tgz 或发布 npm 包；默认集成在应用部署的扩展期望状态（`config/extensions.admin.yaml` / 目标 runtime 配置）中声明，安装后需配置/授权的插件初始状态为 `NEEDS_CONFIG`/`NEEDS_AUTH`。
 - **与第三方插件一致**：官方插件不得绕过鉴权/审计/计费/指标规范；可被用户停用/卸载（按扩展生命周期）。
+
+### 2.2 `nm-runtime` 双挂载与部署形态
+
+- **Runtime 包完整性**：`packages/nm-runtime` 拥有全部运行时能力：`/v1/**` 外部接口、协议适配、路由/策略执行、鉴权/限流/熔断、计费、遥测、配置快照、清理/聚合任务、插件 registry 等；不依赖 `nm-console`、`apps/*` 或页面框架。
+- **`apps/gateway` 超轻量壳**：只包含进程入口、配置加载、扩展期望状态/装配 `nm-runtime`、HTTP 监听端口与启动/退出编排；不写业务逻辑、不定义端点实现/协议/管线/实体/仓储/服务/任务，所有功能调用/装配 `nm-runtime` 公开入口。
+- **双挂载**：`nm-runtime` 作为可组合的 Cordis Component/Preset 同时支持被 `apps/gateway` 与 `apps/console` 装配。Console 单应用模式下，`apps/console` 同时装配 `nm-console` 与 `nm-runtime`，同一个应用/进程对外提供 `/api/d/**` 与 `/v1/**`（及 `/metrics`、`/healthz`、`/readyz`）；不部署 `apps/gateway` 时运行时能力完全一致，使用同一实现、契约与测试。
+- **依赖与通信**：`nm-runtime` 不 import `nm-console`；内嵌时通过 `nm-core` 契约/快照源抽象交互（进程内快照源或 Console 内部快照接口），配置快照仍以 `snapshotHash` 为一致性依据；`nm-console` 也不 import `nm-runtime`，应用组合根可同时依赖两者完成装配。
+- **扩展/插件 targets**：`nm-runtime` 的 `extension.yaml` targets 需覆盖可挂载应用（如 `admin` 与 `gateway`，或 `shared` 视框架 target 定义）；官方/第三方插件声明 targets 时需确保在两种部署形态均可加载（如 `admin`、`gateway` 或 `shared`）。
+- **启动/端口/配置**：两种形态使用相同的 runtime 配置（监听端口、`/v1/**` 路径、快照源、`liveMonitorMode` 等可由应用配置注入）；Console 内嵌时同一应用需区分管理端口/路由与外部 runtime 访问策略（管理 `/api/d/**` 不对公网暴露，`/v1/**` 按部署对外或经网关暴露），通过路由前缀与外层网络/Ingress 策略隔离。
 
 ## 3. `nm-core` 包结构
 
@@ -173,13 +182,13 @@ packages/nm-console/
 ```text
 packages/nm-runtime/
 ├── package.json
-├── extension.yaml                        # 目标：id=nexmux.runtime、targets=[standalone/shared]（或 runtime）
+├── extension.yaml                        # 目标：id=nexmux.runtime、targets=[admin, gateway] 或 shared（可同时被 console/gateway 挂载）
 ├── src/
 │   ├── contributions.ts
-│   ├── component.ts                      # Runtime 扩展入口：装配 GatewayServer、SnapshotRuntime、PolicyEngine、Telemetry
+│   ├── component.ts                      # Runtime 扩展入口：装配 GatewayServer、SnapshotRuntime、PolicyEngine、Telemetry（可被 gateway 或 console 组合根加载）
 │   ├── snapshot/
 │   │   ├── snapshot-runtime.ts           # 内存只读 ConfigSnapshot + snapshotHash 条件拉取/原子切换
-│   │   ├── snapshot-source.ts            # 从 Console 内部快照接口条件拉取（ETag=snapshotHash）+ 事件唤醒/定时刷新；不直连配置表
+│   │   ├── snapshot-source.ts            # 快照源抽象：分离部署经 Console 内部快照接口（ETag=snapshotHash）条件拉取；console 同进程内嵌时用进程内快照源适配器；不直连配置表
 │   │   └── snapshot-types.ts
 │   ├── gateway/
 │   │   ├── http/                         # Fastify 路由：/v1/chat/completions、/v1/responses、/v1/models、/metrics、/healthz、/readyz
@@ -270,7 +279,8 @@ packages/plugin-sdk/
 | `nm-core` | `@comlino/*`（base/service 类型）、MikroORM、decimal.js、Zod | Fastify、React、Pactor、`nm-console`、`nm-runtime` |
 | `nm-console` | `nm-core`、`@comlino/*`、Pactor 客户端、Zod、decimal.js（如需） | `nm-runtime`、Pactor 服务端内部实现、Node API 泄漏到 client |
 | `nm-runtime` | `nm-core`、`@comlino/*`、Fastify、Undici、Cockatiel、rate-limiter-flexible、P-Queue、eventsource-parser、prom-client、hdr-histogram-js、pino、decimal.js、systeminformation、Croner | `nm-console`、Pactor/React、页面 DSL |
-| `apps/console` / `apps/gateway`（目标应用；当前过渡壳 `apps/shell` 同约束） | 上述包、Comlino 运行时、Pactor Host（仅 console） | 业务领域逻辑、直接写业务 SQL |
+| `apps/console`（管理面应用，可内嵌 runtime） | `nm-console`、`nm-core`、可按配置装配 `nm-runtime`、Comlino 运行时、Pactor Host、`plugin-sdk` | 业务领域逻辑、运行时管线/协议/任务实现、直接写业务 SQL |
+| `apps/gateway`（超轻量数据面壳） | `nm-runtime`、`nm-core`、Comlino 运行时 | 业务逻辑、实体/仓储/服务/端点实现、网关管线/协议适配/计费/遥测/任务等任何 runtime 实现；不得直接写业务 SQL |
 | `plugin-sdk` | `nm-core` 公开插件契约、Zod、Comlino/Pactor 公开类型（构建期） | `nm-console`/`nm-runtime` 内部实现、业务表/仓储 |
 | `nm-plugin-*` | `plugin-sdk`、`nm-core` 插件契约、Comlino 扩展 API | 其他插件内部实现、直接改核心服务私有状态 |
 
@@ -287,9 +297,9 @@ packages/plugin-sdk/
 | --- | --- | --- |
 | `nm-core` | 编译 JS + `.d.ts`（或 workspace TS 源码引用） | SQLite/MySQL 双引擎迁移随包发布目录；不打包页面 |
 | `nm-console` | `dist/server/*`、`dist-module/*`、`dist/nexmux.console-<ver>.tgz` | `pactor module build` 生成 dist-module 与 Manifest；Comlino pack 生成扩展 tgz |
-| `nm-runtime` | `dist/*`（如 `dist/contributions.js`、`dist/component.js`）、扩展 tgz | 目标 `nexmux.runtime` 扩展；`/v1/**` 入口由 `apps/gateway` 应用加载 |
-| `apps/console` | `dist/web`、`dist/server` | 管理面应用（Admin realm + Pactor host）；`vite build` + `tsc`，生产资源由服务端托管 |
-| `apps/gateway` | 服务端产物 + 可选管理静态资源 | 数据面应用；不暴露 Console 页面 |
+| `nm-runtime` | `dist/*`（如 `dist/contributions.js`、`dist/component.js`）、扩展 tgz | 目标 `nexmux.runtime` 扩展；包含全部运行时实现；`/v1/**` 入口可由 `apps/gateway` 或 `apps/console`（内嵌 runtime）加载 |
+| `apps/console` | `dist/web`、`dist/server` | 管理面应用（Admin realm + Pactor host）；单应用模式同时装配 `nm-runtime` 对外提供 `/v1/**`；`vite build` + `tsc`，生产资源由服务端托管 |
+| `apps/gateway` | 极简服务端产物（启动/装配壳） | 超轻量数据面壳，仅装配 `nm-runtime`+监听/进程配置；不含业务逻辑；不暴露 Console 页面 |
 
 ## 8. 第一阶段到目标结构的迁移映射
 
@@ -301,7 +311,7 @@ packages/plugin-sdk/
 | `packages/nm-console/src/server/<feature>/{domain,endpoint,mapper}` | 保留在 `nm-console`（端点/VO/Mapper）；领域逻辑下沉 `nm-core` | 端点→Service 调用，删除 mock mapper 逻辑 |
 | `nm-core/README.md` 占位 | 完整领域核心包 | 按第 3 节结构建设，先实体/迁移/仓储/服务，再快照/插件契约 |
 | `nm-runtime/README.md` 占位 | 完整数据面包 | 按第 5 节建设，先 `/v1/**` 管线与协议适配，再策略/遥测/插件 |
-| `apps/shell` 过渡壳 | 不进入目标结构；拆为 `apps/console` + `apps/gateway` 后移除 | 迁移装配根、页面、配置/扩展 desired state 与部署入口；目标不设 shell 壳 |
+| `apps/shell` 过渡壳 | 不进入目标结构；拆为 `apps/console`（管理面+可选内嵌 runtime）与 `apps/gateway`（超轻量 runtime 壳）后移除 | 迁移装配根、页面、配置/扩展 desired state 与部署入口；所有运行逻辑归位 `nm-runtime`；目标不设 shell 壳 |
 
 ## 9. 关联文档
 

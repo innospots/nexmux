@@ -16,7 +16,7 @@
 | --- | --- | --- | --- |
 | 01 | [整体架构设计](./01-overall-architecture.md) | 架构与技术方案 | 运行面划分、`nm-core` / `nm-console` / `nm-runtime` / `apps/*` 关系、配置快照与发布、部署拓扑、核心链路、故障隔离、阶段演进 |
 | 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 务实建模原则（表数量可控/单表不过宽）、14 张业务表清单与 `nm_price_book` 关联/使用说明（`nm_provider_model` 即供应商模型目录、按 `model_family` 的只读 ModelCatalog、`nm_price_book`（`price_domain` + COST/SELL 价格方案）、路由内成员直连 `providerModelId`、客户端主数据+配置+Key、请求日志聚合 JSON + `detail_ref_json` 明细来源引用、正文明细不落库（Runtime 本地明细日志）、框架 Settings 复用；业务命名主键/`varchar(32)`/2 的幂长度等 Comlino 库表规范；含 `nm_plugin_instance`）、合并后的字段/索引/状态机、JSON 结构、SQLite/MySQL 双引擎迁移；登录日志/操作审计/用户角色权限/设置复用 Comlino 基础框架不建表 |
-| 03 | [模块划分与包结构](./03-module-and-package-structure.md) | 模块与包结构 | workspace 布局、feature-first 目录、各包职责与依赖方向、`plugin-sdk` 包、模块边界与导入规则、构建产物 |
+| 03 | [模块划分与包结构](./03-module-and-package-structure.md) | 模块与包结构 | workspace 布局、feature-first 目录、各包职责与依赖方向、`nm-runtime` 双挂载（gateway 超轻量壳 / console 单应用内嵌 runtime）、`plugin-sdk` 包、模块边界与导入规则、构建产物 |
 | 04 | [接口与契约设计](./04-api-and-interface-design.md) | 接口设计 | 管理面 `/api/d/**` 与数据面 `/v1/**`、统一响应/错误码、DTO 与 Zod Schema、分页/幂等/并发控制、SSE 流式协议、插件配置/授权/工具/页面接口、OpenAPI 与页面契约 |
 | 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | Comlino Extension / Cordis Component / Pactor Module；`plugins/` 官方插件目录（providers/tools/monitors/middleware）；核心包零内置可选能力——工具/技能/提示词/搜索/MCP 全部以 `plugins/tools/*` 独立插件提供，移除插件不影响系统运行；系统初始不预置供应商，默认供应商插件 `default-providers` 在一个插件内提供多个常用供应商模板/适配器（`ProviderTemplate`/`ProviderAdapter`）；四类插件统一基础机制与差异实现；页面作为任意插件可选通用能力；`@nexmux/plugin-sdk` 封装/安装后 setup 表单与 OAuth/API Key 授权；NPM/Git 安装；示例插件拆分 |
 | 06 | [监控体系设计](./06-monitoring-design.md) | 监控设计 | 指标体系（prom-client + HdrHistogramJS）、Trace、实时路由监控、Prometheus 拉取、看板查询、告警与健康检查 |
@@ -94,7 +94,7 @@
 | 第二阶段 | 领域核心与运行时真实化 | `nm-core` 实体/仓储/服务/迁移；`nm-console` 接真实数据库与 IAM；`nm-runtime` 实现 `/v1/**`、协议适配、路由引擎、配置快照 | 01 / 02 / 03 / 04 / 09 / 10 / 11 |
 | 第三阶段 | 监控、日志与计费完善 | 请求日志/尝试/决策/计费落库；Prometheus/实时看板；成本核算；告警；清理任务 | 06 / 07 / 08 / 11 |
 | 第四阶段 | 插件体系落地 | `plugins/` 官方插件目录（默认供应商/搜索/MCP/Prompt 技能等）；`@nexmux/plugin-sdk` 与 registry；四类插件（供应商含订阅授权、工具/技能/提示词/MCP、监控、中间件）+ 任意插件可选页面贡献；setup 配置与 OAuth/API Key 授权、插件中心；NPM/Git 安装；诊断与配置注入；移除全部插件核心仍可运行 | 05 / 03 / 04 / 12 |
-| 第五阶段 | 生产化与两应用 | 落地 `apps/console` 与 `apps/gateway` 两个应用（移除过渡 `apps/shell`，不设 shell 壳）；多实例无状态扩展；共享限流/配额存储；性能压测与故障演练 | 01 / 06 / 11 / 12 |
+| 第五阶段 | 生产化与多形态应用 | 落地 `apps/console` 与 `apps/gateway` 应用（移除过渡 `apps/shell`，不设 shell 壳）；`nm-runtime` 同时支持 gateway 独立数据面与 console 单应用内嵌（不部署 gateway 也可提供 `/v1/**`）；多实例无状态扩展；共享限流/配额存储；性能压测与故障演练 | 01 / 03 / 06 / 11 / 12 |
 
 
 ## 6. 核心术语
@@ -104,7 +104,7 @@
 | Console（管理面） | 管理控制台与 `/api/d/**` 管理 API，基于 Comlino Admin realm，负责配置、权限、审计、观测查询 |
 | Runtime / Gateway（数据面） | 对外 `/v1/**` 模型网关；读取配置快照，执行鉴权/路由/限流/熔断/协议适配/计费采集 |
 | Snapshot（配置快照） | `nm-core` 从配置表与框架 Settings 生成的不可变配置视图（供应商、供应商模型、价格方案、路由、网关、策略、密钥引用等），以内容 hash `snapshotHash` 标识 |
-| Console / Gateway 两应用（目标） | 目标部署的两个运行单元：`apps/console`（管理面）与 `apps/gateway`（数据面）；不设 shell 壳；第一阶段暂由过渡 `apps/shell` 统一装配，目标阶段移除 |
+| Console / Gateway 两应用（目标） | 目标应用：`apps/console`（管理面，可选内嵌 `nm-runtime`）与 `apps/gateway`（超轻量数据面壳，仅装配 `nm-runtime`）；`nm-runtime` 包含全部运行时逻辑，可挂在两个应用中；不部署 gateway 时 console 单应用对外提供 `/api/d/**` 与 `/v1/**`；不设 shell 壳 |
 | 扩展（Extension） | Comlino 不可变制品（tgz + lock），包含后端 Cordis Component、前端 Pactor Module、资源与配置声明 |
 | 插件（Plugin） | 在扩展内或独立扩展中通过 Cordis 服务注册到 `nm-core` 契约扩展点（provider-adapter、gateway-middleware 等） |
 | Observer | 请求完成后接收用量/成本/耗时事件的插件扩展点（异步、不可修改响应） |

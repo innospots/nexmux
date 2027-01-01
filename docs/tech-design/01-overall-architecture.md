@@ -19,6 +19,7 @@
 6. 提供明确的阶段落地路径：第一阶段页面 + Mock → 领域核心与运行时真实化 → 监控/日志/计费 → 插件体系 → 生产化 Console/Gateway 两应用（无 shell 壳）。
 7. **默认供应商库插件化、系统初始不预置供应商**：全新安装的 `nm_provider*` 表为空（迁移/启动不 seeding）；市面常用模型供应商定义由官方默认供应商插件 `plugins/providers/default-providers/` 以插件形式提供，**一个插件可包含多个供应商模板（`ProviderTemplate`）与所需适配器**，不按供应商逐个拆插件；用户从模板创建后才产生供应商实例。
 8. **常用工具/技能/提示词/MCP 全部插件化、核心包零内置**：搜索、MCP 接入、常用工具、Prompt 技能等均以 tool-skill 类型插件放仓库 `plugins/tools/`（示例：`plugins/tools/web-search/`、`plugins/tools/mcp-connector/`、`plugins/tools/prompt-skills/`，实际官方插件按价值确定），不在 `nm-core`/`nm-console`/`nm-runtime` 等 package 中定义具体实现或配置；核心只保留插件契约、registry、调用入口与通用页面容器。**插件类型仍按扩展机制分为四类，MCP 不是独立类型（是工具/技能类插件的接入协议），搜索是工具插件，PromptSkill 是工具/技能类下的提示词能力形态**；不要按外部服务或单条提示词机械拆包。插件内定义按文件拆分（一工具/一技能/一提示词一文件，配置按能力拆文件，入口只聚合）；停用/移除 `plugins/` 下所有插件后系统仍可正常启动、配置、路由与基础调用，只是对应增强能力为空。
+9. **Runtime 完整能力可嵌入双应用**：所有运行时逻辑与功能（`/v1/**` 接口、协议适配、路由/策略、鉴权/限流、计费、遥测、快照、任务、插件 registry 等）全部实现于 `packages/nm-runtime`；`apps/gateway` 只是超轻量的启动/装配壳（组合根+配置+监听，不写业务逻辑）。`nm-runtime` 可同时装配进 `apps/gateway` 与 `apps/console`：不部署 gateway 时，`apps/console` 挂载 runtime 后即可对外提供完整的 `/v1/**` 运行时 API（单应用部署模式），与独立 gateway 部署功能一致。
 
 ### 1.2 非目标（本设计不展开实现）
 
@@ -39,7 +40,7 @@ flowchart TB
     P3[用户 / 角色 / 日志 / 外观 / 服务设置]
   end
 
-  subgraph CP["管理面 apps/console（Comlino Admin realm）"]
+  subgraph CP["管理面 apps/console（Comlino Admin realm；可选内嵌 nm-runtime 对外提供 /v1/**）"]
     CAPI["/api/d/** · ApiRegistry"]
     CAUTH["Comlino Identity / IAM / Resource / Audit"]
     CSVC["nm-console feature services"]
@@ -53,7 +54,7 @@ flowchart TB
     BILL["计费 / 用量 / 价格核算（decimal.js）"]
   end
 
-  subgraph DP["数据面 apps/gateway（Runtime · /v1/**）"]
+  subgraph DP["数据面 apps/gateway（超轻量壳：仅装配 nm-runtime · /v1/**）"]
     AUTH["AppKey 鉴权 / 配额 / 限流"]
     ROUTE["路由引擎（规则 + 策略）"]
     POLICY["Cockatiel 熔断/重试/超时 + P-Queue 并发队列"]
@@ -98,12 +99,12 @@ flowchart TB
 
 | 运行面 | 目标应用（目标态） | 当前阶段 | 职责 | 依赖包 |
 | --- | --- | --- | --- | --- |
-| 管理面 Console | `apps/console`（Comlino Admin realm） | 当前第一阶段由过渡壳 `apps/shell` 承载 | 页面 DSL/静态资源 hosting、`/api/d/**` 管理 API、登录/IAM/审计（复用框架）、插件页面/插槽注册、调用 Runtime 快照构建 | `nm-console`、`nm-core`、`plugin-sdk`（插件） |
-| 数据面 Gateway | `apps/gateway`（standalone / runtime realm） | 当前第一阶段由过渡壳 `apps/shell` 同时装配（占位） | `/v1/**` 模型调用、流式转发、路由执行、限流熔断、实时指标/流水、插件工具/中间件/监控执行 | `nm-runtime`、`nm-core` |
+| 管理面 Console | `apps/console`（Comlino Admin realm） | 当前第一阶段由过渡壳 `apps/shell` 承载 | 页面 DSL/静态资源 hosting、`/api/d/**` 管理 API、登录/IAM/审计（复用框架）、插件页面/插槽注册、调用 Runtime 快照构建；**可选挂载 `nm-runtime`（单应用部署时不部署 gateway，同时对外提供 `/v1/**`/`/metrics`）** | `nm-console`、`nm-core`、`plugin-sdk`（插件）、可选 `nm-runtime` |
+| 数据面 Gateway | `apps/gateway`（超轻量壳） | 当前第一阶段由过渡壳 `apps/shell` 同时装配（占位） | **仅组合根/启动壳**：加载配置、扩展期望状态与装配 `nm-runtime`、管理监听/进程生命周期；不写业务逻辑（`/v1/**`、路由、协议适配、限流、计费、遥测、插件执行等全部在 `nm-runtime`） | `nm-runtime`、`nm-core` |
 | 领域核心 | `packages/nm-core`（库包，无 HTTP/UI） | 当前仅 README 占位 | 实体/仓储接口/服务/领域模型/插件契约/快照/计费/迁移 | `@comlino/*`（类型与基础库） |
 | 插件 SDK/官方插件/第三方插件 | `packages/plugin-sdk`、`plugins/*/*`、`packages/nm-plugin-*` | 未创建 | `@nexmux/plugin-sdk`（代码定义、配置/授权、页面/插槽、构建/CLI、npm/git 安装）；`plugins/` 按 providers/tools/monitors/middleware 放官方可选插件（页面由任意插件按需声明）；其中 `plugins/providers/default-providers/` 为官方默认供应商插件（单插件多供应商模板/适配器），`plugins/tools/` 放搜索/MCP/提示词/常用工具插件；核心 packages 只保留契约/registry/调用入口，不内置具体工具/技能/提示词/MCP/搜索实现；第三方插件同机制交付 | `nm-core` 契约、`plugin-sdk` |
 
-> **目标阶段只有 `apps/console` 与 `apps/gateway` 两个应用，不设 `apps/shell` 壳**：过渡时业务包代码不搬动，仅将当前 `apps/shell` 中装配的 `nm-console` 与 `nm-runtime` 组件分别装入两个应用组合根，并替换各自配置/入口，随后移除过渡壳。当前阶段禁止在 `apps/shell` 中写业务逻辑。
+> **目标阶段应用只保留 `apps/console` 与 `apps/gateway`（不设 `apps/shell` 壳）**：`nm-runtime` 是完整、可独立装配的运行时包，可同时挂载在 `apps/gateway` 与 `apps/console`；`apps/gateway` 只是超轻量的启动/装配壳，所有运行时逻辑都在 `packages/nm-runtime`。使用方式有两种：① 分离式（`apps/console` + `apps/gateway` 独立部署/伸缩）；② 单应用内嵌式（只部署 `apps/console`，在同一应用/进程内装配 `nm-runtime`，对外同时提供 `/api/d/**` 与 `/v1/**`，不部署 gateway 功能仍完整）。过渡时业务包代码不搬动，仅替换组合根与配置/入口，随后移除过渡壳；当前阶段禁止在 `apps/shell` 中写业务逻辑。
 
 ### 2.3 域边界
 
@@ -239,7 +240,8 @@ interface ConfigSnapshot {
 
 | 环境 | 形态 | 说明 |
 | --- | --- | --- |
-| 本地开发/测试 | 当前第一阶段：单进程过渡壳 `apps/shell`（Vite middleware + Fastify + SQLite 嵌入式数据库/Mock）；目标：`apps/console` + `apps/gateway` 两应用 | 开发测试环境统一使用嵌入式 SQLite（文件/内存）；当前第一阶段为 SQLite 基线 + Mock，便于调试 |
+| 本地开发/测试 | 当前第一阶段：单进程过渡壳 `apps/shell`（Vite middleware + Fastify + SQLite 嵌入式数据库/Mock）；目标：`apps/console` + `apps/gateway`（或仅 `apps/console` 内嵌 runtime 单应用） | 开发测试环境统一使用嵌入式 SQLite（文件/内存）；当前第一阶段为 SQLite 基线 + Mock，便于调试 |
+| 单应用（runtime 内嵌） | `apps/console` 单副本（内嵌 `nm-runtime`，不部署 `apps/gateway`） | 同一应用/进程对外提供管理 API/页面与完整运行时 API `/v1/**`、`/metrics`；所有运行逻辑仍来自 `nm-runtime`；适合单节点/小规模/自托管部署；内存实时监控可用 `MEMORY_FIRST`，基础设施复用同一数据库与进程配置 |
 | 生产最小部署 | `console` 1~N 副本 + `gateway` 1~N 副本 + MySQL | 正式环境数据库统一使用 MySQL；管理面无状态（session 存共享存储），网关无状态（配置快照内存，指标/日志外发） |
 | 多实例网关 | 多 gateway 副本 + 共享 MySQL + 可选 Redis | 限流/配额可用 Redis 共享（实时监控不使用 Redis）；配置快照按 `snapshotHash` 条件拉取刷新；设置 `liveMonitorMode=DATABASE_ONLY`，实时监控/流水由 Console 直接查询共享 `nm_request_log` 聚合（进程内短 TTL 缓存/只读副本可选） |
 
@@ -270,7 +272,8 @@ interface ConfigSnapshot {
 
 | 决策 | 选择 | 理由 | 代价/约束 |
 | --- | --- | --- | --- |
-| 演进形态 | 模块化单体 + Console/Gateway 两应用（方案 A，目标不设 shell 壳） | 当前团队规模与阶段匹配；管理面与数据面边界清晰；两个应用独立部署 | 需严格包边界与快照一致性；当前过渡 `apps/shell` 仅用于第一阶段并在目标阶段移除 |
+| 演进形态 | 模块化单体 + Console/Gateway 应用（方案 A，目标不设 shell 壳）；`nm-runtime` 可嵌入两个应用 | 当前团队规模与阶段匹配；管理面与数据面边界清晰；可分离部署也可 console 单应用内嵌 runtime（无 gateway 也能完整提供 `/v1/**`） | 需严格包边界与快照一致性；`nm-runtime` 不得依赖 `nm-console`/应用壳；当前过渡 `apps/shell` 仅用于第一阶段并在目标阶段移除 |
+| 运行时装配 | `nm-runtime` 包含全部运行时逻辑，作为可装配组件/preset 同时支持 `apps/gateway`（独立数据面）与 `apps/console`（单应用内嵌）；`apps/gateway` 仅超轻量启动/组合壳 | 业务能力不散落在应用壳；一套运行时实现/测试覆盖两种部署形态；Console 不部署 gateway 时可对外完整提供运行时 API | 应用需支持按配置选择是否装配 runtime；内嵌模式快照源/生命周期需与 Console 进程协调（进程内快照源或内部接口） |
 | 配置一致性 | 版本化不可变快照 + `snapshotHash` 条件轮询/事件 | 热路径零 DB 查询；原子切换；不设 `config_revision` 表，避免全局修订号与并发写编号瓶颈 | 需要确定性 SnapshotBuilder、缓存失效与差异诊断能力 |
 | 前后端边界 | Pactor 页面 DSL + 管理 API；Runtime 独立 `/v1/**` | 遵循基础框架；管理页面与运行时隔离 | 两套 API 契约需分别维护与测试 |
 | 插件模型 | Comlino Extension + Cordis Service/契约 registry | 复用生态，受信进程内，统一生命周期 | 插件无法强沙箱隔离，需要超时/熔断/审计 |
@@ -290,7 +293,7 @@ interface ConfigSnapshot {
 | 第二阶段 | `nm-core` 实体/仓储/迁移；`nm-console` 接 DB + 复用 Comlino IAM/Audit/LoginAudit；`nm-runtime` `/v1/**` + snapshot + 协议适配 + 路由引擎；`nm-core` 插件契约/Tool/Page 贡献基础类型 | `/v1/chat/completions` 非流式/流式闭环；配置发布/回滚/快照刷新通过；SQLite(开发)+MySQL(生产) 双引擎迁移测试；框架 IAM/Audit 页面接通 |
 | 第三阶段 | RequestLog（含 trace/cost/meta JSON 与明细来源引用）落库；FULL 时 Runtime 本地明细日志文件落盘与独立 `detail-log-cleanup` 清理任务（最大归档天数设置）；`nm_plugin_instance` 配置/授权状态；prom-client/HdrHistogram；实时看板；计费 Decimal；Croner 清理/聚合；`@nexmux/plugin-sdk` 与首批官方插件（含 `default-providers`：一个插件多供应商模板/适配器；`plugins/tools/*` 搜索/MCP/提示词/工具插件） | 每次调用可追溯；实时看板与历史区间一致；成本对账测试；初始无供应商、启用 default-providers 后模板列表可用/从模板创建供应商成功；示例插件（隐私搜索/脱敏中间件/监控）安装→配置/授权→READY 验收 |
 | 第四阶段 | 全类型插件（供应商含订阅授权、工具/技能/提示词、MCP、监控、中间件）完整生命周期；`plugins/` 官方插件集（默认供应商、搜索、MCP、Prompt 技能等）；任意插件的页面/插槽扩展；设置表单/授权（API Key/OAuth）/插件中心/诊断；NPM/Git 安装流程 | 四类插件与页面贡献各经示例验收；工具/技能/提示词/MCP 均来自插件；**清空 `plugins/` 核心仍可启动/配置/基础调用**；配置/授权/回滚/卸载可用；hook/工具超时/错误/隔离测试；插件失败不影响核心链路 |
-| 第五阶段 | 落地 `apps/console` + `apps/gateway` 两应用（移除过渡 `apps/shell`）；多实例共享限流/实时聚合；性能压测/故障演练；签名/lock 校验 | 两个应用独立部署；多实例一致性测试；压测基线满足目标（见 [模型调用方案](./09-model-invocation-design.md)），故障演练通过 |
+| 第五阶段 | 落地 `apps/console` + `apps/gateway` 应用（移除过渡 `apps/shell`）；验证 console 单应用内嵌 runtime（不部署 gateway）完整提供 `/v1/**`；多实例共享限流/监控查询优化；性能压测/故障演练；签名/lock 校验 | 分离式与 console-only 单应用两种部署均通过同一套 `/v1/**` 契约/集成测试；`apps/gateway` 仅组合壳无业务逻辑；多实例一致性测试；压测基线满足目标（见 [模型调用方案](./09-model-invocation-design.md)），故障演练通过 |
 
 ## 9. 关联文档
 

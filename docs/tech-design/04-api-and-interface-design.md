@@ -13,9 +13,11 @@
 | 分区 | 前缀 | 调用方 | 说明 |
 | --- | --- | --- | --- |
 | 管理面 API（Console API） | `/api/d/**`（保持现有页面契约路径） | 管理控制台（Comlino Admin 会话）、内部调用 | CRUD、查询、配置发布、观测查询、I/O（SSE/长轮询） |
-| 数据面 API（Gateway API） | `/v1/**` | 外部应用（AppKey） | OpenAI/Responses/Anthropic 兼容协议、`/v1/models` |
+| 数据面 API（Gateway API） | `/v1/**` | 外部应用（AppKey） | OpenAI/Responses/Anthropic 兼容协议、`/v1/models`；由 `nm-runtime` 提供，可通过 `apps/gateway` 或 `apps/console`（单应用内嵌 runtime）对外暴露，路径/契约完全一致 |
 | 内部/运维接口 | `/healthz`、`/readyz`、`/metrics`、`/internal/config/snapshot` | 运维/K8s/Prometheus、Runtime | 仅内网/service 身份访问；不对外暴露；快照接口按 `snapshotHash` 条件返回（ETag/If-None-Match） |
 | IAM 复用接口 | `/api/iam/users`、`/api/iam/roles`、`/api/iam/roles/options` 等 | 控制台用户/角色页面 | 复用 Comlino Admin IAM 能力（用户/角色/绑定/选项），Nexmux 不重复造账号接口 |
+
+> **运行时 API 双挂载**：`/v1/**`（以及 `/metrics`、`/healthz`、`/readyz`）由 `nm-runtime` 组件提供；`apps/gateway` 只是超轻量壳，`apps/console` 也可在同一应用内装配 `nm-runtime`（单应用部署，不部署 gateway），两者使用同一实现与同一 API 契约。Console 单应用形态下 `/api/d/**` 仍按管理面访问策略保护，`/v1/**` 作为外部运行时接口按网关鉴权（AppKey/限流/配额）工作，部署层按路径/端口/Ingress 规则隔离管理面与数据面访问。
 
 ### 1.2 通用 HTTP 约定
 
@@ -215,6 +217,8 @@
 > 不设 `config_revision` 表/全局修订号：快照身份是内容 hash；条件请求（ETag/If-None-Match）避免重复传输，Runtime 轮询/事件唤醒后用 hash 判断是否原子切换。
 
 ## 3. 数据面接口设计（`/v1/**`）
+
+> 以下接口由 `nm-runtime` 实现；可在 `apps/gateway` 独立数据面或 `apps/console` 内嵌 runtime 中对外提供，协议兼容、错误码、流式行为、鉴权/限流/计费/观测完全一致；不因部署形态不同出现两套实现。契约/测试需覆盖两种挂载形态（同一套用例）。
 
 ### 3.1 鉴权与请求头
 

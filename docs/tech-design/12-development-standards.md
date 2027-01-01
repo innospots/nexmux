@@ -32,7 +32,7 @@
 - TypeScript strict ESM；Node 22 LTS；pnpm workspace（`catalog:` 统一版本）；相对导入带 `.js` 后缀。
 - 后端：Comlino（Cordis、Fastify、ApiRegistry、MikroORM）、Zod；前端：Pactor（DSL、Module、Navigation）。
 - 不拷贝/fork Comlino/Pactor 源码；框架依赖以发布版本接入；不引入额外包管理器/运行时（Bun 等）。
-- `nm-console` 与 `nm-runtime` 互不依赖；`nm-core` 不依赖 HTTP/UI；目标阶段 `apps/*` 只包含 `apps/console` 与 `apps/gateway` 两个应用组合根（不设 `apps/shell` 壳；当前第一阶段 `apps/shell` 为待移除过渡壳）。
+- `nm-console` 与 `nm-runtime` 互不依赖；`nm-core` 不依赖 HTTP/UI；目标阶段 `apps/*` 只包含 `apps/console` 与 `apps/gateway` 两个应用组合根（不设 `apps/shell` 壳；当前第一阶段 `apps/shell` 为待移除过渡壳）。**运行时全部逻辑/功能在 `packages/nm-runtime`**；`apps/gateway` 只是超轻量启动/装配壳，不得含业务逻辑；`nm-runtime` 可同时装配进 `apps/gateway` 与 `apps/console`，不部署 gateway 时 console 内嵌 runtime 对外提供完整 `/v1/**` 能力，两种部署形态共用同一实现与契约测试。
 - 新增依赖需说明用途/体积/维护状态/版本锁定；优先使用本设计指定的运行库（Pino、prom-client、HdrHistogramJS、Cockatiel、Croner、Undici、P-Queue、rate-limiter-flexible、eventsource-parser、systeminformation、decimal.js、Zod）。
 
 ### 2.1 常用命令（当前仓库）
@@ -107,7 +107,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 - 三类边界：Contribution（启动前纯声明，无副作用）/ Component（`apply(ctx)` 创建服务、注册端点、持有清理）/ Extension（`extension.yaml` 打包、targets、依赖、入口）。
 - `inject` 声明真实 Cordis 服务键；`provides`/`ctx.provide` 发布服务；启动失败传播；定时器/监听器/连接必须在 disposer 清理。
-- 每个 feature 有 `component.ts`；包级只做组合（`nm-console` 为 `src/server/component.ts`；`nm-runtime` 仅服务端、不设 `src/server/`，为 `src/component.ts`）；不把业务逻辑写进 `apps/console`、`apps/gateway` 或当前过渡 `apps/shell` 等应用入口。
+- 每个 feature 有 `component.ts`；包级只做组合（`nm-console` 为 `src/server/component.ts`；`nm-runtime` 仅服务端、不设 `src/server/`，为 `src/component.ts`）；不把业务逻辑写进 `apps/console`、`apps/gateway` 或当前过渡 `apps/shell` 等应用入口。`apps/gateway` 只装配/启动 `nm-runtime` 与加载配置；`apps/console` 可在组合根按需装配 `nm-console` + `nm-runtime`（单应用模式），不得在应用内复制端点/管线/适配/计费等 runtime 实现。
 - `extension.yaml`、`package.json`、`pactor.module.json`、`resource-catalog.yaml` 四文件一致；改名同步 `comlino extension explain`；版本/ID/资源码前缀一致。
 - 扩展生命周期固定 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用；`apply` 只写 lock；不在线热装；启动不自动迁移。
 - 新功能需要被其他扩展消费时，只导出必要服务接口/模型/契约（保持公开 API 最小），消费者通过 `ctx.get(key)` 使用契约接口，不引用内部实现。
@@ -199,7 +199,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 ### 9.2 评审清单（PR / Review）
 
-- 边界：是否放在正确包/feature？是否引入禁止依赖（console↔runtime、core→HTTP/UI、client→server）？
+- 边界：是否放在正确包/feature？是否引入禁止依赖（console↔runtime、core→HTTP/UI、client→server）？runtime 功能是否全部在 `nm-runtime`、`apps/gateway` 是否保持超轻量壳？`nm-runtime` 双挂载（gateway / console）是否都可装配且契约测试覆盖？
 - 粒度：新增/改动文件是否满足 3.1 阈值（单文件 ≤ 300 行、单方法 ≤ 50 行、一文件一实现类/一路由）？Service/Repository/Endpoint 是否按能力拆分，而非一个大文件堆多个实现类/定义类？是否存在超长方法、过多方法或 `utils.ts` 大杂烩？
 - 架构：是否以 Cordis component/extension 方式接入？端点是否走 ApiRegistry 并声明 access/schema/resource？配置变更是否提交审计并正确触发快照失效/刷新？
 - 数据：实体/索引/迁移 SQLite/MySQL 双引擎？事务/并发/幂等？查询是否走索引/避免 N+1？大表/分区/清理？
@@ -233,7 +233,7 @@ pnpm exec comlino extension explain packages/nm-console
 | 第二阶段 | 建 `nm-core` 完整骨架（实体/迁移/仓储/服务/契约）；`nm-console` 端点接真实 Service/IAM；`nm-runtime` 网关骨架；严格按 feature-first/分层规范与 3.1 最小模块原则（Service/Repository 按能力拆分）；接入 ESLint 文件粒度门禁；权限矩阵与迁移测试；开始替换 mock |
 | 第三阶段 | 计费/监控/日志/清理/告警按 06/07/08/11 落地；性能基线与测试；SQLite/MySQL 双引擎迁移与 SQL 审查；运行库接入（Pino/prom-client/Cockatiel 等） |
 | 第四阶段 | 扩展/插件规范与示例插件；插件配置注入/诊断；权限/安全评审；第三方扩展接入流程 |
-| 第五阶段 | 落地 Console/Gateway 两应用并移除过渡 shell；部署规范/灰度回滚/容量与故障演练；生产签名/lock 校验；运维手册与安全合规检查；发布门禁 |
+| 第五阶段 | 落地 Console/Gateway 应用并移除过渡 shell；验证 `nm-runtime` 双挂载（gateway 独立数据面 + console 单应用内嵌 runtime 无 gateway）与部署规范/灰度回滚/容量与故障演练；生产签名/lock 校验；运维手册与安全合规检查；发布门禁 |
 
 ## 11. 关联文档
 

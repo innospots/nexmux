@@ -590,6 +590,22 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
       registryAvailable: true,
       adapters: expect.arrayContaining([expect.objectContaining({ id: 'azure-openai', active: true })])
     })
+    const pluginLock = await http.inject({ method: 'GET', url: '/api/d/plugins/lock', headers: adminHeaders })
+    expect(pluginLock.statusCode).toBe(200)
+    expect(unwrap<{ registryAvailable: boolean; verified: boolean; drift: unknown[] }>(pluginLock)).toMatchObject({
+      registryAvailable: true,
+      verified: true,
+      drift: []
+    })
+    // Local install sources outside the configured whitelist are rejected with a client error (no repo mutation).
+    const deniedInstall = await http.inject({
+      method: 'POST',
+      url: '/api/d/plugins/install',
+      headers: adminHeaders,
+      payload: { source: { type: 'local', path: '/etc' } }
+    })
+    expect(deniedInstall.statusCode).toBeGreaterThanOrEqual(400)
+    expect(deniedInstall.statusCode).toBeLessThan(500)
 
     const tools = await http.inject({ method: 'GET', url: '/api/d/tools', headers: adminHeaders })
     const toolBody = unwrap<{ items: Array<{ name: string; qualifiedName: string; kind: string }>; total: number }>(tools)
@@ -863,6 +879,18 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
       payload: { displayName: 'Denied', providerCode: 'denied', baseUrl: 'https://example.com/v1' }
     })
     expect(viewerCreate.statusCode).toBe(403)
+    // Plugin view/lock diagnostics are readable; plugin lifecycle mutations require plugin:manage.
+    expect((await http.inject({ method: 'GET', url: '/api/d/plugins', headers: viewerHeaders })).statusCode).toBe(200)
+    expect((await http.inject({ method: 'GET', url: '/api/d/plugins/lock', headers: viewerHeaders })).statusCode).toBe(200)
+    for (const request of [
+      { method: 'POST', url: '/api/d/plugins/install', payload: { source: { type: 'local', path: '/tmp/denied' } } },
+      { method: 'POST', url: '/api/d/plugins/demo-plugin/upgrade', payload: { source: { type: 'local', path: '/tmp/denied' } } },
+      { method: 'POST', url: '/api/d/plugins/demo-plugin/uninstall', payload: {} },
+      { method: 'POST', url: '/api/d/plugins/reload', payload: {} }
+    ]) {
+      const denied = await http.inject({ ...request, headers: viewerHeaders })
+      expect(denied.statusCode, `${request.method} ${request.url}`).toBe(403)
+    }
 
     const operatorRoleId = byCode.get('operator')!.id
     const operatorUser = await identity.register(

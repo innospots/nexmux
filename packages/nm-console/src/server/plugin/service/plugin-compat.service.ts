@@ -23,6 +23,18 @@ function mapRegistryError(error: unknown): never {
   if (candidate?.code === 'PLUGIN_AUTH_INVALID' || candidate?.code === 'PLUGIN_AUTH_UNSUPPORTED' || candidate?.code === 'PLUGIN_AUTH_FAILED') {
     throw new BusinessError(BusinessCodes.RULE_VIOLATION, { code: candidate.code, message: candidate.message })
   }
+  if (
+    candidate?.code === 'PLUGIN_INSTALL_SOURCE_INVALID' ||
+    candidate?.code === 'PLUGIN_INSTALL_MANIFEST_INVALID' ||
+    candidate?.code === 'PLUGIN_INSTALL_PATH_DENIED' ||
+    candidate?.code === 'PLUGIN_INSTALL_CONFLICT' ||
+    candidate?.code === 'PLUGIN_INSTALL_CONFIG' ||
+    candidate?.code === 'PLUGIN_ADAPTER_INVALID' ||
+    candidate?.code === 'PLUGIN_ADAPTER_FAILED' ||
+    candidate?.code === 'PLUGIN_ADAPTER_TIMEOUT'
+  ) {
+    throw new BusinessError(BusinessCodes.RULE_VIOLATION, { code: candidate.code, message: candidate.message })
+  }
   throw error instanceof Error ? error : new Error(String(error))
 }
 
@@ -106,6 +118,54 @@ export class PluginCompatService {
     const promptSkills = (registry?.promptSkills?.() ?? []).map((item) => ({ ...item, kind: 'promptSkill' }))
     const items = [...tools, ...promptSkills]
     return { items, total: items.length }
+  }
+
+  async installPlugin(rawBody: unknown): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.installPlugin === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    try {
+      return await registry.installPlugin(asRecord(rawBody))
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async upgradePlugin(pluginId: string, rawBody: unknown): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.upgradePlugin === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    try {
+      return await registry.upgradePlugin(pluginId, asRecord(rawBody))
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async uninstallPlugin(pluginId: string): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.uninstallPlugin === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    try {
+      return await registry.uninstallPlugin(pluginId)
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  async reloadPlugins(): Promise<unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.reloadPlugins === undefined) throw new NotFoundError(undefined, { registry: 'plugins' })
+    try {
+      return await registry.reloadPlugins()
+    } catch (error) {
+      mapRegistryError(error)
+    }
+  }
+
+  lockDiagnostics(): Record<string, unknown> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry?.lockDiagnostics === undefined) {
+      return { registryAvailable: false, verified: false, entries: [], drift: [] }
+    }
+    return { registryAvailable: true, ...registry.lockDiagnostics() }
   }
 
   async renderPromptSkill(name: string, rawBody: unknown): Promise<Record<string, unknown>> {

@@ -207,6 +207,11 @@
 | POST | `/api/d/plugins/:id/instances/:instanceKey/auth/poll` | 设备码/异步授权轮询 | 返回 pending/success/error；成功后保存 Token、状态 `READY`、记录账号/过期时间；超时/取消；限流轮询频率；资源 `nexmux.console.plugin:manage` |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/refresh` | 手动刷新授权 | 调用插件 `refresh`/`status`（供应商 `refreshCredential`/`quotaProbe`）更新 Token/订阅状态；过期/失败置 ERROR/提示重新授权；资源 `nexmux.console.plugin:manage` |
 | POST | `/api/d/plugins/:id/instances/:instanceKey/revoke` | 断开授权/吊销 | 调用插件 `revoke`（尽力）、清除/失效 Token、状态回 `NEEDS_AUTH`；写框架审计；资源 `nexmux.console.plugin:manage` |
+| GET | `/api/d/plugins/lock` | 插件 lock 漂移诊断 | 对比已加载插件实际 digest/version 与 `plugins.lock.yaml`，返回 `{ registryAvailable, verified, entries[{id, lockedDigest, actualDigest, status: MATCH|MISMATCH|MISSING|UNLOCKED}], drift[], lockError? }`；多节点制品不一致/缺失/未入锁时 `verified=false`；资源 `nexmux.console.plugin:view` |
+| POST | `/api/d/plugins/install` | 安装/升级插件 | body `{ source: { type: local|npm|git, path?/package+version?/url+ref+subdir? } }`（也接受扁平字段）；local 仅允许白名单根目录（`installRoots` 或 env `NEXMUX_PLUGIN_INSTALL_ROOTS`，默认 pluginsDir，realpath 越界拒绝）；npm 需精确 `x.y.z`，git 需固定 commit sha/版本 tag；制品复制到 `pluginsDir/.artifacts/<sha256>/` 内容寻址目录并更新 `plugins.lock.yaml`；当前进程不热替换已加载代码，`restartRequired=true`；写框架审计；资源 `nexmux.console.plugin:manage` |
+| POST | `/api/d/plugins/:id/upgrade` | 升级已安装插件 | 校验新制品 manifest.id 与被升级 id 一致；替换活动目录并保留 `.artifacts` 内容寻址副本，旧无引用制品清理；更新 lock；审计；资源 `nexmux.console.plugin:manage` |
+| POST | `/api/d/plugins/:id/uninstall` | 卸载插件 | 删除活动目录、清理未引用制品、更新 lock，并清理 `nm_plugin_instance` 中该插件全部实例配置/密钥/授权记录；审计；资源 `nexmux.console.plugin:manage` |
+| POST | `/api/d/plugins/reload` | 重载插件 | 重新扫描 `pluginsDir` 加载 lock 校验后的插件（对应 install/upgrade/uninstall 后重启/重载生效）；审计；资源 `nexmux.console.plugin:manage` |
 | GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、target/版本/digest 与节点一致性、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token；资源 `nexmux.console.plugin:view` |
 | GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、所属插件/目标；数据全部来自已启用插件注册表（核心不内置具体工具/技能/提示词/MCP 实现），无插件时为空；只读；资源 `nexmux.console.tool:view` |
 | POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/模型调试） | 按插件函数契约的 `inputSchema`/`outputSchema`（标准 Schema）校验、资源 `nexmux.console.tool:invoke`、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（模型调试 source=DEBUG；控制台工具调用 source=PLUGIN）与框架审计（敏感操作） |

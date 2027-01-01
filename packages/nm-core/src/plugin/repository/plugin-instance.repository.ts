@@ -6,9 +6,10 @@ import { PluginInstanceEntity } from '../domain/entity/plugin-instance.entity.js
 export class PluginInstanceRepository {
   private readonly repo: DataRepository<PluginInstanceEntity>
 
-  constructor(db: DatabaseService) {
+  constructor(db: DatabaseService, actorId?: string) {
     this.repo = db.globalRepository(PluginInstanceEntity, {
       idField: 'pluginInstanceId',
+      ...(actorId !== undefined ? { actorId } : {}),
       creatableFields: [
         'pluginId', 'pluginVersion', 'artifactDigest', 'instanceKey', 'displayName',
         'status', 'configJson', 'secretRefsJson', 'secretCipherJson', 'authJson',

@@ -227,8 +227,12 @@ describe('plugin instances', () => {
 
     const errored = await service.recordError('default-providers', 'manifest mismatch')
     expect(errored).toMatchObject({ status: 'ERROR', lastError: 'manifest mismatch' })
+    const disabled = await service.setStatus('default-providers', 'DISABLED', { actorId: 'ops-user' })
+    expect(disabled).toMatchObject({ status: 'DISABLED' })
+    const statusRows = (await core.db.raw.em.getConnection().execute('select status, updated_by from nm_plugin_instance')) as Array<Record<string, unknown>>
+    expect(statusRows).toEqual([expect.objectContaining({ status: 'DISABLED', updated_by: 'ops-user' })])
     expect(await service.list()).toHaveLength(1)
-    expect(await service.delete('default-providers')).toBe(true)
+    expect(await service.deleteByPlugin('default-providers')).toBe(1)
     expect(await service.get('default-providers')).toBeNull()
   })
 })

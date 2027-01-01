@@ -289,7 +289,8 @@ export class PluginHost {
         continue
       }
       try {
-        const imported = (await import(pathToFileURL(entryPath).href)) as Record<string, unknown>
+        // Digest query busts Node's ESM module cache when an artifact is upgraded/reloaded in-process.
+        const imported = (await import(`${pathToFileURL(entryPath).href}?v=${encodeURIComponent(digest)}`)) as Record<string, unknown>
         entry.module = normalizeModule(imported)
         entry.data = await this.loadDataFiles(entry)
         await this.hydrateEntry(entry)
@@ -440,6 +441,87 @@ export class PluginHost {
       pluginId: target.entry.manifest.id,
       text,
       variables: input
+    }
+  }
+
+  /** Compare discovered plugin artifacts against plugins.lock.yaml for multi-node drift detection. */
+  lockDiagnostics(): {
+    lockFile: string | null
+    verifyLock: boolean
+    lockError?: string
+    verified: boolean
+    entries: Array<{
+      id: string
+      lockedVersion: string | null
+      lockedDigest: string | null
+      actualVersion: string | null
+      actualDigest: string | null
+      status: 'MATCH' | 'MISMATCH' | 'UNLOCKED' | 'MISSING'
+    }>
+    drift: Array<{ id: string; status: string }>
+  } {
+    const actualById = new Map(this.entries.map((entry) => [entry.manifest.id, entry]))
+    const lockPlugins = this.lockPlugins ?? new Map<string, PluginLockEntry>()
+    const entries: Array<{
+      id: string
+      lockedVersion: string | null
+      lockedDigest: string | null
+      actualVersion: string | null
+      actualDigest: string | null
+      status: 'MATCH' | 'MISMATCH' | 'UNLOCKED' | 'MISSING'
+    }> = []
+    for (const [id, locked] of lockPlugins) {
+      const actual = actualById.get(id)
+      if (actual === undefined) {
+        entries.push({
+          id,
+          lockedVersion: locked.version,
+          lockedDigest: locked.digest,
+          actualVersion: null,
+          actualDigest: null,
+          status: 'MISSING'
+        })
+      } else if (actual.digest !== locked.digest || actual.manifest.version !== locked.version) {
+        entries.push({
+          id,
+          lockedVersion: locked.version,
+          lockedDigest: locked.digest,
+          actualVersion: actual.manifest.version,
+          actualDigest: actual.digest,
+          status: 'MISMATCH'
+        })
+      } else {
+        entries.push({
+          id,
+          lockedVersion: locked.version,
+          lockedDigest: locked.digest,
+          actualVersion: actual.manifest.version,
+          actualDigest: actual.digest,
+          status: 'MATCH'
+        })
+      }
+    }
+    for (const entry of this.entries) {
+      if (lockPlugins.has(entry.manifest.id)) continue
+      entries.push({
+        id: entry.manifest.id,
+        lockedVersion: null,
+        lockedDigest: null,
+        actualVersion: entry.manifest.version,
+        actualDigest: entry.digest,
+        status: 'UNLOCKED'
+      })
+    }
+    entries.sort((left, right) => left.id.localeCompare(right.id))
+    const drift = entries.filter((entry) => entry.status !== 'MATCH').map((entry) => ({ id: entry.id, status: entry.status }))
+    const verified = this.options.verifyLock !== false && this.lockError === undefined && drift.length === 0
+    return {
+      lockFile: this.options.lockFile ?? (this.options.pluginsDir ? join(resolve(this.options.pluginsDir), 'plugins.lock.yaml') : null),
+      verifyLock: this.options.verifyLock !== false,
+      ...(this.lockError !== undefined ? { lockError: this.lockError } : {}),
+      verified,
+      entries,
+      drift
     }
   }
 
@@ -829,7 +911,6 @@ export class PluginHost {
   private async loadLock(root: string): Promise<void> {
     this.lockPlugins = undefined
     this.lockError = undefined
-    if (this.options.verifyLock === false) return
     const lockFile = this.options.lockFile ?? join(root, 'plugins.lock.yaml')
     try {
       const text = await readFile(lockFile, 'utf8')

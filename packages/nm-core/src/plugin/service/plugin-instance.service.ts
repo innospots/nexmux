@@ -33,10 +33,14 @@ export class PluginInstanceService {
   private readonly repo: PluginInstanceRepository
 
   constructor(
-    db: DatabaseService,
+    private readonly db: DatabaseService,
     private readonly cipher?: CredentialCipher
   ) {
     this.repo = new PluginInstanceRepository(db)
+  }
+
+  private repoFor(actorId?: string): PluginInstanceRepository {
+    return actorId !== undefined && actorId !== '' ? new PluginInstanceRepository(this.db, actorId) : this.repo
   }
 
   async list(): Promise<PluginInstanceModel[]> {
@@ -78,10 +82,11 @@ export class PluginInstanceService {
 
   async setup(pluginId: string, input: PluginSetupInput): Promise<PluginInstanceModel> {
     const instanceKey = input.instanceKey ?? 'default'
-    const entity = await this.requireEntity(pluginId, instanceKey)
+    const repo = this.repoFor(input.actorId)
+    const entity = await this.requireEntity(pluginId, instanceKey, repo)
     const encrypted = this.encryptSecrets(input.secrets)
     const now = new Date()
-    const updated = await this.repo.update(entity.pluginInstanceId, {
+    const updated = await repo.update(entity.pluginInstanceId, {
       configJson: input.config !== undefined ? { ...(entity.configJson ?? {}), ...input.config } : (entity.configJson ?? {}),
       ...(encrypted !== undefined ? { secretCipherJson: { ...(entity.secretCipherJson ?? {}), ...encrypted } } : {}),
       status: entity.authJson !== null && entity.authJson !== undefined ? 'AUTHORIZED' : 'CONFIGURED',
@@ -93,10 +98,11 @@ export class PluginInstanceService {
 
   async authorize(pluginId: string, input: PluginAuthorizeInput): Promise<PluginInstanceModel> {
     const instanceKey = input.instanceKey ?? 'default'
-    const entity = await this.requireEntity(pluginId, instanceKey)
+    const repo = this.repoFor(input.actorId)
+    const entity = await this.requireEntity(pluginId, instanceKey, repo)
     const encrypted = this.encryptSecrets(input.secrets)
     const now = new Date()
-    const updated = await this.repo.update(entity.pluginInstanceId, {
+    const updated = await repo.update(entity.pluginInstanceId, {
       authJson: input.auth,
       ...(encrypted !== undefined ? { secretCipherJson: { ...(entity.secretCipherJson ?? {}), ...encrypted } } : {}),
       status: 'AUTHORIZED',
@@ -111,8 +117,9 @@ export class PluginInstanceService {
     status: string,
     options: { error?: string | null; actorId?: string; instanceKey?: string } = {}
   ): Promise<PluginInstanceModel> {
-    const entity = await this.requireEntity(pluginId, options.instanceKey ?? 'default')
-    const updated = await this.repo.update(entity.pluginInstanceId, {
+    const repo = this.repoFor(options.actorId)
+    const entity = await this.requireEntity(pluginId, options.instanceKey ?? 'default', repo)
+    const updated = await repo.update(entity.pluginInstanceId, {
       status,
       ...(options.error !== undefined ? { lastError: options.error } : {})
     })
@@ -163,6 +170,16 @@ export class PluginInstanceService {
     return this.repo.delete(entity.pluginInstanceId)
   }
 
+  /** Remove all instances (config/secrets/auth) for an uninstalled plugin. */
+  async deleteByPlugin(pluginId: string): Promise<number> {
+    const rows = (await this.repo.findAll()).filter((row) => row.pluginId === pluginId)
+    let removed = 0
+    for (const row of rows) {
+      if (await this.repo.delete(row.pluginInstanceId)) removed += 1
+    }
+    return removed
+  }
+
   private encryptSecrets(secrets: Record<string, string> | undefined): Record<string, string> | undefined {
     if (secrets === undefined) return undefined
     const entries = Object.entries(secrets)
@@ -175,10 +192,10 @@ export class PluginInstanceService {
     return result
   }
 
-  private async requireEntity(pluginId: string, instanceKey: string) {
-    const existing = await this.repo.findByPlugin(pluginId, instanceKey)
+  private async requireEntity(pluginId: string, instanceKey: string, repo: PluginInstanceRepository = this.repo) {
+    const existing = await repo.findByPlugin(pluginId, instanceKey)
     if (existing !== null) return existing
-    const created = await this.repo.create({
+    const created = await repo.create({
       pluginId,
       instanceKey,
       status: 'INSTALLED',

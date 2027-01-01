@@ -679,6 +679,32 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
       async diagnostics(pluginId?: string) {
         calls.push({ method: 'diagnostics', args: [pluginId] })
         return { plugins: [{ id: pluginId ?? 'demo-plugin', status: 'LOADED', lock: { verified: true } }] }
+      },
+      lockDiagnostics() {
+        calls.push({ method: 'lockDiagnostics', args: [] })
+        return { verified: true, entries: [{ id: 'demo-plugin', status: 'MATCH' }], drift: [] }
+      },
+      async installPlugin(source: Record<string, unknown>) {
+        calls.push({ method: 'installPlugin', args: [source] })
+        const nested = source.source !== null && typeof source.source === 'object' ? (source.source as Record<string, unknown>) : source
+        if (nested.type === 'denied') {
+          throw Object.assign(new Error('local plugin path is outside the configured install roots'), {
+            code: 'PLUGIN_INSTALL_PATH_DENIED'
+          })
+        }
+        return { pluginId: 'installed-plugin', version: '1.0.0', action: 'installed', restartRequired: true }
+      },
+      async upgradePlugin(pluginId: string, source: Record<string, unknown>) {
+        calls.push({ method: 'upgradePlugin', args: [pluginId, source] })
+        return { pluginId, version: '2.0.0', action: 'upgraded', previousVersion: '1.0.0', restartRequired: true }
+      },
+      async uninstallPlugin(pluginId: string) {
+        calls.push({ method: 'uninstallPlugin', args: [pluginId] })
+        return { pluginId, removed: true, restartRequired: true }
+      },
+      async reloadPlugins() {
+        calls.push({ method: 'reloadPlugins', args: [] })
+        return [{ id: 'demo-plugin' }]
       }
     }
     return { registry, calls }
@@ -790,6 +816,51 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
     })
     await expect(
       h.call({ method: 'POST', path: '/api/d/tools/invalid/invoke', body: {} })
+    ).rejects.toBeTruthy()
+  })
+
+  it('installs, upgrades, uninstalls and reloads plugins with lock diagnostics', async () => {
+    const empty = await h.call({ method: 'GET', path: '/api/d/plugins/lock' })
+    expect(empty.result).toMatchObject({ registryAvailable: false, verified: false, entries: [], drift: [] })
+    const { registry, calls } = installFakeRegistry()
+    h.hooks.plugins = registry as never
+
+    const installed = await h.call({
+      method: 'POST',
+      path: '/api/d/plugins/install',
+      body: { source: { type: 'local', path: '/plugins/foo' } }
+    })
+    expect(installed.result).toMatchObject({ pluginId: 'installed-plugin', action: 'installed' })
+    expect(calls).toContainEqual({ method: 'installPlugin', args: [{ source: { type: 'local', path: '/plugins/foo' } }] })
+
+    const upgraded = await h.call({
+      method: 'POST',
+      path: '/api/d/plugins/demo-plugin/upgrade',
+      body: { source: { type: 'npm', package: 'demo-plugin', version: '2.0.0' } }
+    })
+    expect(upgraded.result).toMatchObject({ pluginId: 'demo-plugin', action: 'upgraded', version: '2.0.0' })
+    expect(calls).toContainEqual({
+      method: 'upgradePlugin',
+      args: ['demo-plugin', { source: { type: 'npm', package: 'demo-plugin', version: '2.0.0' } }]
+    })
+
+    const uninstalled = await h.call({ method: 'POST', path: '/api/d/plugins/demo-plugin/uninstall' })
+    expect(uninstalled.result).toMatchObject({ pluginId: 'demo-plugin', removed: true })
+    expect(calls).toContainEqual({ method: 'uninstallPlugin', args: ['demo-plugin'] })
+
+    const reloaded = await h.call({ method: 'POST', path: '/api/d/plugins/reload' })
+    expect(reloaded.result).toEqual([{ id: 'demo-plugin' }])
+    expect(calls).toContainEqual({ method: 'reloadPlugins', args: [] })
+
+    const lock = await h.call({ method: 'GET', path: '/api/d/plugins/lock' })
+    expect(lock.result).toMatchObject({
+      registryAvailable: true,
+      verified: true,
+      entries: [{ id: 'demo-plugin', status: 'MATCH' }],
+      drift: []
+    })
+    await expect(
+      h.call({ method: 'POST', path: '/api/d/plugins/install', body: { source: { type: 'denied' } } })
     ).rejects.toBeTruthy()
   })
 

@@ -281,6 +281,16 @@ capabilities:
   - 插件内代码按“一工具/一技能一文件”拆分：`web-search/tools/web-search.mjs`、`privacy-search/tools/privacy-search.mjs`、`prompt-skills/prompts/*.md`、`mcp-connector/lib/mcp-client.mjs`；各 `plugin.mjs` 仅聚合导出标准函数。
   - 同步修复 `validateJsonSchema` 未识别 `type:'array'` 的问题（`tools`/`promptSkills` schema 使用数组类型）。
 
+**阶段 3C-2 已落地插件生命周期（`PluginInstaller`）**：
+
+- 来源：`local` 目录仅允许 realpath 位于白名单 `installRoots`（或 env `NEXMUX_PLUGIN_INSTALL_ROOTS`，默认 `pluginsDir`）内；`npm` 仅允许精确语义化版本（拒绝 `^/~/*/latest`）；`git` 仅允许 https/ssh/git@ 仓库 + 固定 commit sha（7-40 位）或版本 tag（拒绝 `main/HEAD` 等浮动 ref）；npm 通过 `npm pack` + `tar` 解包，git 通过 `git clone --depth 1 --branch <ref>`。
+- 安装/升级：校验 manifest（id 字符集/name/version/entry 在目录内存在），计算目录摘要；制品复制到 `pluginsDir/.artifacts/<sha256>/` 内容寻址目录（同摘要复用），活动目录写入 `pluginsDir/<id>`（升级复用既有目录），原子重写 `plugins.lock.yaml`（含全部发现插件，按 id 排序）并清理无引用制品；重复安装同版本同摘要返回 `unchanged`、`restartRequired=false`。
+- 卸载：删除活动目录、重写 lock、清理无引用制品，并由 runtime 服务删除 `nm_plugin_instance` 中该插件全部实例记录（含加密密钥/授权）；管理面另有 `POST /api/d/plugins/reload` 重新加载插件（Node ESM import 以 `?v=<digest>` 绕过模块缓存，确保同进程换版生效）。
+- 多节点漂移：`PluginHost.lockDiagnostics()` 对比载入插件与 lock，输出 `MATCH/MISMATCH/MISSING/UNLOCKED` 与 `drift[]`，暴露 `GET /api/d/plugins/lock`（`plugin:view`）；插件摘要不一致时加载仍置 `ERROR` 并跳过。
+- 启停：`PluginHost.setStatus` 写 `nm_plugin_instance.status` 并记录 `updated_by=actorId`（通过按 actor 构造的 DataRepository），管理端点声明 `audit: { action: 'nexmux.plugin.enable|disable|install|upgrade|uninstall|reload' }` 由框架统一落审计；生命周期写接口全部要求 `nexmux.console.plugin:manage`（viewer 只读 403）。
+- 管理端接口：`POST /api/d/plugins/install`、`POST /api/d/plugins/:id/upgrade`、`POST /api/d/plugins/:id/uninstall`、`POST /api/d/plugins/reload`、`GET /api/d/plugins/lock`（详见 04 文档）。
+- 测试：`plugin-installer.test.ts` 覆盖安装/升级/重启/重载/卸载/锁漂移/未入锁/白名单越界/固定版本校验/升级 id 冲突；console 端点与 console-app 权限矩阵测试覆盖 viewer 403、管理员 lock 诊断与非法安装路径拒绝。
+
 ### 4.3 监控（`capabilities.monitors`）
 
 ```yaml

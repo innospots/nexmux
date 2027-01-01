@@ -17,6 +17,7 @@ import {
 import { DistributedRateLimiter } from '../policy/distributed-rate-limit.js'
 import { DistributedQuotaService } from '../policy/distributed-quota.js'
 import { PluginHost } from '../plugins/plugin-host.js'
+import { PluginInstaller, normalizePluginInstallSource } from '../plugins/plugin-installer.js'
 import { RuntimeDebugChannel } from '../debug/runtime-debug-channel.js'
 import { GatewayService, type GatewayServiceOptions } from '../gateway/gateway-service.js'
 import type { GatewayPolicyOptions } from '../gateway/policy-engine.js'
@@ -46,6 +47,7 @@ export interface NexmuxRuntimeComponentOptions {
   pluginsDir?: string
   pluginsLockFile?: string
   verifyPluginLock?: boolean
+  pluginInstallRoots?: string[]
   detailLogDir?: string
   useDatabaseRateLimit?: boolean
   metricsPath?: string | false
@@ -148,12 +150,14 @@ export function createNexmuxRuntimeComponent(
         options.detailLogDir ?? process.env.NEXMUX_DETAIL_LOG_DIR ?? resolve(process.cwd(), 'data', 'detail-logs')
       const detailStore = new DetailLogStore(detailLogDir)
       const pluginInstances = db !== undefined ? new PluginInstanceService(db, cipher) : undefined
+      const resolvedPluginsDir =
+        options.pluginsDir !== undefined
+          ? options.pluginsDir
+          : process.env.NEXMUX_PLUGINS_DIR !== undefined && process.env.NEXMUX_PLUGINS_DIR.trim() !== ''
+            ? process.env.NEXMUX_PLUGINS_DIR
+            : undefined
       const pluginHost = new PluginHost({
-        ...(options.pluginsDir !== undefined
-          ? { pluginsDir: options.pluginsDir }
-          : process.env.NEXMUX_PLUGINS_DIR !== undefined
-            ? { pluginsDir: process.env.NEXMUX_PLUGINS_DIR }
-            : {}),
+        ...(resolvedPluginsDir !== undefined ? { pluginsDir: resolvedPluginsDir } : {}),
         ...(options.pluginsLockFile !== undefined ? { lockFile: options.pluginsLockFile } : {}),
         verifyLock: options.verifyPluginLock ?? true,
         ...(pluginInstances !== undefined ? { instanceService: pluginInstances } : {}),
@@ -161,6 +165,21 @@ export function createNexmuxRuntimeComponent(
         ...(options.env !== undefined ? { env: options.env } : {})
       })
       await pluginHost.load()
+      const pluginInstaller =
+        resolvedPluginsDir !== undefined
+          ? new PluginInstaller({
+              pluginsDir: resolvedPluginsDir,
+              ...(options.pluginsLockFile !== undefined ? { lockFile: options.pluginsLockFile } : {}),
+              ...(options.pluginInstallRoots !== undefined ? { installRoots: options.pluginInstallRoots } : {}),
+              ...(options.env !== undefined ? { env: options.env } : {})
+            })
+          : undefined
+      const requireInstaller = (): PluginInstaller => {
+        if (pluginInstaller === undefined) {
+          throw new Error('Plugin installation requires a configured pluginsDir')
+        }
+        return pluginInstaller
+      }
       let distributedRateLimit: DistributedRateLimiter | undefined
       let distributedQuota: DistributedQuotaService | undefined
       if (db !== undefined && options.useDatabaseRateLimit !== false) {
@@ -262,7 +281,20 @@ export function createNexmuxRuntimeComponent(
         authorize: (pluginId: string, input: Record<string, unknown>) => pluginHost.authorize(pluginId, input),
         setStatus: (pluginId: string, status: 'ENABLED' | 'DISABLED', actorId?: string) =>
           pluginHost.setStatus(pluginId, status, actorId),
-        diagnostics: (pluginId?: string) => pluginHost.diagnostics(pluginId)
+        diagnostics: (pluginId?: string) => pluginHost.diagnostics(pluginId),
+        lockDiagnostics: () => pluginHost.lockDiagnostics(),
+        installPlugin: (source: unknown) => requireInstaller().install(normalizePluginInstallSource(source)),
+        upgradePlugin: (pluginId: string, source: unknown) =>
+          requireInstaller().upgrade(pluginId, normalizePluginInstallSource(source)),
+        uninstallPlugin: async (pluginId: string) => {
+          const result = await requireInstaller().uninstall(pluginId)
+          if (pluginInstances !== undefined) await pluginInstances.deleteByPlugin(pluginId)
+          return result
+        },
+        reloadPlugins: async () => {
+          await pluginHost.load()
+          return pluginHost.list()
+        }
       })
 
       if (options.registerRoutes !== false) {

@@ -9,6 +9,11 @@ import { registerEnablePluginEndpoint } from './enable-plugin.endpoint.js'
 import { registerDisablePluginEndpoint } from './disable-plugin.endpoint.js'
 import { registerDiagnosticsPluginEndpoint } from './diagnostics-plugin.endpoint.js'
 import { registerRenderPromptSkillEndpoint } from './render-prompt-skill.endpoint.js'
+import { registerInstallPluginEndpoint } from './install-plugin.endpoint.js'
+import { registerUpgradePluginEndpoint } from './upgrade-plugin.endpoint.js'
+import { registerUninstallPluginEndpoint } from './uninstall-plugin.endpoint.js'
+import { registerReloadPluginsEndpoint } from './reload-plugins.endpoint.js'
+import { registerLockDiagnosticsPluginEndpoint } from './lock-diagnostics-plugin.endpoint.js'
 
 /** Register plugin and tool registry endpoints. */
 export function registerPluginEndpoints(context: Context, runtime: ConsoleRuntime): void {
@@ -21,4 +26,9 @@ export function registerPluginEndpoints(context: Context, runtime: ConsoleRuntim
   registerEnablePluginEndpoint(context, runtime)
   registerDisablePluginEndpoint(context, runtime)
   registerDiagnosticsPluginEndpoint(context, runtime)
+  registerInstallPluginEndpoint(context, runtime)
+  registerUpgradePluginEndpoint(context, runtime)
+  registerUninstallPluginEndpoint(context, runtime)
+  registerReloadPluginsEndpoint(context, runtime)
+  registerLockDiagnosticsPluginEndpoint(context, runtime)
 }

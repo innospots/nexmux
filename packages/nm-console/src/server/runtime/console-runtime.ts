@@ -78,6 +78,11 @@ export interface RuntimePluginRegistry {
   authorize(pluginId: string, input: Record<string, unknown>): Promise<unknown>
   setStatus(pluginId: string, status: 'ENABLED' | 'DISABLED', actorId?: string): Promise<unknown>
   diagnostics(pluginId?: string): Promise<Record<string, unknown>>
+  lockDiagnostics?(): Record<string, unknown>
+  installPlugin?(source: unknown): Promise<unknown>
+  upgradePlugin?(pluginId: string, source: unknown): Promise<unknown>
+  uninstallPlugin?(pluginId: string): Promise<unknown>
+  reloadPlugins?(): Promise<unknown>
 }
 
 export interface ConsoleRuntimeOptions {

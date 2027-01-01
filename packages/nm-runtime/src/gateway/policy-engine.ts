@@ -8,6 +8,7 @@ import { executeWithTimeout } from '../policy/timeout.js'
 import { InMemoryPolicyMetrics, type PolicyMetricsSink } from '../policy/types.js'
 import type { RuntimeTelemetry } from '../telemetry/runtime-telemetry.js'
 import type { DistributedRateLimiter } from '../policy/distributed-rate-limit.js'
+import type { DistributedQuotaService } from '../policy/distributed-quota.js'
 
 export interface GatewayPolicyOptions {
   metrics?: PolicyMetricsSink
@@ -18,6 +19,7 @@ export interface GatewayPolicyOptions {
   rateLimit?: RateLimitService
   quota?: QuotaService
   distributedRateLimit?: DistributedRateLimiter
+  distributedQuota?: DistributedQuotaService
 }
 
 export interface DriveRateLimitInput {
@@ -37,6 +39,7 @@ export class GatewayPolicyEngine {
   readonly queue: ConcurrencyQueueService
   readonly retry: RetryService
   private readonly distributedRateLimit?: DistributedRateLimiter
+  private readonly distributedQuota?: DistributedQuotaService
 
   constructor(options: GatewayPolicyOptions = {}) {
     this.metrics = options.metrics ?? options.telemetry?.policySink() ?? new InMemoryPolicyMetrics()
@@ -53,6 +56,7 @@ export class GatewayPolicyEngine {
     )
     this.retry = new RetryService({ maxAttempts: 2, initialDelayMs: 50, maxDelayMs: 250, ...(options.retry ?? {}) })
     this.distributedRateLimit = options.distributedRateLimit
+    this.distributedQuota = options.distributedQuota
     if (options.telemetry) {
       this.breakers.onStateChange((target, _from, to) => options.telemetry!.recordCircuitState(target, to))
     }
@@ -81,11 +85,16 @@ export class GatewayPolicyEngine {
     return this.rateLimit.consume(request, rules)
   }
 
-  checkQuota(clientId: string, rules: ReadonlyArray<QuotaRule>, at: Date): QuotaDecision {
+  async checkQuota(clientId: string, rules: ReadonlyArray<QuotaRule>, at: Date): Promise<QuotaDecision> {
+    if (this.distributedQuota !== undefined) return this.distributedQuota.check(clientId, rules, at)
     return this.quota.check(clientId, rules, at)
   }
 
-  recordQuota(clientId: string, rules: ReadonlyArray<QuotaRule>, usage: QuotaUsage, at: Date): void {
+  async recordQuota(clientId: string, rules: ReadonlyArray<QuotaRule>, usage: QuotaUsage, at: Date): Promise<void> {
+    if (this.distributedQuota !== undefined) {
+      await this.distributedQuota.record(clientId, rules, usage, at)
+      return
+    }
     this.quota.record(clientId, rules, usage, at)
   }
 

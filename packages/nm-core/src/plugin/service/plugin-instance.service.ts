@@ -136,6 +136,27 @@ export class PluginInstanceService {
     return secrets
   }
 
+
+  /** Remove expired OAuth pendingAuth state from plugin instances; returns cleared count. */
+  async cleanupExpiredPendingAuth(now: Date = new Date()): Promise<number> {
+    const rows = await this.repo.findAll()
+    let cleared = 0
+    for (const entity of rows) {
+      const auth = entity.authJson
+      if (auth === null || auth === undefined) continue
+      const pending = auth.pendingAuth
+      if (pending === null || pending === undefined || typeof pending !== 'object') continue
+      const expiresAtRaw = (pending as Record<string, unknown>).expiresAt ?? (pending as Record<string, unknown>).expires_at
+      const expiresAt = typeof expiresAtRaw === 'string' || expiresAtRaw instanceof Date ? new Date(expiresAtRaw) : null
+      if (expiresAt === null || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() > now.getTime()) continue
+      const rest = { ...auth }
+      delete rest.pendingAuth
+      await this.repo.update(entity.pluginInstanceId, { authJson: rest })
+      cleared += 1
+    }
+    return cleared
+  }
+
   async delete(pluginId: string, instanceKey = 'default'): Promise<boolean> {
     const entity = await this.repo.findByPlugin(pluginId, instanceKey)
     if (entity === null) return false

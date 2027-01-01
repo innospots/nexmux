@@ -15,6 +15,7 @@ import {
   type CredentialCipher
 } from '@nexmux/nm-core'
 import { DistributedRateLimiter } from '../policy/distributed-rate-limit.js'
+import { DistributedQuotaService } from '../policy/distributed-quota.js'
 import { PluginHost } from '../plugins/plugin-host.js'
 import { RuntimeDebugChannel } from '../debug/runtime-debug-channel.js'
 import { GatewayService, type GatewayServiceOptions } from '../gateway/gateway-service.js'
@@ -161,12 +162,19 @@ export function createNexmuxRuntimeComponent(
       })
       await pluginHost.load()
       let distributedRateLimit: DistributedRateLimiter | undefined
+      let distributedQuota: DistributedQuotaService | undefined
       if (db !== undefined && options.useDatabaseRateLimit !== false) {
         const counters = new LimitCounterService(db)
+        const store = {
+          consume: (input: { key: string; delta: number | string; windowMs: number; limit?: number }) =>
+            counters.consume(input)
+        }
         distributedRateLimit = new DistributedRateLimiter({
-          store: {
-            consume: (input) => counters.consume(input)
-          },
+          store,
+          metrics: telemetry.policySink()
+        })
+        distributedQuota = new DistributedQuotaService({
+          store,
           metrics: telemetry.policySink()
         })
       }
@@ -179,6 +187,7 @@ export function createNexmuxRuntimeComponent(
         policyOptions: {
           telemetry,
           ...(distributedRateLimit !== undefined ? { distributedRateLimit } : {}),
+          ...(distributedQuota !== undefined ? { distributedQuota } : {}),
           ...(options.policyOptions ?? {})
         },
         ...(cipher !== undefined ? { cipher } : {}),

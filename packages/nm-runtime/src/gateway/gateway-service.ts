@@ -327,7 +327,7 @@ export class GatewayService {
           retryAfterMs: rateDecision.retryAfterMs ?? 1000
         })
       }
-      const quotaDecision = this.policy.checkQuota(client.clientId, rules.quotaRules, startedAt)
+      const quotaDecision = await this.policy.checkQuota(client.clientId, rules.quotaRules, startedAt)
       if (!quotaDecision.allowed) {
         throw new GatewayError({
           statusCode: 429,
@@ -678,7 +678,7 @@ export class GatewayService {
           retryAfterMs: rateDecision.retryAfterMs ?? 1000
         })
       }
-      const quotaDecision = this.policy.checkQuota(client.clientId, rules.quotaRules, startedAt)
+      const quotaDecision = await this.policy.checkQuota(client.clientId, rules.quotaRules, startedAt)
       if (!quotaDecision.allowed) {
         throw new GatewayError({
           statusCode: 429,
@@ -1243,7 +1243,7 @@ export class GatewayService {
     }
   ): Promise<void> {
     const { usage, billing } = input
-    this.policy.recordQuota(
+    await this.policy.recordQuota(
       ctx.client.clientId,
       ctx.quotaRules,
       { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, requests: 1 },

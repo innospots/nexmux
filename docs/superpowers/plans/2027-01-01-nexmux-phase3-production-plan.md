@@ -7,14 +7,15 @@
 **执行记录**
 
 - 2027-01-01：第三阶段计划立项；前置收口已完成（`apps/shell` 删除、`apps/console` 默认内嵌 `nm-runtime`、框架登录页 `comlino.admin.login` + `comlino.admin.change-password`、`apps/console/config/bootstrap/{roles,users}.yaml` 通用权限与默认角色/用户初始化、代码已提交并推送 `refactor/comlino`）。待执行：3A~3E。
-- 2027-01-01：**阶段 3A-1 已完成**——新增 `anthropic.adapter.ts`、`gemini.adapter.ts`、`embeddings.adapter.ts`；`openai-chat`/`openai-responses` 补齐 `tools`/`tool_calls` 映射；新增下游 `/v1/messages`（Anthropic Messages）、`/v1/embeddings`、`/v1/tools/:toolId/invoke`（AppKey + `client.config.toolGrants` 授权）；`tools/tool_calls` IR 贯通 Chat/Responses/Anthropic/Gemini；新增 `test/protocols.test.ts` 7 个协议/工具/嵌入测试，`pnpm --filter @nexmux/nm-runtime test` 45 tests 通过。同步更新 `docs/tech-design/{02,04,09}`。待执行：3A-2~3A-4、3B~3E。
+- 2027-01-01：**阶段 3A-1 已完成**——新增 `anthropic.adapter.ts`、`gemini.adapter.ts`、`embeddings.adapter.ts`；`openai-chat`/`openai-responses` 补齐 `tools`/`tool_calls` 映射；新增下游 `/v1/messages`（Anthropic Messages）、`/v1/embeddings`、`/v1/tools/:toolId/invoke`（AppKey + `client.config.toolGrants` 授权）；`tools/tool_calls` IR 贯通 Chat/Responses/Anthropic/Gemini；新增 `test/protocols.test.ts` 7 个协议/工具/嵌入测试，`pnpm --filter @nexmux/nm-runtime test` 45 tests 通过。同步更新 `docs/tech-design/{02,04,09}`。待执行：3A-3~3A-4、3B-1~3B-3、3C~3E。
+- 2027-01-01：**阶段 3A-2 / 3B-4 完成**——新增 `DistributedQuotaService` 将周期/总配额（HARD/SOFT）接入 `nm_limit_counter`（数据库失败自动降级到进程内 `QuotaService`，网关策略引擎异步化）；统一保留清理扩展为同时清理过期 `nm_limit_counter` 与 `nm_plugin_instance.auth_json.pendingAuth`；新增分布式配额测试，`pnpm --filter @nexmux/nm-runtime test` 47 tests、`pnpm --filter @nexmux/nm-core test` 20 tests 通过。
 
 ## 阶段 3A：数据面协议与计费补齐
 
 | 任务 | 交付 | 验收 |
 | --- | --- | --- |
 | ✅ 3A-1 协议与端点补齐 | 上游/下游协议适配补齐 `anthropic-messages`、`gemini`、`openai-compatible` 与 `/v1/embeddings`；模型请求 `tools`/`tool_calls` 字段在 IR 与上游/下游协议间映射；运行时工具调用入口 `POST /v1/tools/:toolId/invoke`（AppKey/client 授权） | 各协议 Mock 上游成功/失败/流式/工具调用测试；`/v1/embeddings` 契约测试 |
-| 3A-2 配额与限流跨实例 | 周期配额/TPM 接入 `nm_limit_counter`（与 RPM 一致的多实例共享计数 + 降级）；多规则最严与 Retry-After 校验 | 并发/周期重置/DB 失败降级/恢复测试 |
+| ✅ 3A-2 配额与限流跨实例 | 周期配额/TPM 接入 `nm_limit_counter`（与 RPM 一致的多实例共享计数 + 降级）；多规则最严与 Retry-After 校验 | 并发/周期重置/DB 失败降级/恢复测试 |
 | 3A-3 计费与对账任务 | `quota-counter-reconcile` 定期从 `nm_request_log` 重算/修复计数器；成本对账纳入定时任务并输出指标；流式 usage 缺失时的口径审计 | 成本对账测试、任务幂等测试、指标暴露测试 |
 | 3A-4 插件供应商适配器 | `plugins/default-providers` 支持标准 `adapters` 函数（特殊协议/鉴权），由 Runtime 适配调用；停用/卸载后已建供应商诊断 | 插件适配器加载/调用/停用测试 |
 
@@ -25,7 +26,7 @@
 | 3B-1 聚合读路径 | Dashboard/模型用量/供应商用量/客户端用量/可用性优先查询 `nm_metric_aggregate`（缺失窗口按需回补）；分钟/小时/天 rollup 与补偿任务 | 聚合与请求日志口径一致性测试；大时间范围查询不再全表扫描 JSON |
 | 3B-2 实时看板完善 | HdrHistogram 实际用于实时看板 p50/p95/p99 与分钟直方图；Console 进程内短缓存；`DATABASE_ONLY` 多实例查询验收 | 实时与历史区间口径对照测试；HdrHistogram 单元测试 |
 | 3B-3 告警通知 | 告警通知通道（webhook/日志）与 `notifyStateJson` 记录、重试/去重；按规则评估、恢复通知 | 通知成功/失败/重试/幂等测试 |
-| 3B-4 统一保留清理 | `retention-cleanup` 覆盖 `nm_request_log`、`nm_metric_aggregate`、过期 `nm_limit_counter`、`nm_plugin_instance.auth_json.pendingAuth`；与 `detail-log-cleanup` 统一调度与指标 | 过期清理幂等测试、`detailLogRetentionDays` 生效测试 |
+| ✅ 3B-4 统一保留清理 | `retention-cleanup` 覆盖 `nm_request_log`、`nm_metric_aggregate`、过期 `nm_limit_counter`、`nm_plugin_instance.auth_json.pendingAuth`；与 `detail-log-cleanup` 统一调度与指标 | 过期清理幂等测试、`detailLogRetentionDays` 生效测试 |
 
 ## 阶段 3C：插件生态与完整生命周期
 

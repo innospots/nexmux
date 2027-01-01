@@ -26,6 +26,7 @@ afterEach(async () => {
 })
 
 const now = new Date('2027-01-01T12:00:30.000Z')
+const cipher = new CredentialCipher(Buffer.alloc(32, 5))
 
 function logInput(overrides: Record<string, unknown> = {}) {
   return {
@@ -68,10 +69,22 @@ describe('detail logs and maintenance', () => {
       await logs.record(logInput({ requestId: 'old-log', requestedAt: old, completedAt: old }))
       await logs.record(logInput({ requestId: 'new-log', requestedAt: now, completedAt: now }))
 
+      const counters = new (await import('../src/index.js')).LimitCounterService(core.db)
+      await counters.consume({ key: 'expired-counter', delta: 1, windowMs: 1000, now: old })
+      const plugins = new PluginInstanceService(core.db, cipher)
+      await plugins.ensureInstalled({ pluginId: 'oauth-plugin', pluginVersion: '1.0.0' })
+      await plugins.authorize('oauth-plugin', {
+        auth: { method: 'oauth2', pendingAuth: { state: 's1', expiresAt: old.toISOString() } }
+      })
+
       const cleanup = new DetailLogCleanupService(core.db, store)
       const result = await cleanup.run({ detailRetentionDays: 7, logRetentionDays: 30, now })
       expect(result.detailsRemoved).toBeGreaterThanOrEqual(1)
       expect(result.requestLogsRemoved).toBe(1)
+      expect(result.limitCountersRemoved).toBe(1)
+      expect(result.pendingAuthCleared).toBe(1)
+      expect((await plugins.get('oauth-plugin'))?.auth).toMatchObject({ method: 'oauth2' })
+      expect((await plugins.get('oauth-plugin'))?.auth).not.toHaveProperty('pendingAuth')
       expect(await store.read({ type: 'local', path: ref.path })).not.toBeNull()
       expect(await logs.count()).toBe(1)
     } finally {

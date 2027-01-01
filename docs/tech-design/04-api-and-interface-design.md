@@ -49,7 +49,7 @@
 }
 ```
 
-- 成功响应：`{ "success": true, "code": "OK", "data": ..., "requestId": "..." }`（列表 `data` 为分页对象/数组按约定）。
+- 成功响应：`{ "success": true, "code": "OK", "data": ..., "requestId": "..." }`（列表 `data` 为分页对象/数组按约定）。`/api/d/**` 业务接口使用 Result 封装；`/api/sitemap`、`/api/pages/:id`、`/api/fragments/:id` 为 Pactor 宿主原生响应，不使用 Result 封装。
 - 幂等与并发：配置更新（如启用/停用/发布/保存）使用 `updated_at` 乐观锁（`If-Match` 或请求体携带旧 `updatedAt`，服务端条件更新；不另加通用 `version` 列），影响 0 行返回 409 `RESOURCE.VERSION_CONFLICT`；发布路由/配置变更附带 `changeSummary` 写入框架审计，并在写成功后使配置快照缓存失效（快照以 `snapshotHash` 标识，无全局修订号）。
 - 内容类型与大小限制：JSON body 默认 ≤1MB（图片/多模态走上传或 base64 限制单请求 ≤20MB，按部署配置）；拒绝未知 Content-Type。
 
@@ -87,7 +87,7 @@
 | POST | `/api/d/providers/:code/toggle` 或 `PATCH /api/d/providers/:code` | 启停/更新 | 启停影响模型可用性；冲突/引用校验；记录框架审计并触发配置快照刷新 |
 | GET | `/api/d/providers/:code` | 供应商详情 | 返回 `detail`（含凭证掩码/key_status、模型数量、`advanced` 各分组配置）；敏感字段仅掩码 |
 | PUT | `/api/d/providers/:code` | 编辑供应商 | 更新基础/连接/高级配置；提交框架审计并触发配置快照刷新 |
-| DELETE | `/api/d/providers/:code` | 删除供应商 | 存在关联模型时 422 `BUSINESS.RULE_VIOLATION` |
+| DELETE | `/api/d/providers/:code` | 删除供应商 | 存在关联模型时 422 `NEXMUX_PROVIDER.IN_USE`（业务状态码） |
 | POST | `/api/d/providers/:code/pull-models` | 拉取上游模型目录 | 调用 ProviderAdapter.listModels，写入/刷新 `nm_provider_model`（`model_family` 按约定归一）；失败保留旧目录；返回目录/缓存时间；`provider:manage` |
 | GET | `/api/d/providers/:code/models` | 供应商模型目录条目列表 | 返回 `nm_provider_model` 条目（目录元数据、成本方案 code、启用状态）；`provider:view` |
 | POST | `/api/d/providers/:code/models` | 手动添加供应商模型 | 自定义模型；`upstreamModelId`、`modelFamily`、展示/上下文/能力/默认参数、成本方案 code/倍率；`provider:manage`；提交审计并触发快照刷新 |
@@ -115,7 +115,7 @@
 | GET | `/api/d/routes` | 路由列表（卡片） | `keyword`、`model`（按模型/型号过滤）、`pageNo/pageSize`；返回列表 + 路由组/策略/摘要 |
 | GET | `/api/d/routes/:code` | 路由详情 | 元信息、成员（含 `providerModelId/modelFamily`）、售价方案引用、规则、意图模型、策略/调度/上下文/内容处理完整配置、版本摘要 |
 | POST | `/api/d/routes` | 新建路由 | 支持模板/智能创建后保存草稿；`route:manage` |
-| PUT | `/api/d/routes/:code` | 更新路由 | 保存草稿（版本递增或新 draft）；校验 `providerModelId` 成员引用存在/启用、售价方案引用与规则结构 |
+| PUT | `/api/d/routes/:code` | 更新路由 | 保存草稿：只更新 `nm_route.config_json` 并置 `has_unpublished_changes=true`（不新建 `nm_route_version`；版本只在发布/回滚时生成）；校验 `providerModelId` 成员引用存在/启用、售价方案引用与规则结构 |
 | POST | `/api/d/routes/:code/publish` | 发布路由 | 生成新 `nm_route_version`、更新状态 `ENABLED`，提交框架审计并触发配置快照刷新；`route:publish` |
 | POST | `/api/d/routes/:code/enable` / `disable` | 启停路由 | 停用后 Runtime 不再匹配；提交框架审计并触发快照刷新 |
 | POST | `/api/d/routes/:code/rollback` | 回滚到历史版本 | 复制历史版本为新的 `nm_route_version`，保留历史；提交审计并触发快照刷新；`route:publish` |
@@ -199,7 +199,7 @@
 | GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、target/版本/digest 与节点一致性、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token；资源 `nexmux.console.plugin:view` |
 | GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、所属插件/目标；数据全部来自已启用插件注册表（核心不内置具体工具/技能/提示词/MCP 实现），无插件时为空；只读；资源 `nexmux.console.tool:view` |
 | POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/模型调试） | 按插件函数契约的 `inputSchema`/`outputSchema`（标准 Schema）校验、资源 `nexmux.console.tool:invoke`、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（模型调试 source=DEBUG；控制台工具调用 source=PLUGIN）与框架审计（敏感操作） |
-| GET | `/api/sitemap`、`/api/pages/:id` | 页面与导航 | Console 壳合并内置页面（v1 无插件页面贡献）；按访问权限/资源裁剪菜单；DSL 页面服务端存储；`/api/pages/:id` 独立重新授权（401/403/404） |
+| GET | `/api/sitemap`、`/api/pages/:id`、`/api/fragments/:id` | 页面与导航（Pactor 宿主原生响应，非 Result 封装） | Console 壳合并内置页面（v1 无插件页面贡献）；按访问权限/资源裁剪菜单；DSL 页面服务端存储；`/api/pages/:id` 独立重新授权（匿名非 public→401、无资源→403、未知页面→404）；`/api/fragments/:id` 仅返回被 public 页面引用的片段（匿名）或按节点过滤后的片段 |
 | — | 插件页面/插槽（**v2 规划，不在 v1 契约**） | 宿主 + 插件前端模块 | 后续版本再定义静态资源托管、页面/插槽注册、权限与错误边界；v1 manifest 不接受 `ui` 字段 |
 
 > 插件运行配置/授权状态落 `nm_plugin_instance`（非敏感配置、secret 引用/密文、auth 元数据、`pendingAuth` 临时状态、插件版本/digest、状态），Token/密钥明文存框架 SecretStore（或加密列）；不新建各插件独立配置/授权表。OAuth 授权临时状态过期由 `retention-cleanup` 清理。运行时工具/中间件执行入口还包括数据面工具调用通道（按插件定义与 AppKey/client 授权，不直接暴露管理 API）。**MCP 不是独立插件类型**：MCP 接入插件在插件列表中以 `tool-skill` 类型出现，不新增核心表/接口，其 Server 配置走插件 `setup`，MCP tools/prompts 映射到同一工具/技能目录（`kind=promptSkill` 区分）；搜索类插件同样是普通 tool-skill 插件。插件全部停用或移除后 `/api/d/tools` 返回空集合，插件列表为空，系统其余管理与调用接口不受影响。

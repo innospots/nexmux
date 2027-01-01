@@ -109,7 +109,7 @@ pnpm exec comlino extension explain packages/nm-console
 - `inject` 声明真实 Cordis 服务键；`provides`/`ctx.provide` 发布服务；启动失败传播；定时器/监听器/连接必须在 disposer 清理。
 - 每个 feature 有 `component.ts`；包级只做组合（`nm-console` 为 `src/server/component.ts`；`nm-runtime` 仅服务端、不设 `src/server/`，为 `src/component.ts`）；不把业务逻辑写进 `apps/console`、`apps/gateway` 或当前过渡 `apps/shell` 等应用入口。`apps/gateway` 只装配/启动 `nm-runtime` 与加载配置；`apps/console` 可在组合根按需装配 `nm-console` + `nm-runtime`（单应用模式），不得在应用内复制端点/管线/适配/计费等 runtime 实现。
 - 平台 fullstack 扩展（`nm-console`）的 `extension.yaml`、`package.json`、`pactor.module.json`、`resource-catalog.yaml` 四文件一致；backend-only 扩展（`nm-core`/`nm-runtime`）按实际声明 `backend`/`persistence`（无前端模块时不建 `pactor.module.json`；无对外资源目录时不建 `resource-catalog.yaml`）；改名同步 `comlino extension explain`；版本/ID/资源码前缀一致。
-- 扩展生命周期固定 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用；`apply` 只写 lock；不在线热装；启动不自动迁移。
+- 扩展生命周期固定 `validate → pack → install → plan → apply → migrate → restart`；`plan` 无副作用；`apply` 只写 lock，不迁移/不激活/不重启；制品不可变、内容摘要校验，生产启动使用 `loadDeployment({ verifyLock: true })` 并拒绝 unsigned；不在线热装；启动不自动迁移。
 - 新功能需要被其他扩展消费时，只导出必要服务接口/模型/契约（保持公开 API 最小），消费者通过 `ctx.get(key)` 使用契约接口，不引用内部实现。
 
 ### 4.3 端点与数据域
@@ -135,7 +135,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 - 页面 YAML 只存在服务端；不拷贝到 `public`/`dist`/静态目录；`src/pages/sitemap.yaml` 只声明页面路由，菜单由应用 sitemap 定义。
 - 页面契约：
-  - 一级页面首块 `PageHeader`（不写页面级面包屑）；详情页返回按钮放在 PageHeader 右侧/规范位置；页面显式 `access`（`public` / `resource`；缺省私有/需登录；显式页面 `authenticated` 未实现；当前第一阶段 mock 页面多为 public，目标迁移）；页面 DataSource 只引用真实注册端点，页面授权与 API 授权分别校验。
+  - 一级页面首块 `PageHeader`（不写页面级面包屑）；详情页返回按钮位于 `PageHeader` 之前；页面显式 `access`（`public` / `resource`；缺省私有/需登录；显式页面 `authenticated` 未实现；当前第一阶段 mock 页面多为 public，目标迁移）；页面 DataSource 只引用真实注册端点，页面授权与 API 授权分别校验。
   - 表单：一组「字段 + 校验 + 提交」用 `Form` + `Field`（搜索区 `Form layout: inline`）；字段 `props.name` + `rules`；不散放控件手写校验；弹窗表单 `name` 供 `overlay.open`/`form.setValues`/提交使用。
   - 列表：操作列用 `Button variant: link`（`size: small`，`fitContent: true` 居中）；空态/loading 明确；分页与筛选参数进 `dataSources`。
   - 动作：`request`/`util.request` 结果语义注意：Pactor 命名 action `id` 成功时记录 `result.data`（可直接 `actions.x.field` 访问），失败记录 `{ok:false,error}`（判断 `.error != null`）；`util.request` 返回 `{ok,data|error}` 用 `.ok`/`.data` 判断。弹窗/流程动作 `overlay.open` 会等待关闭，链内顺序需注意；跨组件状态用页面 state。
@@ -146,7 +146,7 @@ pnpm exec comlino extension explain packages/nm-console
   - 样式：使用主题 CSS 变量（`var(--...)`）和现有类名前缀（如 `.rlb`/`.rlm`/`.dash-*`/`.cl-*`）；支持浅/深色主题；新增组件样式放对应 feature `styles.css` 或共享 styles；避免硬编码颜色（除语义色）。
   - 文案：feature `.messages.ts` 与服务端 `resources/i18n`；DSL `$i18n{}` 只用已登记字段；普通 props 用 `t()`/文本；不把未解析 `$i18n` 对象传给普通组件。
   - 客户端 actions：仅浏览器侧需要（复杂交互、流式模拟、图表/剪贴板等）；无状态优先，注意清理定时器/监听器；不要绕过 API 直接读 mock 数据。
-- 模块与打包：`pactor.module.json` 的 `id`/`basePath` 与扩展 `frontend.modules[].id`/路由一致；`extension.yaml.frontend.modules[].targets` 必须为 `extension.targets` 的子集；`pactor.module.json` 的 `target` 是 Pactor 底座 profile（如 `innospots-web-shell@3`），不是 realm target；`pactor module build` 产物 `dist-module/`；修改后运行 `pactor module validate`/契约测试；模块页面 basePath 稳定。
+- 模块与打包：`pactor.module.json` 的 `id`/`basePath` 与扩展 `frontend.modules[].id`/路由一致，`basePath` 非根（如 `/console`）且稳定；`extension.yaml.frontend.modules[].targets` 必须为 `extension.targets` 的子集；`pactor.module.json` 的 `target` 是 Pactor 底座 profile（如 `innospots-web-shell@3`），不是 realm target；`pactor module build` 产物 `dist-module/`；修改后运行 `pactor module validate`/契约测试；模块页面 basePath 稳定。
 
 ## 6. 扩展/插件开发规范
 
@@ -165,7 +165,7 @@ pnpm exec comlino extension explain packages/nm-console
 
 ## 7. 安全与日志规范（开发视角）
 
-- 凭证/密钥（Provider API Key、AppKey Secret、密码、Token）：不落日志/事件/监控标签/Trace；不以明文入库；响应只展示一次或掩码；`redact` 清单与脱敏工具统一使用；代码评审必查。
+- 凭证/密钥（Provider API Key、AppKey Secret、密码、Token）：不落日志/事件/监控标签/Trace；不以明文入库；响应只展示一次或掩码；`redact` 清单与脱敏工具统一使用；代码评审必查；生产环境启用 Comlino 配置守卫（弱 Cookie、HMR、credentials+通配 CORS 均拒绝）。
 - 权限：每个新端点/页面必须同时声明并测试 access/资源码；禁止用菜单/前端隐藏代替服务端授权；权限矩阵测试覆盖未登录/无权限/有权限。
 - 审计：所有管理写操作（创建/更新/启停/删除/发布/设置/插件变更、AppKey 轮换等）通过 Comlino Audit 服务记录（`eventId` 幂等、脱敏 before/after、diff、context、requestId/IP/UA）；关键操作审计失败 fail closed；敏感操作确认弹窗与提示；Nexmux 不建审计表/审计接口，登录日志/用户/角色/权限同样复用基础框架。
 - 输入与输出：校验 schema/Zod；限制 body 大小/字符串长度/数值范围；日志/错误脱敏；避免在日志记录完整 prompt/response（`logContentPolicy=FULL` 时明细写入 Runtime 本地明细日志，受单条上限/截断/脱敏/`detailLogRetentionDays` 策略与独立清理任务控制，不落数据库）；内部接口 `internal` access（service 主体 + 静态内部资源码 + 网络策略）不暴露公网。

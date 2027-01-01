@@ -95,7 +95,7 @@ packages/nm-core/
 │   │   │   ├── entity/                   # ProviderEntity、ProviderCredentialEntity、ProviderModelEntity（供应商模型目录条目/模型实例）
 │   │   │   ├── model/                    # ProviderModel（modelFamily/目录元数据/成本价格方案引用）、CredentialRef、ProviderCapability
 │   │   │   ├── status/                   # ProviderCodes（defineCodes('NEXMUX_PROVIDER', ...) 业务状态码）
-│   │   │   ├── constant/                 # 资源码/领域常量
+│   │   │   ├── constant/                 # 共享资源码常量/领域常量（realm 包声明暴露）
 │   │   │   ├── types/                    # 领域类型/枚举
 │   │   │   └── mapper/                   # Entity ↔ Model 转换（纯函数）
 │   │   ├── repository/                   # 按聚合拆文件：ProviderRepository、ProviderCredentialRepository、ProviderModelRepository（接口/实现/查询辅助分文件；不在 domain/ 下）

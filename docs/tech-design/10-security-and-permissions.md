@@ -21,7 +21,7 @@
 
 - 复用 Comlino Admin realm 的 Identity 与会话机制（session Cookie / token 按框架实现）；登录页 `/console/login` 当前第一阶段为 Mock，目标阶段改用 Comlino Admin 登录（身份/密码存储、锁定/限流、改密流程）。
 - 个人资料页复用 IAM 用户信息；支持昵称/邮箱更新、登录密码修改（校验当前密码；新密码≥8 位、二次确认、强度策略按 IAM）；首次登录/重置密码后要求改密（`passwordChangeRequired`）。
-- 会话安全：Cookie `HttpOnly`/`Secure`/`SameSite`（按 Comlino 配置）；CSRF 防护按框架方案；会话超时/失效；防止用户禁用后旧会话继续（IAM 校验每请求/会话版本校验由框架保证）。
+- 会话安全：Cookie `HttpOnly`/`Secure`/`SameSite`（按 Comlino 配置）；CSRF 防护按框架方案；Cookie 名使用 Comlino `security.cookie.names` 解析后的名称（默认 `comlino_session`/`comlino_csrf`/`comlino_tenant`/`comlino_workspace`/`comlino_project`，代码不硬编码；同域名多服务端口部署需配置不同名称）；会话超时/失效；防止用户禁用后旧会话继续（IAM 校验每请求/会话版本校验由框架保证）。
 - 登录日志：由 Comlino 框架 Identity/LoginAudit 记录查询（Nexmux 不建表、不写接口）；不记录明文密码；失败原因对外模糊化、对内审计详细（见 07）。
 
 ### 2.2 管理员用户与角色（复用 Comlino Admin IAM）
@@ -35,7 +35,7 @@
 ### 3.1 资源码与命名
 
 - 资源码格式：`<extension>.<entity>:<action>`（如 `nexmux.console.provider:view`、`nexmux.console.route:publish`、`nexmux.console.client:rotate-secret`）；管理面 IAM 资源使用 Comlino Admin 标准码（`admin.iam.user:*`、`admin.iam.role:*` 等，以框架资源目录为准）。
-- 资源声明：`resource-catalog.yaml`（domain/module/resource 分组、view/operation、中文/英文 displayName、orderIndex）；后端贡献 `resources` 与前端资源目录必须一致（`contract.test.ts` / `extension validate` 校验）。
+- 资源声明：`resource-catalog.yaml`（`metadata.catalogId` 标识归属，domain/module/resource 分组、view/operation、中文/英文 displayName/orderIndex）；后端贡献 `resources` 与前端资源目录必须一致（`contract.test.ts` / `extension validate` 校验）；catalog 只做展示元数据，不授予权限，引用的资源码必须已在贡献中声明。
 - 现有资源码（第一阶段已定义，目标按功能补全）：
   - `nexmux.console.provider:view` / `provider:manage`
   - `nexmux.console.model:view`（只读模型目录聚合视图；无 `model:manage`，模型目录条目写操作走 `provider:manage`）

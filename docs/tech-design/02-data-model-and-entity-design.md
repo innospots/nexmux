@@ -466,7 +466,7 @@ erDiagram
 | `dimension_json` | json | | 触发维度 |
 | `started_at` / `resolved_at` / `last_evaluated_at` | datetime(3) | | 生命周期时间 |
 | `summary` | varchar(512) | | 摘要 |
-| `notify_state_json` | json | | 通知状态 |
+| `notify_state_json` | json | | 通知状态：`{ firing?: AlertNotificationState, resolved?: AlertNotificationState }`，含 `phase/status(SENT|PARTIAL|FAILED)/attempts/lastAttemptAt/deliveredAt/lastError/channels[]` 用于重试与去重；webhook target 脱敏（不含 query/userinfo） |
 
 索引：`idx_alert_event_rule_status(alert_rule_id, status)`、`idx_alert_event_started(started_at)`。告警事件按保留策略清理。
 

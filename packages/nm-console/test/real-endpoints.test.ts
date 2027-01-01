@@ -822,7 +822,8 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
         threshold: 40,
         windowSeconds: 300,
         severity: 'CRITICAL',
-        dimension: { routeCode: 'general' }
+        dimension: { routeCode: 'general' },
+        notifyChannels: [{ type: 'log' }]
       }
     })
     const rule = created.result as { alertRuleId: string; name: string; threshold: string }
@@ -833,8 +834,14 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
     const evaluated = await h.call({ method: 'POST', path: '/api/d/alert-evaluate' })
     expect(evaluated.result).toMatchObject({ evaluated: 1 })
     expect((evaluated.result as { firing: unknown[] }).firing).toHaveLength(1)
+    expect((evaluated.result as { firing: Array<{ notifyState?: unknown }> }).firing[0]?.notifyState).toMatchObject({
+      firing: { status: 'SENT', channels: [{ type: 'log', status: 'SENT' }] }
+    })
     const events = await h.call({ method: 'GET', path: '/api/d/alert-events', query: { status: 'FIRING' } })
-    expect(events.result).toMatchObject({ total: 1, items: [{ status: 'FIRING', alertRuleId: rule.alertRuleId }] })
+    expect(events.result).toMatchObject({
+      total: 1,
+      items: [{ status: 'FIRING', alertRuleId: rule.alertRuleId, notifyState: { firing: { status: 'SENT' } } }]
+    })
 
     const updated = await h.call({
       method: 'PUT',

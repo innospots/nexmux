@@ -230,8 +230,13 @@ interface LiveSnapshot {
   - 配置快照过期/刷新失败：`nexmux_config_snapshot_generated_timestamp_seconds` 长时间未更新、`nexmux_config_snapshot_refresh_failures_total` 增长；或 `/api/d/monitor/health` 显示 Gateway 已加载 `snapshotHash` 与 Console 当前构建 hash 不一致；
   - Observer 丢弃率 > 阈值；
   - Provider 健康探测失败/未知密钥。
-- 事件去重：`fingerprint = hash(alert_rule_id + dimension_json)`；触发写 `nm_alert_event`（FIRING），恢复写 `RESOLVED`；通知由宿主内置 `Notifier`（按规则 `notify_channels_json` 的 Webhook/IM/邮件配置，异步入有界队列，带超时/重试/脱敏）发送；通知通道不是插件类型，v1 不接受 Notifier 插件。
-- 当前阶段：告警仅设计，页面「可用性监控」已有近期错误列表；后续增加告警页面/通知配置。
+- 事件去重：`fingerprint = hash(alert_rule_id + dimension_json)`；触发写 `nm_alert_event`（FIRING），恢复写 `RESOLVED`；通知由宿主内置 `Notifier`（按规则 `notify_channels_json` 的 Webhook/日志配置，带超时/重试/脱敏）发送；通知通道不是插件类型，v1 不接受 Notifier 插件。
+- 阶段 3B-3 已落地通知实现（`AlertService`）：
+  - 通道：`{ type: "log" }` 与 `{ type: "webhook", url, headers?, timeoutMs? }`（也兼容 `channel/kind` 与 `http` 别名）；未配置 `notify_channels_json` 时不发送通知。
+  - 触发与恢复：每次 `evaluate` 对 FIRING 事件发送 `alert.firing` 通知；事件转 `RESOLVED` 时发送 `alert.resolved` 恢复通知；同一事件同一阶段完全送达（`status=SENT`）后再次评估不重复发送。
+  - 重试：单通道每次评估最多 `maxAttempts`（默认 3）次，指数退避基数 `retryBackoffMs`（默认 100ms）；webhook 默认 5s 超时；通道部分成功记为 `PARTIAL`，下次评估仅重试失败通道；全部失败记 `FAILED` 并在下次评估重试。
+  - `notify_state_json`：`{ firing?: { phase, status: SENT|PARTIAL|FAILED, attempts, lastAttemptAt, deliveredAt?, lastError?, channels: [{ type, target, status, attempts, lastError?, deliveredAt? }] }, resolved?: ... }`；webhook target 仅保存 `origin+pathname`（剥离 query/userinfo），错误信息对 webhook URL 脱敏，不保存请求头或正文中的密钥。
+  - 单元测试覆盖成功/去重/恢复通知/重试成功/持续失败/部分通道/非法通道/超时。
 
 ### 6.2 健康检查
 

@@ -42,6 +42,75 @@ export interface AlertEvaluationResult {
   resolved: AlertEventModel[]
 }
 
+export interface AlertLogger {
+  info?(message: string): void
+  warn?(message: string): void
+  error?(message: string): void
+}
+
+export interface AlertServiceOptions {
+  fetcher?: typeof fetch
+  logger?: AlertLogger
+  /** Attempts per channel per evaluation (default 3). */
+  maxAttempts?: number
+  /** Base backoff between attempts in milliseconds (default 100, 0 in tests). */
+  retryBackoffMs?: number
+  /** Default webhook timeout in milliseconds (default 5000). */
+  webhookTimeoutMs?: number
+  sleep?: (ms: number) => Promise<void>
+}
+
+export interface AlertChannelDeliveryState {
+  type: string
+  target: string
+  status: 'SENT' | 'FAILED'
+  attempts: number
+  lastError?: string
+  deliveredAt?: string
+}
+
+export interface AlertNotificationState {
+  phase: 'FIRING' | 'RESOLVED'
+  status: 'SENT' | 'PARTIAL' | 'FAILED'
+  attempts: number
+  lastAttemptAt: string
+  deliveredAt?: string
+  lastError?: string
+  channels: AlertChannelDeliveryState[]
+}
+
+interface AlertNotifyState {
+  firing?: AlertNotificationState
+  resolved?: AlertNotificationState
+}
+
+interface NormalizedChannel {
+  type: string
+  target: string
+  url?: string
+  headers: Record<string, string>
+  timeoutMs: number
+}
+
+function redactWebhookTarget(url: string): string {
+  if (url === '') return 'webhook'
+  try {
+    const parsed = new URL(url)
+    return `${parsed.origin}${parsed.pathname}`
+  } catch {
+    return 'webhook'
+  }
+}
+
+function normalizeHeaders(value: unknown): Record<string, string> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return {}
+  const headers: Record<string, string> = {}
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof item === 'string' && item !== '') headers[key] = item
+  }
+  return headers
+}
+
 const OPERATORS = new Set(['gt', 'gte', 'lt', 'lte', 'eq', 'ne', '>', '>=', '<', '<=', '==', '!='])
 
 function percentile(values: number[], ratio: number): number {
@@ -118,11 +187,183 @@ export class AlertService {
   private readonly rules: AlertRuleRepository
   private readonly events: AlertEventRepository
   private readonly logs: RequestLogService
+  private readonly fetcher: typeof fetch
+  private readonly logger: AlertLogger
+  private readonly maxAttempts: number
+  private readonly retryBackoffMs: number
+  private readonly webhookTimeoutMs: number
+  private readonly sleep: (ms: number) => Promise<void>
 
-  constructor(db: DatabaseService, actorId = 'system') {
+  constructor(db: DatabaseService, actorId = 'system', options: AlertServiceOptions = {}) {
     this.rules = new AlertRuleRepository(db, actorId)
     this.events = new AlertEventRepository(db)
     this.logs = new RequestLogService(db)
+    this.fetcher = options.fetcher ?? fetch
+    this.logger = options.logger ?? { info: (message) => console.info(message) }
+    this.maxAttempts = Math.max(1, options.maxAttempts ?? 3)
+    this.retryBackoffMs = Math.max(0, options.retryBackoffMs ?? 100)
+    this.webhookTimeoutMs = Math.max(1, options.webhookTimeoutMs ?? 5_000)
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+  }
+
+  private channelsOf(rule: AlertRuleModel): NormalizedChannel[] {
+    const raw = Array.isArray(rule.notifyChannels) ? rule.notifyChannels : []
+    const channels: NormalizedChannel[] = []
+    for (const item of raw) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+      const config = item as Record<string, unknown>
+      const type = String(config.type ?? config.channel ?? config.kind ?? '').trim().toLowerCase()
+      const timeoutMs =
+        typeof config.timeoutMs === 'number' && Number.isFinite(config.timeoutMs) && config.timeoutMs > 0
+          ? config.timeoutMs
+          : this.webhookTimeoutMs
+      if (type === 'log' || type === 'logger') {
+        channels.push({ type: 'log', target: 'log', headers: {}, timeoutMs })
+      } else if (type === 'webhook' || type === 'http') {
+        const url = typeof config.url === 'string' ? config.url.trim() : typeof config.target === 'string' ? config.target.trim() : ''
+        channels.push({
+          type: 'webhook',
+          target: redactWebhookTarget(url),
+          ...(url !== '' ? { url } : {}),
+          headers: normalizeHeaders(config.headers),
+          timeoutMs
+        })
+      } else {
+        channels.push({ type: type === '' ? 'unknown' : type, target: type === '' ? 'unknown' : type, headers: {}, timeoutMs })
+      }
+    }
+    return channels
+  }
+
+  private redactErrorMessage(error: unknown, channel: NormalizedChannel): string {
+    const message = error instanceof Error ? error.message : String(error)
+    const redacted = channel.url !== undefined && channel.url !== '' ? message.split(channel.url).join(channel.target) : message
+    return redacted.slice(0, 300)
+  }
+
+  private async deliverChannel(
+    channel: NormalizedChannel,
+    payload: Record<string, unknown>,
+    now: Date
+  ): Promise<AlertChannelDeliveryState> {
+    let attempts = 0
+    let lastError = ''
+    for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
+      attempts = attempt
+      try {
+        if (channel.type === 'log') {
+          const alert = payload.alert as { summary?: string | null }
+          this.logger.info?.(`[nexmux-alert] ${String(payload.event)} ${alert.summary ?? ''}`)
+        } else if (channel.type === 'webhook') {
+          if (channel.url === undefined || !/^https?:\/\//i.test(channel.url)) {
+            throw new Error('webhook url must be http(s)')
+          }
+          const controller = new AbortController()
+          const timer = setTimeout(() => controller.abort(), channel.timeoutMs)
+          timer.unref?.()
+          try {
+            const response = await this.fetcher(channel.url, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', ...channel.headers },
+              body: JSON.stringify(payload),
+              signal: controller.signal
+            })
+            if (!response.ok) throw new Error(`webhook returned HTTP ${response.status}`)
+          } finally {
+            clearTimeout(timer)
+          }
+        } else {
+          throw new Error(`unsupported notification channel type ${channel.type}`)
+        }
+        return {
+          type: channel.type,
+          target: channel.target,
+          status: 'SENT',
+          attempts,
+          deliveredAt: now.toISOString()
+        }
+      } catch (error) {
+        lastError = this.redactErrorMessage(error, channel)
+        if (attempt < this.maxAttempts && this.retryBackoffMs > 0) {
+          await this.sleep(this.retryBackoffMs * attempt)
+        }
+      }
+    }
+    return { type: channel.type, target: channel.target, status: 'FAILED', attempts, lastError }
+  }
+
+  private async notifyEvent(
+    rule: AlertRuleModel,
+    event: AlertEventModel,
+    phase: 'FIRING' | 'RESOLVED',
+    now: Date
+  ): Promise<AlertEventModel> {
+    const channels = this.channelsOf(rule)
+    if (channels.length === 0) return event
+    const notifyState: AlertNotifyState = { ...((event.notifyState ?? {}) as AlertNotifyState) }
+    const key = phase === 'FIRING' ? 'firing' : 'resolved'
+    const previous = notifyState[key]
+    if (previous?.status === 'SENT') return event
+    const payload = {
+      event: phase === 'FIRING' ? 'alert.firing' : 'alert.resolved',
+      phase,
+      generatedAt: now.toISOString(),
+      rule: {
+        alertRuleId: rule.alertRuleId,
+        name: rule.name,
+        metric: rule.metric,
+        operator: rule.operator,
+        threshold: rule.threshold,
+        windowSeconds: rule.windowSeconds,
+        severity: rule.severity,
+        dimension: rule.dimension
+      },
+      alert: {
+        alertEventId: event.alertEventId,
+        fingerprint: event.fingerprint,
+        status: event.status,
+        value: event.value,
+        threshold: event.threshold,
+        summary: event.summary,
+        startedAt: event.startedAt,
+        resolvedAt: event.resolvedAt,
+        lastEvaluatedAt: event.lastEvaluatedAt
+      }
+    }
+    const deliveries: AlertChannelDeliveryState[] = []
+    let newAttempts = 0
+    for (const [index, channel] of channels.entries()) {
+      const prior = previous?.channels[index]
+      if (
+        prior !== undefined &&
+        prior.type === channel.type &&
+        prior.target === channel.target &&
+        prior.status === 'SENT'
+      ) {
+        deliveries.push(prior)
+        continue
+      }
+      const delivery = await this.deliverChannel(channel, payload, now)
+      newAttempts += delivery.attempts
+      deliveries.push(delivery)
+    }
+    const allSent = deliveries.every((delivery) => delivery.status === 'SENT')
+    const anySent = deliveries.some((delivery) => delivery.status === 'SENT')
+    const firstFailure = deliveries.find((delivery) => delivery.status === 'FAILED')
+    const entry: AlertNotificationState = {
+      phase,
+      status: allSent ? 'SENT' : anySent ? 'PARTIAL' : 'FAILED',
+      attempts: (previous?.attempts ?? 0) + newAttempts,
+      lastAttemptAt: now.toISOString(),
+      ...(allSent ? { deliveredAt: now.toISOString() } : {}),
+      ...(firstFailure?.lastError !== undefined ? { lastError: firstFailure.lastError } : {}),
+      channels: deliveries
+    }
+    notifyState[key] = entry
+    const updated = await this.events.update(event.alertEventId, {
+      notifyStateJson: notifyState as unknown as Record<string, unknown>
+    })
+    return toAlertEventModel(updated)
   }
 
   async listRules(): Promise<AlertRuleModel[]> {
@@ -217,39 +458,45 @@ export class AlertService {
       const triggered = compare(rule.operator, value, threshold)
       const summary = `${rule.name}: ${rule.metric}=${value.toDecimalPlaces(4).toString()} (${rule.operator} ${rule.threshold})`
       if (triggered) {
+        let event: AlertEventModel
         if (existing !== null) {
-          const updated = await this.events.update(existing.alertEventId, {
-            status: 'FIRING',
-            value: value.toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toString(),
-            threshold: rule.threshold,
-            lastEvaluatedAt: now,
-            summary
-          })
-          firing.push(toAlertEventModel(updated))
+          event = toAlertEventModel(
+            await this.events.update(existing.alertEventId, {
+              status: 'FIRING',
+              value: value.toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toString(),
+              threshold: rule.threshold,
+              lastEvaluatedAt: now,
+              summary
+            })
+          )
         } else {
-          const created = await this.events.create({
-            alertRuleId: rule.alertRuleId,
-            fingerprint,
-            status: 'FIRING',
+          event = toAlertEventModel(
+            await this.events.create({
+              alertRuleId: rule.alertRuleId,
+              fingerprint,
+              status: 'FIRING',
+              value: value.toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toString(),
+              threshold: rule.threshold,
+              dimensionJson: rule.dimension ?? null,
+              startedAt: now,
+              lastEvaluatedAt: now,
+              summary
+            })
+          )
+        }
+        firing.push(await this.notifyEvent(rule, event, 'FIRING', now))
+      } else if (existing !== null) {
+        const resolvedEvent = toAlertEventModel(
+          await this.events.update(existing.alertEventId, {
+            status: 'RESOLVED',
             value: value.toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toString(),
             threshold: rule.threshold,
-            dimensionJson: rule.dimension ?? null,
-            startedAt: now,
+            resolvedAt: now,
             lastEvaluatedAt: now,
             summary
           })
-          firing.push(toAlertEventModel(created))
-        }
-      } else if (existing !== null) {
-        const updated = await this.events.update(existing.alertEventId, {
-          status: 'RESOLVED',
-          value: value.toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toString(),
-          threshold: rule.threshold,
-          resolvedAt: now,
-          lastEvaluatedAt: now,
-          summary
-        })
-        resolved.push(toAlertEventModel(updated))
+        )
+        resolved.push(await this.notifyEvent(rule, resolvedEvent, 'RESOLVED', now))
       }
     }
     return { evaluated: rules.length, firing, resolved }

@@ -19,6 +19,6 @@ export function registerSaveProviderEndpoint(context: Context, runtime: ConsoleR
     audit: { action: 'nexmux.provider.update', resource: NEXMUX_RESOURCE_CODES.providerManage },
     schema: { body: { type: 'object' } },
     handler: (request) =>
-      new ProviderCommandService(runtime, runtime.forActor(actorOf(request))).update(codeOf(request), bodyOf(request))
+      new ProviderCommandService(runtime, runtime.forActor(actorOf(request)), actorOf(request)).update(codeOf(request), bodyOf(request))
   })
 }

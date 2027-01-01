@@ -19,6 +19,6 @@ export function registerDisableProviderEndpoint(context: Context, runtime: Conso
     audit: { action: 'nexmux.provider.disable', resource: NEXMUX_RESOURCE_CODES.providerManage },
     schema: {},
     handler: (request) =>
-      new ProviderCommandService(runtime, runtime.forActor(actorOf(request))).setStatus(codeOf(request), 'DISABLED')
+      new ProviderCommandService(runtime, runtime.forActor(actorOf(request)), actorOf(request)).setStatus(codeOf(request), 'DISABLED')
   })
 }

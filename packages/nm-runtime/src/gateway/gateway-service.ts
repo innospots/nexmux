@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import {
   AppKeySecretHasher,
+  assertSafeOutboundUrl,
+  privateOutboundAllowed,
   CredentialCipher,
   appKeyHasherFromEnv,
   credentialCipherFromEnv,
@@ -967,6 +969,11 @@ export class GatewayService {
     const baseUrl = typeof candidate.provider.baseUrl === 'string' ? candidate.provider.baseUrl : ''
     if (baseUrl === '') {
       throw new GatewayError({ statusCode: 502, code: 'NMX_UPSTREAM_CONFIG', type: 'upstream_error', message: 'Provider baseUrl is missing' })
+    }
+    try {
+      assertSafeOutboundUrl(baseUrl, { allowPrivate: privateOutboundAllowed(this.env) })
+    } catch {
+      throw new GatewayError({ statusCode: 502, code: 'NMX_UPSTREAM_CONFIG', type: 'upstream_error', message: 'Provider baseUrl is blocked by outbound URL policy' })
     }
     const advanced = (candidate.provider.advanced ?? {}) as Record<string, unknown>
     const headers: Record<string, string> = {}

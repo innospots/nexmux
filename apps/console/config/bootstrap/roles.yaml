@@ -52,6 +52,7 @@ roles:
       - nexmux.console.client-template:view
       - nexmux.console.client-template:manage
       - nexmux.console.ops:view
+      - nexmux.console.ops:export
       - nexmux.console.monitor:view
       - nexmux.console.usage:view
       - nexmux.console.debug:invoke

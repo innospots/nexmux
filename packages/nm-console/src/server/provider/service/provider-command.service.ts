@@ -12,6 +12,7 @@ import {
 import type { ProviderRecord } from '../domain/vo/provider.vo.js'
 import { ProviderViewService } from './provider-view.service.js'
 import { ProviderTemplateService } from './provider-template.service.js'
+import { recordAuditDiff } from '../../shared/audit-diff.js'
 
 const DEFAULT_ICONS: Record<string, string> = {
   openai: 'zap',
@@ -39,9 +40,24 @@ export class ProviderCommandService {
 
   constructor(
     private readonly runtime: ConsoleRuntime,
-    private readonly services: ConsoleServices
+    private readonly services: ConsoleServices,
+    private readonly actorId = 'system'
   ) {
     this.views = new ProviderViewService(runtime, services)
+  }
+
+  private auditSnapshot(model: ProviderModel): Record<string, unknown> {
+    return {
+      code: model.code,
+      name: model.name,
+      icon: model.icon,
+      category: model.category,
+      description: model.description,
+      protocol: model.protocol,
+      baseUrl: model.baseUrl,
+      sourceTemplate: model.sourceTemplate,
+      advanced: model.advanced
+    }
   }
 
   async create(rawBody: unknown): Promise<ProviderRecord> {
@@ -124,6 +140,14 @@ export class ProviderCommandService {
       })
     }
     this.runtime.invalidateSnapshot()
+    await recordAuditDiff(this.runtime.audit, {
+      actorId: this.actorId,
+      action: 'nexmux.provider.create',
+      resource: 'nexmux.console.provider:manage',
+      targetId: created.code,
+      before: null,
+      after: { ...this.auditSnapshot(created), providerType, capabilities, models: modelIds }
+    })
     return this.views.recordOf(await this.services.providerQuery.getByCode(code))
   }
 
@@ -193,6 +217,14 @@ export class ProviderCommandService {
       await this.services.providerLifecycle.setStatus(code, body.status === 'enabled' ? 'ENABLED' : 'DISABLED')
     }
     this.runtime.invalidateSnapshot()
+    await recordAuditDiff(this.runtime.audit, {
+      actorId: this.actorId,
+      action: 'nexmux.provider.update',
+      resource: 'nexmux.console.provider:manage',
+      targetId: code,
+      before: this.auditSnapshot(existing),
+      after: this.auditSnapshot(updated)
+    })
     return this.views.recordOf((await this.services.providerQuery.getByCode(code)) ?? updated)
   }
 

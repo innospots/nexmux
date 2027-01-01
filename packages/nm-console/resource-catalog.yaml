@@ -140,6 +140,10 @@ domains:
             displayName: { zh-CN: 查看用量与成本, en-US: View usage and costs }
             group: view
             orderIndex: 30
+          - code: nexmux.console.ops:export
+            displayName: { zh-CN: 导出运行数据, en-US: Export operations data }
+            group: operation
+            orderIndex: 40
       - key: debug
         displayName:
           zh-CN: 调试台

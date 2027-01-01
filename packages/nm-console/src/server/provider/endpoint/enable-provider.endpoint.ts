@@ -19,6 +19,6 @@ export function registerEnableProviderEndpoint(context: Context, runtime: Consol
     audit: { action: 'nexmux.provider.enable', resource: NEXMUX_RESOURCE_CODES.providerManage },
     schema: {},
     handler: (request) =>
-      new ProviderCommandService(runtime, runtime.forActor(actorOf(request))).setStatus(codeOf(request), 'ENABLED')
+      new ProviderCommandService(runtime, runtime.forActor(actorOf(request)), actorOf(request)).setStatus(codeOf(request), 'ENABLED')
   })
 }

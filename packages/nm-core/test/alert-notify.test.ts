@@ -295,5 +295,30 @@ describe('AlertService notifications', () => {
       status: 'FAILED',
       lastError: 'request aborted'
     })
+
+    // Webhook SSRF targets (metadata/private) are rejected before any network call.
+    const ssrfUrls: string[] = []
+    const ssrfAlerts = new AlertService(core.db, 'admin', {
+      fetcher: (async (input: RequestInfo | URL) => {
+        ssrfUrls.push(String(input))
+        return new Response('unexpected', { status: 200 })
+      }) as typeof fetch,
+      logger: {},
+      maxAttempts: 1,
+      retryBackoffMs: 0
+    })
+    const ssrfRule = await ssrfAlerts.createRule({
+      name: 'SSRF webhook',
+      metric: 'REQUESTS',
+      operator: 'gte',
+      threshold: 1,
+      windowSeconds: 300,
+      notifyChannels: [{ type: 'webhook', url: 'http://169.254.169.254/latest/meta-data' }]
+    })
+    const ssrfEvents = await ssrfAlerts.evaluate(now)
+    const ssrfEvent = ssrfEvents.firing.find((item) => item.alertRuleId === ssrfRule.alertRuleId) as AlertEventModel
+    expect(ssrfUrls.some((url) => url.includes('169.254.169.254'))).toBe(false)
+    expect((ssrfEvent.notifyState as { firing: { status: string; lastError: string } }).firing).toMatchObject({ status: 'FAILED' })
+    expect((ssrfEvent.notifyState as { firing: { lastError: string } }).firing.lastError).toContain('Blocked outbound URL')
   })
 })

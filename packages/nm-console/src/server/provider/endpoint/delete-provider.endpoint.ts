@@ -19,6 +19,6 @@ export function registerDeleteProviderEndpoint(context: Context, runtime: Consol
     audit: { action: 'nexmux.provider.delete', resource: NEXMUX_RESOURCE_CODES.providerManage, targetId: 'query.code' },
     schema: {},
     handler: (request) =>
-      new ProviderCommandService(runtime, runtime.forActor(actorOf(request))).delete(codeOf(request))
+      new ProviderCommandService(runtime, runtime.forActor(actorOf(request)), actorOf(request)).delete(codeOf(request))
   })
 }

@@ -77,6 +77,7 @@
 
 | 方法 | 路径 | 说明 | 主要参数/响应 | 资源码 |
 | --- | --- | --- | --- | --- |
+| GET | `/api/d/call-logs-export` | 导出调用日志 CSV | query `start,end`（最大 31 天，最多 5000 行）；返回 `{ filename, mimeType:'text/csv; charset=utf-8', content, rowCount, columns, redacted:true }`；仅导出标量列（时间/requestId/状态/HTTP/路由/供应商/模型/延迟/TTFT/Token/成本/错误码），不含 Prompt/响应/密钥/主体 JSON；按 `authorization.fields`（字段键 `callLog.time|cost|model|provider|...`，`omit` 删列 / `mask` 值替换 `***`）应用字段级权限；CSV 公式注入防护；资源 `nexmux.console.ops:export` + 审计 `nexmux.call-log.export` |
 | GET | `/api/d/stats-dashboard` | 监控概览聚合 | query: `start,end`；响应 `range, stats, trend, trendSummary, models, providers, gateways`（与 02 文档实体聚合口径一致） | `nexmux.console.ops:view` |
 | GET | `/api/d/stats-model-usage` | 模型用量 | `start,end`；响应 `items,total,summary,trend,trendSeries,distribution` | `nexmux.console.ops:view` |
 | GET | `/api/d/stats-provider-usage` | 供应商用量 | 同上 | 同上 |

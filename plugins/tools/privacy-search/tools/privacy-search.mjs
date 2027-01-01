@@ -56,7 +56,7 @@ export function privacySearchTool(context) {
           url.searchParams.set('q', query)
           url.searchParams.set('format', 'json')
           if (language !== undefined) url.searchParams.set('language', language)
-          const response = await fetch(url.toString(), {
+          const response = await (context?.fetch ?? fetch)(url.toString(), {
             method: 'GET',
             headers: {
               accept: 'application/json',
@@ -81,7 +81,7 @@ export function privacySearchTool(context) {
           url.searchParams.set('format', 'json')
           url.searchParams.set('no_html', '1')
           url.searchParams.set('skip_disambig', '1')
-          const response = await fetch(url.toString(), { method: 'GET', headers: { accept: 'application/json' }, signal: controller.signal })
+          const response = await (context?.fetch ?? fetch)(url.toString(), { method: 'GET', headers: { accept: 'application/json' }, signal: controller.signal })
           if (!response || !response.ok) throw new Error(`privacy-search duckduckgo upstream returned HTTP ${response?.status ?? 0}`)
           const json = await response.json()
           const results = []

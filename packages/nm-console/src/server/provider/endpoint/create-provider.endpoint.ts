@@ -19,6 +19,6 @@ export function registerCreateProviderEndpoint(context: Context, runtime: Consol
     audit: { action: 'nexmux.provider.create', resource: NEXMUX_RESOURCE_CODES.providerManage },
     schema: { body: { type: 'object' } },
     handler: (request) =>
-      new ProviderCommandService(runtime, runtime.forActor(actorOf(request))).create(bodyOf(request))
+      new ProviderCommandService(runtime, runtime.forActor(actorOf(request)), actorOf(request)).create(bodyOf(request))
   })
 }

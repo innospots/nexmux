@@ -60,7 +60,7 @@ export function webSearchTool(context) {
         if (provider === 'tavily') {
           if (apiKey === '') throw new Error('web-search tavily provider requires apiKey')
           const endpoint = String(context?.config?.endpoint ?? '') || 'https://api.tavily.com/search'
-          const response = await fetch(endpoint, {
+          const response = await (context?.fetch ?? fetch)(endpoint, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -86,7 +86,7 @@ export function webSearchTool(context) {
           url.searchParams.set('q', query)
           url.searchParams.set('count', String(maxResults))
           if (language !== undefined) url.searchParams.set('search_lang', language)
-          const response = await fetch(url.toString(), {
+          const response = await (context?.fetch ?? fetch)(url.toString(), {
             method: 'GET',
             headers: { accept: 'application/json', 'x-subscription-token': apiKey },
             signal: controller.signal
@@ -106,7 +106,7 @@ export function webSearchTool(context) {
           url.searchParams.set('q', query)
           url.searchParams.set('format', 'json')
           if (language !== undefined) url.searchParams.set('language', language)
-          const response = await fetch(url.toString(), {
+          const response = await (context?.fetch ?? fetch)(url.toString(), {
             method: 'GET',
             headers: { accept: 'application/json', ...(apiKey !== '' ? { authorization: `Bearer ${apiKey}` } : {}) },
             signal: controller.signal

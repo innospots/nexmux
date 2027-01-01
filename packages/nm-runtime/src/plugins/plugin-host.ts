@@ -3,7 +3,7 @@ import { access, readdir, readFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
-import type { PluginInstanceService } from '@nexmux/nm-core'
+import { assertSafeOutboundUrl, privateOutboundAllowed, type PluginInstanceService } from '@nexmux/nm-core'
 import { computePluginDigest } from './digest.js'
 import { applySchemaDefaults, extractSchemaSecrets, validateJsonSchema } from './schema.js'
 import { isBuiltinUpstreamProtocol, normalizeUpstreamProtocol } from '../protocol/registry.js'
@@ -73,6 +73,8 @@ export interface PluginHostOptions {
   hookFailureThreshold?: number
   /** Cooldown before a circuit-broken hook is probed again (default 30000 ms). */
   hookCooldownMs?: number
+  /** Optional host allowlist for plugin outbound fetches (supports exact hosts and `.domain`/`*.domain`). */
+  outboundAllowlist?: string[]
 }
 
 export interface PluginListDescriptor {
@@ -226,6 +228,8 @@ export class PluginHost {
   private readonly hookTimeoutMs: number
   private readonly hookFailureThreshold: number
   private readonly hookCooldownMs: number
+  private readonly outboundAllowlist: string[]
+  private readonly allowPrivateOutbound: boolean
   private readonly hookStates = new Map<string, {
     pluginId: string
     hook: string
@@ -247,6 +251,38 @@ export class PluginHost {
     this.hookTimeoutMs = Math.max(1, options.hookTimeoutMs ?? 10_000)
     this.hookFailureThreshold = Math.max(1, options.hookFailureThreshold ?? 5)
     this.hookCooldownMs = Math.max(0, options.hookCooldownMs ?? 30_000)
+    const env = options.env ?? process.env
+    this.allowPrivateOutbound = privateOutboundAllowed(env)
+    const allowlist =
+      options.outboundAllowlist ??
+      (env.NEXMUX_PLUGIN_OUTBOUND_ALLOWLIST !== undefined
+        ? env.NEXMUX_PLUGIN_OUTBOUND_ALLOWLIST.split(',').map((item) => item.trim())
+        : [])
+    this.outboundAllowlist = allowlist.filter((item) => item !== '')
+  }
+
+  private async safePluginFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    const parsed = assertSafeOutboundUrl(url, { allowPrivate: this.allowPrivateOutbound, purpose: 'plugin' })
+    if (this.outboundAllowlist.length > 0 && !this.outboundAllowlist.includes('*')) {
+      const host = parsed.hostname.toLowerCase()
+      const allowed = this.outboundAllowlist.some((entry) => {
+        const pattern = entry.toLowerCase()
+        if (pattern.startsWith('*.')) {
+          const suffix = pattern.slice(2)
+          return host === suffix || host.endsWith(`.${suffix}`)
+        }
+        if (pattern.startsWith('.')) {
+          const suffix = pattern.slice(1)
+          return host === suffix || host.endsWith(`.${suffix}`)
+        }
+        return host === pattern
+      })
+      if (!allowed) {
+        throw new PluginHostError('PLUGIN_OUTBOUND_DENIED', `Outbound host ${host} is not in the plugin outbound allowlist`)
+      }
+    }
+    return fetch(input, init)
   }
 
   get isLoaded(): boolean {
@@ -1778,6 +1814,7 @@ export class PluginHost {
       config: { ...entry.config },
       secrets: { ...entry.secrets },
       data: entry.data ?? {},
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => this.safePluginFetch(input, init),
       logger: {
         info: (message) => logger?.info?.(`[plugin:${entry.manifest.id}] ${message}`),
         warn: (message) => logger?.warn?.(`[plugin:${entry.manifest.id}] ${message}`),

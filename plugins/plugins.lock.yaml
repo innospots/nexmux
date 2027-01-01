@@ -8,11 +8,11 @@ plugins:
   - id: mcp-connector
     version: 0.1.0
     kind: tools
-    digest: sha256:4e4195b59a85ccc7c687dfac178ab73781c5d76edf9513ecf0866bf3daba5067
+    digest: sha256:dcc4047912b646633adfba26e9d307a35068d1c3e82cede056b2731d4d17162f
   - id: privacy-search
     version: 0.1.0
     kind: tools
-    digest: sha256:22b720268c9fdfaf870ce102c813682f17c43c1827fe8d6c3bc8e92eb19e6407
+    digest: sha256:6fb4011798f021b43f861430b8625f4cffb2faa77cfd252650e8497760681bad
   - id: prompt-skills
     version: 0.1.0
     kind: tools
@@ -24,4 +24,4 @@ plugins:
   - id: web-search
     version: 0.1.0
     kind: tools
-    digest: sha256:66b346119c8a37c7108532eb540e9ae0343063c4d633f64b848af2dab6abf229
+    digest: sha256:15e37c1d306216415bb0b37db3ef98251ac92e5d7fa58372e8dc9ca880ea19ee

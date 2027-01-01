@@ -105,7 +105,8 @@ export function createMcpConnector(context) {
       ...(options.notification === true && params !== undefined ? { params } : {})
     }
     try {
-      const response = await fetch(server.url, {
+      const fetcher = typeof context?.fetch === 'function' ? context.fetch : fetch
+      const response = await fetcher(server.url, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),

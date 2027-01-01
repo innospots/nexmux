@@ -11,6 +11,7 @@ import {
 } from '../domain/model/alert.model.js'
 import { AlertRuleRepository } from '../repository/alert-rule.repository.js'
 import { AlertEventRepository } from '../repository/alert-event.repository.js'
+import { assertSafeOutboundUrl, privateOutboundAllowed } from '../../shared/security/ssrf-guard.js'
 
 export interface CreateAlertRuleInput {
   name: string
@@ -258,6 +259,7 @@ export class AlertService {
           if (channel.url === undefined || !/^https?:\/\//i.test(channel.url)) {
             throw new Error('webhook url must be http(s)')
           }
+          assertSafeOutboundUrl(channel.url, { allowPrivate: privateOutboundAllowed() })
           const controller = new AbortController()
           const timer = setTimeout(() => controller.abort(), channel.timeoutMs)
           timer.unref?.()

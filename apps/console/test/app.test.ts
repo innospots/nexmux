@@ -862,11 +862,14 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
     expect(sysAdminGrants).toContain('nexmux.console.provider:manage')
     expect(sysAdminGrants).not.toContain('nexmux.console.internal:read')
     const operatorGrants = await grantsOf('operator')
-    expect(operatorGrants).toEqual(expect.arrayContaining(['nexmux.console.provider:manage', 'nexmux.console.route:publish']))
+    expect(operatorGrants).toEqual(
+      expect.arrayContaining(['nexmux.console.provider:manage', 'nexmux.console.route:publish', 'nexmux.console.ops:export'])
+    )
     expect(operatorGrants).not.toContain('admin.iam.role:create')
     const viewerGrants = await grantsOf('viewer')
     expect(viewerGrants).toContain('nexmux.console.provider:view')
     expect(viewerGrants).not.toContain('nexmux.console.provider:manage')
+    expect(viewerGrants).not.toContain('nexmux.console.ops:export')
     expect(viewerGrants).not.toContain('nexmux.console.internal:read')
     const serviceGrants = await grantsOf('nexmux_internal_service')
     expect(serviceGrants).toContain('nexmux.console.internal:read')
@@ -909,6 +912,7 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
       const denied = await http.inject({ ...request, headers: viewerHeaders })
       expect(denied.statusCode, `${request.method} ${request.url}`).toBe(403)
     }
+    expect((await http.inject({ method: 'GET', url: '/api/d/call-logs-export', headers: viewerHeaders })).statusCode).toBe(403)
 
     const operatorRoleId = byCode.get('operator')!.id
     const operatorUser = await identity.register(
@@ -930,6 +934,16 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
       }
     })
     expect(operatorCreate.statusCode).toBe(200)
+    const operatorExport = await http.inject({
+      method: 'GET',
+      url: '/api/d/call-logs-export',
+      headers: operatorHeaders
+    })
+    expect(operatorExport.statusCode).toBe(200)
+    expect(unwrap<{ mimeType: string; content: string; redacted: boolean }>(operatorExport)).toMatchObject({
+      mimeType: 'text/csv; charset=utf-8',
+      redacted: true
+    })
     const operatorRolesCreate = await http.inject({
       method: 'POST',
       url: '/api/iam/roles',

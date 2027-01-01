@@ -1,4 +1,5 @@
 import { BusinessError, NotFoundError, ValidationError } from '@comlino/base'
+import { assertSafeOutboundUrl, OutboundUrlError, privateOutboundAllowed } from '../../shared/security/ssrf-guard.js'
 import type { DatabaseService } from '@comlino/core/database'
 import { ProviderCodes } from '../../shared/domain/status/nexmux.status.js'
 import { toProviderModel, type ProviderModel } from '../domain/model/provider.model.js'
@@ -141,6 +142,14 @@ export class ProviderLifecycleService {
     }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') {
       throw new BusinessError(ProviderCodes.INVALID_URL, { baseUrl: value })
+    }
+    try {
+      assertSafeOutboundUrl(url.toString(), { allowPrivate: privateOutboundAllowed() })
+    } catch (error) {
+      throw new BusinessError(ProviderCodes.INVALID_URL, {
+        baseUrl: value,
+        reason: error instanceof OutboundUrlError ? error.reason : 'blocked outbound URL'
+      })
     }
     url.username = ''
     url.password = ''

@@ -87,6 +87,8 @@ export interface PluginContext {
   secrets: Record<string, string>
   /** Parsed YAML/JSON documents declared in manifest `data` patterns. */
   data: Record<string, unknown[]>
+  /** Safe outbound fetch (SSRF guard + optional host allowlist). Falls back to global fetch when unavailable. */
+  fetch?: typeof fetch
   logger: {
     info(message: string, meta?: Record<string, unknown>): void
     warn(message: string, meta?: Record<string, unknown>): void

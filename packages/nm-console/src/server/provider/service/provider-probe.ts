@@ -1,5 +1,6 @@
 import { ValidationError } from '@comlino/base'
 import { asRecord, str } from '../../shared/query.js'
+import { assertSafeOutboundUrl, privateOutboundAllowed } from '@nexmux/nm-core'
 
 export const PROTOCOL_LABELS: Record<string, string> = {
   'openai-completions': 'OpenAI 兼容',
@@ -81,7 +82,7 @@ export function quickTestProvider(rawBody: unknown): {
   let model = str(body.model).trim()
   let urlValid = false
   try {
-    const parsed = new URL(baseUrl)
+    const parsed = assertSafeOutboundUrl(baseUrl, { allowPrivate: privateOutboundAllowed() })
     urlValid = parsed.protocol === 'http:' || parsed.protocol === 'https:'
   } catch {
     urlValid = false
@@ -121,6 +122,11 @@ export function discoverProviderModels(rawBody: unknown): {
   const body = asRecord(rawBody)
   const baseUrl = str(body.baseUrl).trim()
   if (baseUrl === '') throw new ValidationError([{ field: 'baseUrl', code: 'REQUIRED', message: 'Base URL is required' }])
+  try {
+    assertSafeOutboundUrl(baseUrl, { allowPrivate: privateOutboundAllowed() })
+  } catch (error) {
+    throw new ValidationError([{ field: 'baseUrl', code: 'SSRF_BLOCKED', message: error instanceof Error ? error.message : 'Base URL is blocked' }])
+  }
   const protocol = str(body.protocol) || detectProtocolForUrl(baseUrl)
   const apiKey = str(body.apiKey).trim()
   if (apiKey !== '' && apiKey.toLowerCase().includes('invalid')) {
@@ -139,6 +145,11 @@ export function fetchProviderIcon(rawBody: unknown): { icon: string; label: stri
   const body = asRecord(rawBody)
   const baseUrl = str(body.baseUrl).trim()
   if (baseUrl === '') throw new ValidationError([{ field: 'baseUrl', code: 'REQUIRED', message: 'Base URL is required' }])
+  try {
+    assertSafeOutboundUrl(baseUrl, { allowPrivate: privateOutboundAllowed() })
+  } catch (error) {
+    throw new ValidationError([{ field: 'baseUrl', code: 'SSRF_BLOCKED', message: error instanceof Error ? error.message : 'Base URL is blocked' }])
+  }
   const host = hostOf(baseUrl)
   const icon =
     host.includes('anthropic')

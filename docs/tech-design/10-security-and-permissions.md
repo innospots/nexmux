@@ -165,6 +165,17 @@
 | 第一阶段（当前） | Mock 登录/公开访问；页面/端点多为 `public`；用户/角色/日志页面使用 mock 数据（目标替换为 Comlino 框架能力）；AppKey 仅展示/Mock；无真实加密 |
 | 第二阶段 | 接入 Comlino Admin Identity/IAM/Audit/LoginAudit：真实登录/会话/用户角色/权限/登录日志/审计使用框架能力（不建自有表/接口）；Nexmux 页面/端点从 public 迁为 resource；资源码补齐并做权限矩阵测试；Provider 凭证/AppKey 哈希/加密落库 |
 | 第三阶段 | 权限细化（字段/敏感数据）、CSRF/加密/脱敏/保留策略、SSRF 防护、密码/会话安全策略、审计详情 diff/脱敏、导出权限；安全测试与渗透自测用例 |
+
+### 8.1 阶段 3D-1 安全加固落地说明
+
+- **SSRF 防护**：`nm-core/shared/security/ssrf-guard.ts` 提供 `assertSafeOutboundUrl` / `privateOutboundAllowed`：
+  - 仅允许 `http/https`（可配置禁止 http），拒绝 URL 内嵌凭据；拒绝 metadata（`169.254.169.254`、`metadata.google.internal`、`metadata`、`instance-data` 等）、链路本地、回环、私网 RFC1918、CGNAT、IPv6 回环/ULA/链路本地/组播及 IPv4-mapped 私网地址；`allowPrivate=true`（env `NEXMUX_ALLOW_PRIVATE_OUTBOUND_URLS=true` 或 `NEXMUX_ALLOW_PRIVATE_PROVIDER_URLS=true`）可为 Ollama/内网部署放开私网/回环，但 metadata/链路本地始终拒绝。
+  - Provider `baseUrl` 创建/更新（`ProviderLifecycleService.normalizeBaseUrl`，拒绝时返回 `NEXMUX_PROVIDER.INVALID_URL`）、`quickTestProvider`/`discoverProviderModels`/`fetchProviderIcon`、Gateway 上游请求 `buildTargetSnapshot`（纵深防御）、告警 Webhook 通道投递前、插件外连 `PluginContext.fetch` 全部经过同一校验。
+  - 插件外连白名单：`PluginHost` 支持 `outboundAllowlist` 或 env `NEXMUX_PLUGIN_OUTBOUND_ALLOWLIST`（逗号分隔，支持 `host`、`.domain`、`*.domain`、`*`）；官方 `web-search`/`privacy-search`/`mcp-connector` 全部改用 `context.fetch`；未命中白名单抛出 `PLUGIN_OUTBOUND_DENIED`，私有/元数据地址在联网前即被拦截。
+- **审计 before/after diff 脱敏**：`nm-console/shared/audit-diff.ts` 提供 `redactForAudit` / `diffForAudit` / `recordAuditDiff`；递归对 token/secret/password/apiKey/authorization/cookie/credential/privateKey/session 等键替换 `[REDACTED]`、邮箱/手机号掩码、内联 `Bearer`/`sk-` 片段脱敏，仅记录发生变化的顶层字段；Provider 创建/更新接入 `recordAuditDiff`（`nexmux.provider.create|update`，detail `{ diff, redacted: true }`），不落任何明文密钥。
+- **字段级权限与导出权限**：`nm-console/shared/field-policy.ts` 依据 `AuthorizationContext.fields` 对字段执行 `read|mask|omit`；新增固定资源码 `nexmux.console.ops:export`（operator 默认授权、viewer 不授权），导出端点 `/api/d/call-logs-export` 仅导出脱敏标量列、限制 31 天/5000 行、CSV 公式注入防护、写框架审计；导出服务按字段策略删列/掩码（如 `callLog.cost=omit`、`callLog.model=mask`）。
+- **密钥轮换策略**：Provider 凭证支持多密钥并存/覆盖轮换（`lastSecretRotatedAt` 记录）、AppKey 通过网关详情创建/轮换/吊销（旧密钥立即失效）、插件 API Key 通过 `POST /api/d/plugins/:id/api-key/rotate` 轮换、OAuth Token 通过 refresh/revoke 管理；建议运营周期（AppKey ≤90 天、Provider Key ≤90 天、插件 Token 随过期刷新）并配合审计/监控；所有密钥仅加密存储、仅末位掩码展示，响应/日志不返回明文。
+- **测试**：`ssrf-guard.test.ts`（公网放行、回环/私网/元数据/IPv6/凭据拒绝、显式内网开关）、`outbound.test.ts`（插件白名单/私有地址拦截且不发请求）、`alert-notify.test.ts` SSRF webhook 拒绝、`security.test.ts`（Provider/图标 SSRF、审计 diff 脱敏与 Provider 集成、导出脱敏/字段策略/CSV 注入/范围限制）、app 权限矩阵测试（viewer 导出 403、operator 200、角色资源校验）。
 | 第四阶段 | 插件安全审核/签名、hook 权限边界、插件配置 secrets 引用、插件审计；供应链检查 |
 | 第五阶段 | 生产密钥管理/KMS、mTLS/网络策略、合规审计报表、渗透测试与安全运营；多租户安全评估（如需） |
 

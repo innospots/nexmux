@@ -1,0 +1,20 @@
+dsl: '1.0'
+page:
+  id: plugin-center
+  title: 插件中心
+  name: pluginCenter
+  description: 系统管理 / 插件中心：插件配置、授权、启停、lock 漂移与工具/技能目录
+body:
+  type: Page
+  props:
+    className: pc-page-wrap
+  children:
+  - type: PageHeader
+    props:
+      title: 插件中心
+      description: 查看已安装插件、启停状态、lock 一致性与工具/Prompt 技能目录；写操作受 nexmux.console.plugin:manage 控制。
+  - type: PluginCenter
+
+access:
+  type: resource
+  resource: nexmux.console.plugin:view

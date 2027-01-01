@@ -212,6 +212,50 @@ export interface PluginProviderAdapterDescriptor {
   active: boolean
 }
 
+export type PluginHookKind = 'monitor' | 'middleware'
+
+export interface PluginHookDefinition {
+  kind: PluginHookKind
+  event: string
+  name?: string
+  priority?: number
+  handler: (input: Record<string, unknown>, context: PluginContext) => Promise<unknown> | unknown
+}
+
+export interface PluginHookDescriptor {
+  pluginId: string
+  kind: PluginHookKind
+  event: string
+  name: string
+  priority: number
+}
+
+export interface PluginHookResult {
+  pluginId: string
+  kind: PluginHookKind
+  event: string
+  name: string
+  ok: boolean
+  result?: unknown
+  error?: string
+  durationMs: number
+}
+
+export interface PluginHookStats {
+  pluginId: string
+  hook: string
+  invocations: number
+  failures: number
+  timeouts: number
+  rejections: number
+  consecutiveFailures: number
+  circuitOpen: boolean
+  circuitOpenUntil: string | null
+  openedAt: string | null
+  lastError: string | null
+  lastDurationMs: number | null
+}
+
 export interface PluginModule {
   setup?(
     context: PluginContext,
@@ -226,6 +270,7 @@ export interface PluginModule {
   adapters?(context: PluginContext): Promise<PluginProviderAdapter[]> | PluginProviderAdapter[]
   tools?(context: PluginContext): Promise<PluginToolDefinition[]> | PluginToolDefinition[]
   promptSkills?(context: PluginContext): Promise<PluginPromptSkillDefinition[]> | PluginPromptSkillDefinition[]
+  hooks?(context: PluginContext): Promise<PluginHookDefinition[]> | PluginHookDefinition[]
 }
 
 export type PluginToolInvokeContext = PluginContext

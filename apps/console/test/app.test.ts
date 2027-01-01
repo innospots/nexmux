@@ -180,6 +180,8 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
         expect.objectContaining({ id: 'nexmux.console:route-monitor', path: '/console/route-monitor' }),
         expect.objectContaining({ id: 'nexmux.console:provider-detail', path: '/console/providers/:code' }),
         expect.objectContaining({ id: 'nexmux.console:client-list', path: '/console/gateways' }),
+        expect.objectContaining({ id: 'nexmux.console:plugin-center', path: '/console/plugins' }),
+        expect.objectContaining({ id: 'nexmux.console:plugin-diagnostics', path: '/console/plugins/:id' }),
         expect.objectContaining({ id: 'appearance-settings', path: '/console/appearance-settings' }),
         expect.objectContaining({ id: 'profile', path: '/console/profile' })
       ])
@@ -194,6 +196,16 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
       'appearance-settings'
     ])
     expect(sitemap.menus.map((menu) => menu.id)).not.toContain('debug')
+    const pluginCenterPage = await http.inject({
+      method: 'GET',
+      url: '/api/pages/nexmux.console:plugin-center',
+      headers: { authorization: `Bearer ${adminToken}` }
+    })
+    expect(pluginCenterPage.statusCode).toBe(200)
+    const pluginCenterPageBody = JSON.parse(pluginCenterPage.body) as Record<string, unknown>
+    expect(JSON.stringify(pluginCenterPageBody)).toContain('PluginCenter')
+    const anonymousPluginCenter = await http.inject({ method: 'GET', url: '/api/pages/nexmux.console:plugin-center' })
+    expect(anonymousPluginCenter.statusCode).toBeGreaterThanOrEqual(401)
   })
 
   it('enforces authentication, permissions and audit for console endpoints', async () => {

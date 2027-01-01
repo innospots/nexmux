@@ -13,6 +13,11 @@ import type {
   PluginAuthManifest,
   PluginAuthorizeInput,
   PluginContext,
+  PluginHookDefinition,
+  PluginHookDescriptor,
+  PluginHookKind,
+  PluginHookResult,
+  PluginHookStats,
   PluginManifest,
   PluginModule,
   PluginProviderAdapter,
@@ -62,6 +67,12 @@ export interface PluginHostOptions {
   now?: () => Date
   /** Timeout for plugin provider adapter hooks (default 5000 ms). */
   adapterTimeoutMs?: number
+  /** Timeout for plugin tool/prompt/monitor/middleware hooks (default 10000 ms). */
+  hookTimeoutMs?: number
+  /** Consecutive failures/timeouts before a plugin hook circuit opens (default 5). */
+  hookFailureThreshold?: number
+  /** Cooldown before a circuit-broken hook is probed again (default 30000 ms). */
+  hookCooldownMs?: number
 }
 
 export interface PluginListDescriptor {
@@ -109,6 +120,7 @@ interface LoadedPlugin {
   data: Record<string, unknown[]>
   tools: PluginToolDefinition[]
   promptSkills: PluginPromptSkillDefinition[]
+  hooks: PluginHookDefinition[]
   templates: ProviderTemplateSeed[]
   adapters: PluginProviderAdapter[]
 }
@@ -160,14 +172,10 @@ async function discoverPluginDirectories(root: string, maxDepth = 3): Promise<st
   return result
 }
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return value !== null && (typeof value === 'object' || typeof value === 'function') && typeof (value as { then?: unknown }).then === 'function'
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string, code = 'PLUGIN_ADAPTER_TIMEOUT'): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new PluginHostError('PLUGIN_ADAPTER_TIMEOUT', message)), timeoutMs)
+    timer = setTimeout(() => reject(new PluginHostError(code, message)), timeoutMs)
     timer.unref?.()
   })
   return Promise.race([promise, timeout]).finally(() => {
@@ -201,6 +209,8 @@ function normalizeModule(imported: Record<string, unknown>): PluginModule {
   if (tools !== undefined) module.tools = tools
   const promptSkills = pick('promptSkills')
   if (promptSkills !== undefined) module.promptSkills = promptSkills
+  const hooks = pick('hooks')
+  if (hooks !== undefined) module.hooks = hooks
   return module
 }
 
@@ -213,10 +223,30 @@ export class PluginHost {
   private lockPlugins: Map<string, PluginLockEntry> | undefined
   private lockError: string | undefined
   private loaded = false
+  private readonly hookTimeoutMs: number
+  private readonly hookFailureThreshold: number
+  private readonly hookCooldownMs: number
+  private readonly hookStates = new Map<string, {
+    pluginId: string
+    hook: string
+    invocations: number
+    failures: number
+    timeouts: number
+    rejections: number
+    consecutiveFailures: number
+    circuitOpen: boolean
+    circuitOpenUntil: number
+    openedAt: string | null
+    lastError: string | null
+    lastDurationMs: number | null
+  }>()
 
   constructor(private readonly options: PluginHostOptions = {}) {
     this.instanceKey = options.instanceKey ?? 'default'
     this.now = options.now ?? (() => new Date())
+    this.hookTimeoutMs = Math.max(1, options.hookTimeoutMs ?? 10_000)
+    this.hookFailureThreshold = Math.max(1, options.hookFailureThreshold ?? 5)
+    this.hookCooldownMs = Math.max(0, options.hookCooldownMs ?? 30_000)
   }
 
   get isLoaded(): boolean {
@@ -259,6 +289,7 @@ export class PluginHost {
           data: {},
           tools: [],
           promptSkills: [],
+          hooks: [],
           templates: [],
           adapters: []
         })
@@ -279,6 +310,7 @@ export class PluginHost {
         data: {},
         tools: [],
         promptSkills: [],
+        hooks: [],
         templates: [],
         adapters: []
       }
@@ -426,7 +458,16 @@ export class PluginHost {
     }
     let text: unknown
     if (target.skill.render !== undefined) {
-      text = await target.skill.render(input, this.contextOf(target.entry))
+      text = await this.runIsolatedHook(
+        target.entry,
+        `prompt:${target.skill.name}`,
+        {
+          timeoutMs: this.hookTimeoutMs,
+          timeoutCode: 'PLUGIN_HOOK_TIMEOUT',
+          timeoutMessage: `Prompt skill ${target.entry.manifest.id}:${target.skill.name} timed out`
+        },
+        () => Promise.resolve(target.skill.render!(input, this.contextOf(target.entry)))
+      )
     } else {
       text = (target.skill.template ?? '').replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
         const value = input[key]
@@ -526,6 +567,185 @@ export class PluginHost {
     }
   }
 
+  /** List active plugin monitor/middleware hooks. */
+  hooks(kind?: PluginHookKind, event?: string): PluginHookDescriptor[] {
+    const descriptors: PluginHookDescriptor[] = []
+    for (const entry of this.entries) {
+      if (!this.isEntryActive(entry)) continue
+      for (const hook of entry.hooks) {
+        if (kind !== undefined && hook.kind !== kind) continue
+        if (event !== undefined && hook.event !== event) continue
+        descriptors.push({
+          pluginId: entry.manifest.id,
+          kind: hook.kind,
+          event: hook.event,
+          name: hook.name ?? `${hook.kind}:${hook.event}`,
+          priority: typeof hook.priority === 'number' ? hook.priority : 0
+        })
+      }
+    }
+    return descriptors
+  }
+
+  /**
+   * Run monitor/middleware hooks isolated from each other and from the core path:
+   * timeout, exception, and circuit-breaker failures are captured per hook and never thrown.
+   */
+  async runHooks(kind: PluginHookKind, event: string, input: Record<string, unknown> = {}): Promise<PluginHookResult[]> {
+    const targets: Array<{ entry: LoadedPlugin; hook: PluginHookDefinition; index: number }> = []
+    for (const entry of this.entries) {
+      if (!this.isEntryActive(entry)) continue
+      entry.hooks.forEach((hook, index) => {
+        if (hook.kind === kind && hook.event === event) targets.push({ entry, hook, index })
+      })
+    }
+    targets.sort((left, right) => (right.hook.priority ?? 0) - (left.hook.priority ?? 0))
+    const results: PluginHookResult[] = []
+    for (const { entry, hook, index } of targets) {
+      const name = hook.name ?? `${hook.kind}:${hook.event}:${index}`
+      const started = performance.now()
+      try {
+        const result = await this.runIsolatedHook(
+          entry,
+          `hook:${hook.kind}:${hook.event}:${name}`,
+          {
+            timeoutMs: this.hookTimeoutMs,
+            timeoutCode: 'PLUGIN_HOOK_TIMEOUT',
+            timeoutMessage: `Plugin hook ${entry.manifest.id}:${name} timed out`
+          },
+          () => Promise.resolve(hook.handler(input, this.contextOf(entry)))
+        )
+        results.push({
+          pluginId: entry.manifest.id,
+          kind,
+          event,
+          name,
+          ok: true,
+          ...(result !== undefined ? { result } : {}),
+          durationMs: Math.round(performance.now() - started)
+        })
+      } catch (error) {
+        results.push({
+          pluginId: entry.manifest.id,
+          kind,
+          event,
+          name,
+          ok: false,
+          error: this.redactMessage(entry, error instanceof Error ? error.message : String(error)),
+          durationMs: Math.round(performance.now() - started)
+        })
+      }
+    }
+    return results
+  }
+
+  /** Hook execution diagnostics (timeouts/failures/circuit state). */
+  hookStats(pluginId?: string): PluginHookStats[] {
+    return [...this.hookStates.values()]
+      .filter((state) => pluginId === undefined || state.pluginId === pluginId)
+      .map((state) => ({
+        pluginId: state.pluginId,
+        hook: state.hook,
+        invocations: state.invocations,
+        failures: state.failures,
+        timeouts: state.timeouts,
+        rejections: state.rejections,
+        consecutiveFailures: state.consecutiveFailures,
+        circuitOpen: state.circuitOpen,
+        circuitOpenUntil: state.circuitOpenUntil > 0 ? new Date(state.circuitOpenUntil).toISOString() : null,
+        openedAt: state.openedAt,
+        lastError: state.lastError,
+        lastDurationMs: state.lastDurationMs
+      }))
+  }
+
+  /** Reset open hook circuit breakers (operator recovery / tests). */
+  resetHookCircuit(pluginId?: string): number {
+    let reset = 0
+    for (const state of this.hookStates.values()) {
+      if (pluginId !== undefined && state.pluginId !== pluginId) continue
+      if (!state.circuitOpen) continue
+      state.circuitOpen = false
+      state.circuitOpenUntil = 0
+      state.openedAt = null
+      state.consecutiveFailures = 0
+      reset += 1
+    }
+    return reset
+  }
+
+  private hookStateOf(pluginId: string, hook: string) {
+    const key = `${pluginId}:${hook}`
+    let state = this.hookStates.get(key)
+    if (state === undefined) {
+      state = {
+        pluginId,
+        hook,
+        invocations: 0,
+        failures: 0,
+        timeouts: 0,
+        rejections: 0,
+        consecutiveFailures: 0,
+        circuitOpen: false,
+        circuitOpenUntil: 0,
+        openedAt: null,
+        lastError: null,
+        lastDurationMs: null
+      }
+      this.hookStates.set(key, state)
+    }
+    return state
+  }
+
+  private async runIsolatedHook<T>(
+    entry: LoadedPlugin,
+    hookKey: string,
+    options: { timeoutMs: number; timeoutCode: string; timeoutMessage: string },
+    fn: () => Promise<T> | T
+  ): Promise<T> {
+    const state = this.hookStateOf(entry.manifest.id, hookKey)
+    const now = this.now()
+    if (state.circuitOpen) {
+      if (state.circuitOpenUntil > now.getTime()) {
+        state.rejections += 1
+        throw new PluginHostError(
+          'PLUGIN_HOOK_CIRCUIT_OPEN',
+          `Plugin hook ${entry.manifest.id}:${hookKey} is disabled after repeated failures`
+        )
+      }
+      state.circuitOpen = false
+    }
+    state.invocations += 1
+    const started = performance.now()
+    try {
+      const result = await withTimeout(
+        Promise.resolve().then(fn),
+        options.timeoutMs,
+        options.timeoutMessage,
+        options.timeoutCode
+      )
+      state.consecutiveFailures = 0
+      state.lastError = null
+      state.lastDurationMs = Math.round(performance.now() - started)
+      return result
+    } catch (error) {
+      state.failures += 1
+      state.consecutiveFailures += 1
+      if (error instanceof PluginHostError && error.code === options.timeoutCode) state.timeouts += 1
+      state.lastError =
+        error instanceof PluginHostError
+          ? error.message
+          : this.redactMessage(entry, error instanceof Error ? error.message : String(error))
+      state.lastDurationMs = Math.round(performance.now() - started)
+      if (state.consecutiveFailures >= this.hookFailureThreshold) {
+        state.circuitOpen = true
+        state.openedAt = now.toISOString()
+        state.circuitOpenUntil = now.getTime() + this.hookCooldownMs
+      }
+      throw error
+    }
+  }
+
   /** All registered provider adapters (active and inactive) for diagnostics/listing. */
   providerAdapters(): PluginProviderAdapterDescriptor[] {
     const descriptors: PluginProviderAdapterDescriptor[] = []
@@ -568,12 +788,22 @@ export class PluginHost {
     const timeoutMs = this.options.adapterTimeoutMs ?? 5_000
     let raw: unknown
     try {
-      const outcome = adapter.prepareRequest(input, this.contextOf(entry))
-      raw = isThenable(outcome)
-        ? await withTimeout(Promise.resolve(outcome), timeoutMs, `Plugin adapter ${entry.manifest.id}:${adapter.id} timed out`)
-        : outcome
+      raw = await this.runIsolatedHook(
+        entry,
+        `adapter:${adapter.id}`,
+        {
+          timeoutMs,
+          timeoutCode: 'PLUGIN_ADAPTER_TIMEOUT',
+          timeoutMessage: `Plugin adapter ${entry.manifest.id}:${adapter.id} timed out`
+        },
+        () => Promise.resolve(adapter.prepareRequest!(input, this.contextOf(entry)))
+      )
     } catch (error) {
-      if (error instanceof PluginHostError) throw error
+      if (error instanceof PluginHostError) {
+        if (error.code === 'PLUGIN_ADAPTER_TIMEOUT' || error.code === 'PLUGIN_ADAPTER_INVALID' || error.code === 'PLUGIN_HOOK_CIRCUIT_OPEN') {
+          throw error
+        }
+      }
       const message = error instanceof Error ? error.message : String(error)
       throw new PluginHostError(
         'PLUGIN_ADAPTER_FAILED',
@@ -644,7 +874,16 @@ export class PluginHost {
         errors.map((error) => ({ field: error.path, message: error.message }))
       )
     }
-    const result = await tool.handler(args, this.contextOf(entry))
+    const result = await this.runIsolatedHook(
+      entry,
+      `tool:${tool.name}`,
+      {
+        timeoutMs: this.hookTimeoutMs,
+        timeoutCode: 'PLUGIN_HOOK_TIMEOUT',
+        timeoutMessage: `Plugin tool ${entry.manifest.id}:${tool.name} timed out`
+      },
+      () => tool.handler(args, this.contextOf(entry))
+    )
     if (tool.outputSchema !== undefined) {
       const outputErrors = validateJsonSchema(tool.outputSchema, result)
       if (outputErrors.length > 0) {
@@ -1204,6 +1443,14 @@ export class PluginHost {
           upstreamProtocol: adapter.upstreamProtocol ?? 'openai-chat',
           active: this.isEntryActive(entry)
         })),
+        hooks: entry.hooks.map((hook, index) => ({
+          kind: hook.kind,
+          event: hook.event,
+          name: hook.name ?? `${hook.kind}:${hook.event}:${index}`,
+          priority: hook.priority ?? 0,
+          active: this.isEntryActive(entry)
+        })),
+        hookStats: this.hookStats(entry.manifest.id),
         diagnostics: redactValue(moduleDiagnostics, secretValues)
       })
     }
@@ -1373,6 +1620,7 @@ export class PluginHost {
   private async refreshCapabilityLists(entry: LoadedPlugin): Promise<void> {
     entry.tools = []
     entry.promptSkills = []
+    entry.hooks = []
     entry.templates = []
     entry.adapters = []
     if (entry.module === null) return
@@ -1395,6 +1643,17 @@ export class PluginHost {
           skill &&
           typeof skill.name === 'string' &&
           (typeof skill.template === 'string' || typeof skill.render === 'function')
+      )
+    }
+    if (entry.module.hooks !== undefined) {
+      const hooks = await entry.module.hooks(context)
+      entry.hooks = (hooks ?? []).filter(
+        (hook) =>
+          hook &&
+          (hook.kind === 'monitor' || hook.kind === 'middleware') &&
+          typeof hook.event === 'string' &&
+          hook.event !== '' &&
+          typeof hook.handler === 'function'
       )
     }
     this.rebuildToolMap()

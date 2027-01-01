@@ -218,7 +218,7 @@
 | POST | `/api/d/plugins/:id/upgrade` | 升级已安装插件 | 校验新制品 manifest.id 与被升级 id 一致；替换活动目录并保留 `.artifacts` 内容寻址副本，旧无引用制品清理；更新 lock；审计；资源 `nexmux.console.plugin:manage` |
 | POST | `/api/d/plugins/:id/uninstall` | 卸载插件 | 删除活动目录、清理未引用制品、更新 lock，并清理 `nm_plugin_instance` 中该插件全部实例配置/密钥/授权记录；审计；资源 `nexmux.console.plugin:manage` |
 | POST | `/api/d/plugins/reload` | 重载插件 | 重新扫描 `pluginsDir` 加载 lock 校验后的插件（对应 install/upgrade/uninstall 后重启/重载生效）；审计；资源 `nexmux.console.plugin:manage` |
-| GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、target/版本/digest 与节点一致性、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token；资源 `nexmux.console.plugin:view` |
+| GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、target/版本/digest 与节点一致性、`hooks[]` 与逐 hook `hookStats`（invocations/failures/timeouts/rejections/consecutiveFailures/circuitOpen/openedAt/lastError 脱敏）、工具/供应商订阅/监控调用统计、最近错误；不返回配置密钥/Token；资源 `nexmux.console.plugin:view`；页面 `/console/plugins/:id`（固定资源码 `nexmux.console.plugin:view`） |
 | GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、所属插件/目标；数据全部来自已启用插件注册表（核心不内置具体工具/技能/提示词/MCP 实现），无插件时为空；只读；资源 `nexmux.console.tool:view` |
 | POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/模型调试） | 按插件函数契约的 `inputSchema`/`outputSchema`（标准 Schema）校验、资源 `nexmux.console.tool:invoke`、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（模型调试 source=DEBUG；控制台工具调用 source=PLUGIN）与框架审计（敏感操作） |
 | POST | `/api/d/prompt-skills/:name/render` | 渲染 Prompt 技能 | body `{ variables: {...} }`；按插件 `promptSkills` 的 `inputSchema` 校验变量后渲染 `{{var}}` 模板或调用动态 `render`（MCP prompts/get）；返回 `{ name, qualifiedName, pluginId, text, variables }`；未知技能 404、变量不合法 422；资源 `nexmux.console.tool:view` |

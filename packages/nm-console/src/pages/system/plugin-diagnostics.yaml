@@ -1,0 +1,22 @@
+dsl: '1.0'
+page:
+  id: plugin-diagnostics
+  title: 插件诊断
+  name: pluginDiagnostics
+  description: 系统管理 / 插件诊断：版本/digest、lock 校验、能力清单、Hook 熔断统计与实例状态
+body:
+  type: Page
+  props:
+    className: pc-diagnostics-wrap
+  children:
+  - type: PageHeader
+    props:
+      title: 插件诊断
+      description: 查看单个插件的 manifest/digest 校验、工具/技能/适配器/Hook 隔离统计与实例配置脱敏状态。
+  - type: PluginDiagnostics
+    props:
+      pluginId: ${route.params.id}
+
+access:
+  type: resource
+  resource: nexmux.console.plugin:view

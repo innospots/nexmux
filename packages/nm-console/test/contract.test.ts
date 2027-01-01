@@ -138,7 +138,7 @@ describe('page and API contract', () => {
   const pages = pageFiles.map((file) => ({ file, data: readYaml<Record<string, unknown>>(file) }))
 
   it('declares every module page in sitemap and migrates all legacy pages', () => {
-    expect(sitemap.pages.length).toBe(32)
+    expect(sitemap.pages.length).toBe(34)
     const pageIds = new Set(pages.map(({ data }) => (data.page as { id: string }).id))
     for (const entry of sitemap.pages) {
       expect(pageIds.has(entry.id)).toBe(true)
@@ -158,6 +158,8 @@ describe('page and API contract', () => {
     expect(pageIds.has('provider-chat')).toBe(true)
     expect(pageIds.has('client-debug')).toBe(false)
     expect(pageIds.has('model-debug')).toBe(false)
+    expect(pageIds.has('plugin-center')).toBe(true)
+    expect(pageIds.has('plugin-diagnostics')).toBe(true)
   })
 
   it('uses resource access, PageHeader-first layout and no page-level Breadcrumb', () => {

@@ -8646,3 +8646,35 @@
     grid-column: auto;
   }
 }
+
+/* Plugin center & diagnostics */
+.pc-page { display: flex; flex-direction: column; gap: 16px; }
+.pc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.pc-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 10px; background: var(--card-bg, #fff); }
+.pc-card-label { font-size: 12px; color: var(--text-secondary, #6b7280); }
+.pc-card-value { font-size: 20px; font-weight: 600; }
+.pc-card-sub { font-size: 12px; color: var(--text-secondary, #6b7280); }
+.pc-plugin-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.pc-plugin { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 10px; background: var(--card-bg, #fff); }
+.pc-plugin-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.pc-plugin-name { margin: 0; font-size: 15px; font-weight: 600; }
+.pc-plugin-meta { font-size: 12px; color: var(--text-secondary, #6b7280); }
+.pc-plugin-desc { margin: 0; font-size: 13px; color: var(--text-secondary, #4b5563); }
+.pc-plugin-stats { display: flex; flex-wrap: wrap; gap: 8px 12px; font-size: 12px; color: var(--text-secondary, #6b7280); }
+.pc-plugin-actions { display: flex; gap: 8px; align-items: center; }
+.pc-btn { padding: 5px 10px; border: 1px solid var(--border-color, #d1d5db); border-radius: 6px; background: var(--card-bg, #fff); cursor: pointer; font-size: 12px; }
+.pc-btn:disabled { opacity: 0.5; cursor: default; }
+.pc-link { font-size: 12px; color: var(--primary-color, #2563eb); text-decoration: none; }
+.pc-status { padding: 2px 8px; border-radius: 999px; font-size: 11px; background: #f3f4f6; color: #374151; }
+.pc-status-error { background: #fee2e2; color: #b91c1c; }
+.pc-status-disabled { background: #f3f4f6; color: #6b7280; }
+.pc-status-authorized, .pc-status-loaded, .pc-status-configured { background: #dcfce7; color: #166534; }
+.pc-error { padding: 8px 12px; border-radius: 6px; background: #fef2f2; color: #b91c1c; font-size: 12px; }
+.pc-empty { padding: 16px; border: 1px dashed var(--border-color, #d1d5db); border-radius: 8px; color: var(--text-secondary, #6b7280); font-size: 13px; }
+.pc-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.pc-section { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 10px; background: var(--card-bg, #fff); }
+.pc-section h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.pc-tool-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pc-tool-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 12px; }
+.pc-tool-list small { color: var(--text-secondary, #6b7280); }
+.pc-json { margin: 0; padding: 10px; border-radius: 6px; background: #0f172a; color: #e2e8f0; font-size: 12px; overflow: auto; max-height: 420px; }

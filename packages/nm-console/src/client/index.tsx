@@ -21,6 +21,7 @@ import { GatewayChat } from './shared/components/gateway-chat.js'
 import { GatewayTemplateMenu } from './shared/components/gateway-template-menu.js'
 import { ProviderChat } from './shared/components/provider-chat.js'
 import { AppearanceStudioPanel } from './shared/components/appearance-studio.js'
+import { PluginCenter, PluginDiagnostics } from './shared/components/plugin-center.js'
 import { pactorActions } from './shared/actions.js'
 import { sharedMessages } from './shared/shared.messages.js'
 import './shared/styles.css'
@@ -55,7 +56,9 @@ export const extensions = {
     TemplateCardLink: CardLink,
     TextLink,
     StatusToggleIcon,
-    AppearanceStudio: AppearanceStudioPanel
+    AppearanceStudio: AppearanceStudioPanel,
+    PluginCenter,
+    PluginDiagnostics
   },
   actions: pactorActions,
   messages: sharedMessages

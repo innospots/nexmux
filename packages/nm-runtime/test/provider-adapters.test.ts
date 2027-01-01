@@ -316,6 +316,25 @@ describe('Plugin provider adapters', () => {
     expect((failed as Error).message).not.toContain('sk-secret-value')
     expect((failed as Error).message).toContain('[REDACTED]')
 
+    // Same failing adapter opens its circuit after the configured threshold; core callers see a typed failure.
+    const circuitHost = new PluginHost({ pluginsDir: failingRoot, verifyLock: false, hookFailureThreshold: 1 })
+    await circuitHost.load()
+    const adapterInput = {
+      protocol: 'acme-special',
+      operation: 'chat.completions',
+      provider: { protocol: 'acme-special', baseUrl: 'https://acme.local/v1' },
+      credential: { secret: 'sk-secret-value' },
+      upstreamProtocol: 'openai-chat' as const,
+      request: { url: 'https://acme.local/v1/chat/completions', headers: {}, body: {} }
+    }
+    await expect(circuitHost.prepareProviderRequest('acme-special', adapterInput)).rejects.toSatisfy(
+      (error: unknown) => error instanceof PluginHostError && error.code === 'PLUGIN_ADAPTER_FAILED'
+    )
+    await expect(circuitHost.prepareProviderRequest('acme-special', adapterInput)).rejects.toSatisfy(
+      (error: unknown) => error instanceof PluginHostError && error.code === 'PLUGIN_HOOK_CIRCUIT_OPEN'
+    )
+    expect(circuitHost.hookStats('acme-adapters').find((item) => item.hook === 'adapter:acme-special')?.circuitOpen).toBe(true)
+
     const slowRoot = tempDir('nexmux-adapter-slow-')
     writeAdapterPlugin(slowRoot, { prepareBody: "return new Promise(() => {})" })
     const slowHost = new PluginHost({ pluginsDir: slowRoot, verifyLock: false, adapterTimeoutMs: 20 })

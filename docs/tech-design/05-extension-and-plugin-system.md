@@ -300,6 +300,15 @@ capabilities:
 - 管理端点：`POST /api/d/plugins/:id/oauth/start`、`/oauth/callback`、`/oauth/poll`、`/refresh`、`/revoke`、`/api-key/rotate`（均 `plugin:manage` + 框架审计，详见 04）；viewer 只读用户全部 403。
 - 测试：`plugin-oauth.test.ts` 覆盖 PKCE 校验、pendingAuth 加密落库、过期、state 不匹配不消费、重放拒绝、多实例共享 DB 跨节点回调、设备码 pending/slow_down/成功/过期/拒绝、refresh/revoke/API Key 轮换；console 端点与 console-app 权限矩阵补充断言。
 
+**阶段 3C-4 已落地 Hook 隔离与插件中心**：
+
+- Hook 隔离：`PluginHost` 新增 `hooks(context)` 标准导出（`{ kind: 'monitor'|'middleware', event, name?, priority?, handler }`），并提供 `hooks()` 列表与 `runHooks(kind, event, input)` 隔离执行器；同时工具 handler、Provider 适配器 `prepareRequest`、Prompt 技能 `render` 全部经由统一 `runIsolatedHook` 执行。
+  - 超时：工具/技能/监控/中间件 hook 默认 `hookTimeoutMs=10s`（可配），Provider 适配器沿用 `adapterTimeoutMs=5s`；超时抛出带类型错误码（`PLUGIN_HOOK_TIMEOUT` / `PLUGIN_ADAPTER_TIMEOUT`）并由调用方映射，不阻塞核心链路。
+  - 异常隔离：`runHooks` 捕获每个 hook 的超时/异常并返回逐项 `{ pluginId, kind, event, name, ok, result?, error?, durationMs }`，单个 hook 失败不影响同批其他 hook（按 priority 降序执行）与工具/模型调用；错误文本对插件 secrets 脱敏。
+  - 熔断禁用：按 `pluginId:hookKey` 统计失败/超时，连续失败达到 `hookFailureThreshold`（默认 5）打开熔断并记录 `openedAt/circuitOpenUntil`（冷却 `hookCooldownMs` 默认 30s）；熔断期间调用立即拒绝（`PLUGIN_HOOK_CIRCUIT_OPEN`，计入 `rejections`）且 `runHooks` 返回 ok=false 不抛错；冷却后可半开重试，成功恢复；提供 `hookStats(pluginId?)` 与 `resetHookCircuit()` 运维恢复接口，诊断响应包含 `hooks[]` 与 `hookStats[]`。
+  - 测试：`hooks.test.ts` 覆盖 monitor/middleware 异常/超时隔离、priority 顺序、故障不影响核心工具、工具超时与熔断、健康工具不受影响；`provider-adapters.test.ts` 覆盖适配器失败熔断。
+- 插件中心页面：新增 Pactor 页面 `packages/nm-console/src/pages/system/plugin-center.yaml`（`/plugins`，资源 `nexmux.console.plugin:view`）与 `plugin-diagnostics.yaml`（`/plugins/:id`，资源 `nexmux.console.plugin:view`），并注册客户端组件 `PluginCenter` / `PluginDiagnostics`（`src/client/shared/components/plugin-center.tsx`）：展示插件列表/状态/版本/digest/能力计数、lock 校验摘要与漂移错误、启停操作（CSRF fetch，实际写权限仍由 `plugin:manage` 控制）、工具/Prompt 技能目录、单插件诊断（版本/digest/lock/能力/Hook 统计/脱敏实例状态）；sitemap 同步新增两页。
+
 ### 4.3 监控（`capabilities.monitors`）
 
 ```yaml

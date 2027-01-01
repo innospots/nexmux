@@ -1,9 +1,9 @@
 schemaVersion: "1.0"
-revision: rev-886141e9
+revision: rev-93c11675
 extensions:
   - id: nexmux.console
     version: 0.1.0
-    digest: sha256:912e06055860a1f8cba7f65d70095f479e3b13eda4f3aabc2c161ff07b626419
+    digest: sha256:507d2dba444be3bbd6f2fb42363903d51038ca1d7d2f4bbf9d7c0997e1063607
     source:
       type: tgz
       uri: packages/nm-console/dist/nexmux.console-0.1.0.tgz

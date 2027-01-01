@@ -167,3 +167,13 @@ pages:
   title: 服务设置
   version: 1
   lazy: true
+- id: plugin-center
+  path: /plugins
+  title: 插件中心
+  version: 1
+  lazy: true
+- id: plugin-diagnostics
+  path: /plugins/:id
+  title: 插件诊断
+  version: 1
+  lazy: true

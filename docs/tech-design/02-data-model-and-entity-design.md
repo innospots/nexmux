@@ -14,7 +14,7 @@
 1. **复用基础框架能力**：登录日志、操作审计（访问日志）、用户/角色/权限、**服务设置/外观等平台设置**由 Comlino 基础框架提供（Identity / IAM / Resource / Audit / LoginAudit / Settings 及其表与 API），**Nexmux 不重复定义表、实体、服务或接口**；控制台对应页面直接复用框架能力/UI 或通过框架服务读写。
 2. **表数量可控、单表不过宽**：
    - 无独立查询需求的值对象/快照/子项（成员、规则、定价档位/时段、尝试、决策、价格快照、客户端策略规则等）内聚为 JSON 列，减少 join 与表数量；
-   - 安全凭证/密钥数据（`nm_provider_credential`、`nm_client_app_key`）、大字段正文（`nm_request_payload`）按安全/生命周期边界独立成表，避免主表过宽或被高频大字段拖累；
+   - 安全凭证/密钥数据（`nm_provider_credential`、`nm_client_app_key`）按安全/生命周期边界独立成表，避免主表过宽或敏感数据混放；请求正文明细默认不入库，`logContentPolicy=FULL` 时由 Runtime 写入本地明细日志文件，数据库只保留摘要与 `nm_request_log.detail_ref_json` 来源引用，避免 MySQL 大字段膨胀；
    - 不为一两个字段建"孤儿表"，也不把多个生命周期完全不同的实体揉进一张表。
 3. **围绕查询与写入模式**：高频筛选/聚合维度保留标量列与索引；JSON 用于配置/快照/展示字段，不承担高频复杂过滤；统计走 `nm_metric_aggregate`，不直接全表解析 JSON 聚合。
 4. **不可变快照优先**：路由发布版本（`nm_route_version`）、价格方案版本（`nm_price_book`）、请求计费快照（`nm_request_log.cost_json`）不可变，保证历史可追溯、回滚不影响历史。配置快照以内容 hash 标识，不设全局修订表。
@@ -93,7 +93,7 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 #### Q7：外观与服务设置为什么不用自己的表？
 
 - 直接使用 Comlino 框架 **Settings** 能力（框架设置表 + 服务/API），按 key 保存 Nexmux 业务设置：
-  - 服务设置：`nexmux.service.timezone/language/displayName/currency/currencyDecimals/tokenDisplay/dateFormat/timeFormat/logContentPolicy/logRetentionDays/defaultRequestTimeoutMs/upstreamConnectTimeoutMs/debugEnabled/debugDailyQuota` 等（可按分组键或单 key JSON）；
+  - 服务设置：`nexmux.service.timezone/language/displayName/currency/currencyDecimals/tokenDisplay/dateFormat/timeFormat/logContentPolicy/logRetentionDays/detailLogRetentionDays/defaultRequestTimeoutMs/upstreamConnectTimeoutMs/debugEnabled/debugDailyQuota` 等（可按分组键或单 key JSON）；
   - 外观与导航：`nexmux.appearance`（Pactor Appearance 配置：colorMode/theme/density/font/navigation 等）。
 - Nexmux 不再建 `service_setting` / `appearance_setting` 表；运行时快照与页面通过框架 Settings 服务读取（可缓存），修改走框架 Settings API/审计；Nexmux 只保留 `nm_plugin_instance`（插件配置/授权状态），不建设置修订表。
 
@@ -102,7 +102,7 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 | 项 | 约定 |
 | --- | --- |
 | 表名 | 所有业务表统一使用 **`nm_` 前缀** + snake_case（如 `nm_provider`、`nm_provider_model`、`nm_request_log`）；实体 `tableName`、迁移 DDL 与文档保持一致 |
-| 主键 | **业务命名主键**，禁止裸 `id`：每个实体声明 `<entity>_id`（如 `provider_id`、`route_id`、`app_key_id`）；类型 `varchar(32)`（`FIELD_LENGTH.id`）；值为 `<3 位前缀>_<12 位 Base36 Snowflake>`（生成 16 位），每个实体覆写唯一 3 位 `static idPrefix()`（`prv_` provider、`pcr_` provider_credential、`pmd_` provider_model、`pbr_` price_book、`rte_` route、`rts_` route_version、`clt_` client、`cak_` client_app_key、`ctp_` client_template、`rlg_` request_log、`rpl_` request_payload、`mag_` metric_aggregate、`alr_` alert_rule、`ale_` alert_event、`pin_` plugin_instance） |
+| 主键 | **业务命名主键**，禁止裸 `id`：每个实体声明 `<entity>_id`（如 `provider_id`、`route_id`、`app_key_id`）；类型 `varchar(32)`（`FIELD_LENGTH.id`）；值为 `<3 位前缀>_<12 位 Base36 Snowflake>`（生成 16 位），每个实体覆写唯一 3 位 `static idPrefix()`（`prv_` provider、`pcr_` provider_credential、`pmd_` provider_model、`pbr_` price_book、`rte_` route、`rts_` route_version、`clt_` client、`cak_` client_app_key、`ctp_` client_template、`rlg_` request_log、`mag_` metric_aggregate、`alr_` alert_rule、`ale_` alert_event、`pin_` plugin_instance） |
 | 外键/引用 | 引用列使用 `<entity>_id` 命名，`varchar(32)`，按查询需要建索引；使用应用层逻辑关联（不建物理 FOREIGN KEY），删除/停用前服务层校验引用 |
 | 业务编码 | `nm_provider.code`、`nm_route.code`、`nm_route.alias`、`nm_client.code`、`nm_client_template.code` 唯一索引；`nm_price_book` 以 `(code, version)` 唯一（`code` 全局唯一，版本共享 `price_domain/purpose`）；业务编码独立于主键 |
 | 时间 | `DATETIME(3)` UTC；`created_at/updated_at` 由实体基类维护；业务时间显式命名 |
@@ -126,7 +126,7 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 
 > 当前第一阶段 mock 中的 `/api/d/iam-*`、`audit-*`、`users`、`service-settings`、`appearance-settings` 等模拟接口仅用于页面原型；目标实现替换为 Comlino 框架能力（或薄适配层调用框架 Settings/IAM/Audit，不建重复表）。
 
-## 2. 表清单与分组（共 15 张业务表）
+## 2. 表清单与分组（共 14 张业务表）
 
 | 域 | 表 | 主键 | 说明 |
 | --- | --- | --- | --- |
@@ -139,8 +139,7 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 | Access（3） | `nm_client` | `client_id` | 网关主数据 + 配置（`config_json` 含路由授权/配额/限流规则） |
 | | `nm_client_app_key` | `app_key_id` | AppKey key 数据（哈希/提示/状态/过期/轮换），独立安全存储 |
 | | `nm_client_template` | `client_template_id` | 网关模板（配置快照 JSON，不含密钥） |
-| Ops / 计费（3） | `nm_request_log` | `request_log_id` | 请求日志/用量/费用/追踪（核心标量 + `subject/usage/cost/trace/meta` JSON） |
-| | `nm_request_payload` | `request_payload_id` | Prompt/Response 正文留存（按策略、独立清理）；`request_log_id` 与 nm_request_log 1:1 |
+| Ops / 计费（2） | `nm_request_log` | `request_log_id` | 请求日志/用量/费用/追踪（核心标量 + `subject/usage/cost/trace/meta/detailRef` JSON；明细正文不落库） |
 | | `nm_metric_aggregate` | `metric_aggregate_id` | 指标预聚合（minute/hour/day × 维度） |
 | Monitor（2） | `nm_alert_rule` | `alert_rule_id` | 告警规则 |
 | | `nm_alert_event` | `alert_event_id` | 告警事件/状态/通知摘要；`alert_rule_id` 关联规则 |
@@ -161,7 +160,6 @@ erDiagram
   nm_client_template ||--o{ nm_client : "instantiated as (optional)"
   nm_client ||--o{ nm_request_log : receives
   nm_route ||--o{ nm_request_log : "routes (denormalized)"
-  nm_request_log ||--o| nm_request_payload : "payload (optional)"
 ```
 
 > `nm_route.config_json.members[]` 以 `providerModelId` 引用 `nm_provider_model`（JSON 内引用，不建关联表）；`model_family` 用于跨供应商的模型目录聚合。
@@ -361,7 +359,7 @@ erDiagram
 
 #### `nm_request_log`（请求日志主表）
 
-> 单表承载请求级日志、用量、费用与执行追踪：请求级一行；尝试/决策/计费快照为请求内子结构，内聚 JSON 避免多张高基数子表与 join；高频筛选/聚合维度保留标量列/索引；大字段正文放 `nm_request_payload`。
+> 单表承载请求级日志、用量、费用与执行追踪：请求级一行；尝试/决策/计费快照为请求内子结构，内聚 JSON 避免多张高基数子表与 join；高频筛选/聚合维度保留标量列/索引。**明细正文不落库**：`logContentPolicy=FULL` 时由 Runtime 写本地明细日志文件，数据库仅在 `detail_ref_json` 保存来源引用（节点、文件、到期时间等），过期由独立任务清理文件，`nm_request_log` 行仍保留来源记录、摘要、成本与聚合依据；详情不可用/已过期由引用状态与文件存在性判断，不做跨表大字段存储。
 
 | 字段 | 类型 | 约束/索引 | 说明 |
 | --- | --- | --- | --- |
@@ -400,22 +398,9 @@ erDiagram
 | `cost_json` | json | | 计费/定价快照：`priceDomain/costPriceBookCode/costPriceVersion/sellPriceBookCode/sellPriceVersion/effectiveAt/tierIndex/tierPrices/timeMultiplier/formulaVersion/cost/billed/margin/pricingSnapshot` 等（完整证据链） |
 | `trace_json` | json | | 执行追踪：`attempts[]`（每次上游尝试：provider/providerModelId/modelFamily/credentialId/status/httpStatus/errorCode/latencyMs/ttftMs/upstreamRequestId/时间/错误摘要）、`decision`（strategy/ruleCode/ruleName/ruleSummary/ruleDetail/steps[]/matchedRuleId/candidates摘要/fallbackChain/outcome/summary）、`clientIp/userAgent` |
 | `meta_json` | json | | 其他小型扩展元数据（不存正文/密钥） |
+| `detail_ref_json` | json | | 明细日志来源引用（仅 `logContentPolicy=FULL`）：`storage`(`LOCAL_FILE`)/`nodeId`/`file`/`locator`（requestId/行号或本地索引）/`size`/`sha256`/`expiresAt`/`status`；不含正文；文件被清理/节点不可用时据此返回明细已过期/不可用 |
 
 索引：`idx_rlog_time(requested_at)`、`idx_rlog_client_time(client_id, requested_at)`、`idx_rlog_route_time(route_code, requested_at)`、`idx_rlog_family_time(model_family, requested_at)`、`idx_rlog_provider_model_time(provider_model_id, requested_at)`、`idx_rlog_provider_time(provider_id, requested_at)`、`idx_rlog_status_time(status, requested_at)`、`idx_rlog_trace(trace_id)`、`idx_rlog_session(session_id, requested_at)`。分区/归档按时间。
-
-#### `nm_request_payload`（请求/响应正文留存）
-
-| 字段 | 类型 | 约束/索引 | 说明 |
-| --- | --- | --- | --- |
-| `request_payload_id` | varchar(32) | PK | 正文主键（前缀 `rpl_`） |
-| `request_log_id` | varchar(32) | UNIQUE, 逻辑 FK | 与 nm_request_log 1:1 |
-| `prompt_json` | json | | 请求 Prompt/消息（仅 `log_content_policy=FULL` 时保存） |
-| `response_json` | json | | 响应内容（仅 FULL） |
-| `redaction_json` | json | | 脱敏标记/规则 |
-| `created_at` | datetime(3) | | |
-| `expires_at` | datetime(3) | INDEX | 到期时间（按保留天数清理） |
-
-唯一索引：`uk_rpl_request_log(request_log_id)`。
 
 #### `nm_metric_aggregate`（指标预聚合）
 
@@ -592,9 +577,9 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 ## 7. 索引与分区策略
 
 - 热索引：列表过滤（时间 + status/gateway/model/provider/route）、会话维度、日志详情（request_id/trace_id）。
-- 大表：`nm_request_log` 按月分区/归档；`nm_request_payload` 按 `expires_at` 清理；`nm_metric_aggregate` 维度×时间桶长期保留（分钟/小时桶按策略归档）；`nm_provider_model`/`nm_client_app_key` 数据量小。
+- 大表：`nm_request_log` 按月分区/归档（不存正文大字段）；Runtime 本地明细日志由独立定时任务 `detail-log-cleanup` 按 `detailLogRetentionDays` 清理；`nm_metric_aggregate` 维度×时间桶长期保留（分钟/小时桶按策略归档）；`nm_provider_model`/`nm_client_app_key` 数据量小。
 - JSON 不建索引（保持 SQLite/MySQL 双引擎一致）；需要过滤/排序/聚合的字段保持标量列；统计走 `nm_metric_aggregate`。
-- 写入模式：请求完成批量写入 `nm_request_log`（`request_id` 幂等 upsert）；`nm_request_payload` 按策略写一次；聚合任务批量 upsert `nm_metric_aggregate`；配额/限流窗口状态在 Redis/内存，不落配置/业务表。
+- 写入模式：请求完成批量写入 `nm_request_log`（`request_id` 幂等 upsert）；`FULL` 时异步写 Runtime 本地明细日志文件并把来源引用写入 `detail_ref_json`；聚合任务批量 upsert `nm_metric_aggregate`；配额/限流窗口状态在 Redis/内存，不落配置/业务表。
 
 ## 8. 双引擎迁移与兼容（SQLite 嵌入式开发 + MySQL 生产）
 
@@ -610,7 +595,7 @@ RouteVersion: DRAFT → PUBLISHED → ARCHIVED（同 route 仅一个当前 PUBLI
 | `providers`、`providerModelCache`、`models`（只读目录视图） | `nm_provider`、`nm_provider_credential`、`nm_provider_model`；`models` 不作为表，由 `nm_provider_model` 按 `model_family` 聚合；价格历史对应 `nm_price_book` |
 | `routes`、`routeGroups`、`routeDecisions`、`routeMetrics` | `nm_route`（members/rules 在 `config_json`）、`nm_route_version`、`nm_request_log`（decision/usage 聚合生成） |
 | `clients`、`templates` | `nm_client`（`config_json` 含 routeGrants/quotaRules/rateLimitRules）、`nm_client_app_key`、`nm_client_template` |
-| `callLogs`、`costs` | `nm_request_log`（标量 + trace/cost JSON）、`nm_request_payload`（`request_log_id` 1:1） |
+| `callLogs`、`costs` | `nm_request_log`（标量 + subject/usage/cost/trace/meta JSON + `detail_ref_json` 明细来源引用）；prompt/response 正文来自 Runtime 本地明细日志（FULL 时，页面 mock 内容仅原型模拟） |
 | `stats` 聚合 | `nm_request_log` + `nm_metric_aggregate` |
 | `roles`、`roleGrants`、`roleBindings`、`profile`、`audits`、`loginLogs`、`settings`、`appearance` | **不建表**：IAM/Audit/LoginAudit/Settings 由 Comlino 框架提供；`service-settings`/`appearance-settings` 通过框架 Settings key 读写；Nexmux 仅保留 `nm_plugin_instance` |
 

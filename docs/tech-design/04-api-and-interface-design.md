@@ -148,8 +148,8 @@
 | GET | `/api/d/route-monitor-live` | 实时路由监控快照 | query `streamRange=live|YYYY-MM-DD`；返回 `generatedAt,windowSeconds,streamRange,streamRanges,summary,buckets(12×5s),routes(实时状态+规则+模型权重),events(带规则/步骤)`；数据来自 Runtime LiveTelemetry + 历史 buckets；详见 06/08 |
 | GET | `/api/d/route-monitor/stream`（目标） | 实时 SSE 推送（可选替代轮询） | `text/event-stream`；事件 `snapshot`/`event`/`heartbeat`；与轮询接口共享快照 schema |
 | GET | `/api/d/route-monitor/:routeCode/rules`（或直接随 live 返回） | 路由决策规则 | `strategy/strategySummary/decisionRules/models`；从快照读取 |
-| GET | `/api/d/call-logs` | 调用日志列表 | `start,end,status,gateway,model`（按 `model_family`）,`provider,route,pageNo,pageSize,email,appKey`；返回 `items,total,filteredText,retentionDays` |
-| GET | `/api/d/call-logs/:id` | 调用日志详情 | 返回基础信息、trace 步骤、用量/计费、成本明细、网关用量、错误、prompt/response（按留存策略）、`retentionDays`/`retentionUntil` |
+| GET | `/api/d/call-logs` | 调用日志列表 | `start,end,status,gateway,model`（按 `model_family`）,`provider,route,pageNo,pageSize,email,appKey`；返回 `items,total,filteredText,retentionDays,detailRetentionDays`（数据库摘要留存 vs 本地明细最大归档天数） |
+| GET | `/api/d/call-logs/:id` | 调用日志详情 | 返回基础信息、trace 步骤、用量/计费、成本明细、网关用量、错误、`detailAvailable`/`detailExpiresAt`、prompt/response 明细（仅 `FULL` 且本地文件未过期时按 `detail_ref_json` 的 nodeId/file 向 Runtime 本地明细日志拉取；已过期/节点不可用或 `METADATA_ONLY` 返回明细不可用/未留存说明，摘要照常返回）、`retentionDays`/`retentionUntil` |
 | GET | `/api/d/request-log-model-options` | 日志筛选项 | models（`model_family` 列表）/providers/protocols/routeGroups/gateways/routes |
 | GET | `/api/d/costs`、`/api/d/costs/:id` | 成本明细列表/详情 | 时间/模型（`model_family`）过滤；证据链字段（成本/售价方案 code+version、pricingSnapshot、usage 拆分、计算过程） |
 | — | **框架能力复用** | 登录日志 / 操作审计（访问日志） | **不新增 Nexmux 接口/表**：直接使用 Comlino Admin LoginAudit / Audit 的查询 API 与页面能力；Nexmux 写操作通过框架审计服务提交事件（见 [07](./07-logging-and-audit.md)）。当前 mock 的 `/api/d/audit-*` 仅在第一阶段页面原型中使用 |
@@ -172,7 +172,7 @@
 
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
-| GET/PUT | 框架 Settings API（可经 `/api/d/service-settings` 薄适配层转发，key=`nexmux.service` / `nexmux.service.*`） | 服务设置读写 | **复用 Comlino Settings 表/服务**（不建 Nexmux 设置表）；按项更新校验（超时≥1000ms、保留天数≥1 等）；提交框架审计；影响运行时的项触发配置快照刷新 |
+| GET/PUT | 框架 Settings API（可经 `/api/d/service-settings` 薄适配层转发，key=`nexmux.service` / `nexmux.service.*`） | 服务设置读写 | **复用 Comlino Settings 表/服务**（不建 Nexmux 设置表）；按项更新校验（超时≥1000ms、`logRetentionDays`≥1、`detailLogRetentionDays` 1~90 等）；提交框架审计；影响运行时的项触发配置快照刷新 |
 | GET/POST | 框架 Settings API（可经 `/api/d/appearance-settings` 薄适配层转发，key=`nexmux.appearance`） | 外观与导航读写 | **复用 Comlino Settings 表/服务**（不建 Nexmux 设置表）；全局/用户作用域按框架 Settings；实时保存；提交框架审计（可选） |
 | — | `/api/iam/**`、框架 Audit/LoginAudit API、个人资料接口 | 框架内置 API | 不作为 Nexmux 自研端点/表重复实现；页面数据源直接引用框架接口或由框架页面承载 |
 
@@ -261,7 +261,7 @@
 ### 3.4 响应头与可观测
 
 - 可选用量头（非流式响应末尾/流式 `[DONE]` 前由上游 usage 汇总）：`x-nexmux-usage-input-tokens`、`x-nexmux-usage-output-tokens`、`x-nexmux-usage-total-tokens`、`x-nexmux-cost`（受安全策略限制是否暴露给客户端；默认仅内部日志/未定价时省略）。
-- 每次请求生成 `nm_request_log` 记录（标量 + `subject_json`/`usage_json`/`cost_json`/`trace_json`）及可选 `nm_request_payload`（按策略），异步写入与观测（见 06/07/08）；不另有 `request_attempt`/`route_decision`/`billing_record` 表。
+- 每次请求生成 `nm_request_log` 记录（标量 + `subject_json`/`usage_json`/`cost_json`/`trace_json`/`meta_json`/`detail_ref_json`），异步写入与观测；`logContentPolicy=FULL` 时明细正文异步写入 Runtime 本地明细日志文件（不落 MySQL），数据库只保留来源引用、摘要与聚合依据；不另有 `request_attempt`/`route_decision`/`billing_record`/`request_payload` 表。
 
 ## 4. 请求/响应 Schema 与共享契约
 

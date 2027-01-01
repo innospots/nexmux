@@ -11,9 +11,9 @@
 - **先查基础框架已有能力，不重复建设**：登录日志、操作审计（访问日志）、用户/角色/权限、会话认证由 Comlino（Identity/IAM/Resource/Audit/LoginAudit）提供；Nexmux 不建重复表/实体/端点/页面后端逻辑，只在产品页面/端点中复用，并通过框架审计服务记录业务操作。当前第一阶段 Mock 的 `/api/d/iam-*`、`audit-*`、`login-*` 仅作页面原型，目标实现移除。
 - **表设计原则（不唯范式论）**：
   - 表数量不多、单表不过宽：无独立查询需求的值对象/快照/子项（定价档位与时段、路由规则/意图/策略参数、请求尝试/决策/成本快照、配额/限流规则参数）内聚为 JSON 列，不为"范式正确"拆成一堆小表；
-  - 安全凭证/大字段/独立生命周期数据独立成表（如 `nm_provider_credential`、`nm_client_app_key`、`nm_request_payload`）；路由成员/客户端规则等聚合内配置进所属主表 `config_json`，不单独拆关联表/规则表；
-  - 大字段与生命周期不同（Prompt/Response 正文）独立表（`nm_request_payload`），避免主表膨胀；
-  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 15 张表清单为基线，新增需说明理由。
+  - 安全凭证/独立生命周期数据独立成表（如 `nm_provider_credential`、`nm_client_app_key`）；路由成员/客户端规则等聚合内配置进所属主表 `config_json`，不单独拆关联表/规则表；
+  - 大字段与生命周期不同（Prompt/Response 正文明细）不落 MySQL：`logContentPolicy=FULL` 时写 Runtime 本地明细日志文件，数据库仅在 `nm_request_log.detail_ref_json` 保存来源引用；本地明细由独立任务 `detail-log-cleanup` 按 `detailLogRetentionDays` 清理；
+  - 新增表/列前先评审：是否可合并到已有 JSON（但不要变成巨表/热点字段），是否有索引与查询需求；数据库设计以 [02 文档](./02-data-model-and-entity-design.md) 的 14 张表清单为基线，新增需说明理由。
   - 模型相关不得新增 `model`/`model_catalog` 逻辑资产表：`nm_provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 按 `model_family` 只读聚合；路由成员直接引用 `providerModelId`；成本/售价用 `nm_price_book`（COST/SELL）版本化，不建 `model_price`。
 - **务实分层**：领域服务/实体/Mapper 等遵循 Comlino 规范，但不为形式过度设计模式（无独立行为的类/包装/接口不加；一个能力保持单一清晰边界即可）。
 
@@ -166,7 +166,7 @@ pnpm exec comlino extension explain packages/nm-console
 - 凭证/密钥（Provider API Key、AppKey Secret、密码、Token）：不落日志/事件/监控标签/Trace；不以明文入库；响应只展示一次或掩码；`redact` 清单与脱敏工具统一使用；代码评审必查。
 - 权限：每个新端点/页面必须同时声明并测试 access/资源码；禁止用菜单/前端隐藏代替服务端授权；权限矩阵测试覆盖未登录/无权限/有权限。
 - 审计：所有管理写操作（创建/更新/启停/删除/发布/设置/插件变更、AppKey 轮换等）通过 Comlino Audit 服务记录（脱敏 before/after、diff、context、requestId/IP/UA）；敏感操作确认弹窗与提示；Nexmux 不建审计表/审计接口，登录日志/用户/角色/权限同样复用基础框架。
-- 输入与输出：校验 schema/Zod；限制 body 大小/字符串长度/数值范围；日志/错误脱敏；避免在日志记录完整 prompt/response（业务留存在 `nm_request_payload` 受策略控制）。
+- 输入与输出：校验 schema/Zod；限制 body 大小/字符串长度/数值范围；日志/错误脱敏；避免在日志记录完整 prompt/response（`logContentPolicy=FULL` 时明细写入 Runtime 本地明细日志，受单条上限/截断/脱敏/`detailLogRetentionDays` 策略与独立清理任务控制，不落 MySQL）。
 - SSRF/外链：Provider URL/图标/模型拉取/Webhook 等外部请求做 URL 校验（协议/内网拒绝/重定向限制）；出站代理/超时/取消。
 - 依赖安全：lockfile 固定版本；新增依赖评估/审计；生产扩展签名/lock 校验，`allowUnsigned` 仅限本地/非生产。
 

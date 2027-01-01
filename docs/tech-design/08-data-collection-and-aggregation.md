@@ -29,7 +29,8 @@ Gateway 请求完成（成功/失败/取消/流中断）
    │      └─ /metrics ← Prometheus scrape
    │
    ├─▶ ObserverDispatcher（有界队列）
-   │      ├─ 内置 Observer：写库 Writer（`nm_request_log` 含 trace/cost JSON、`nm_request_payload`）
+   │      ├─ 内置 Observer：写库 Writer（`nm_request_log` 标量 + trace/cost/meta JSON + detailRef）
+   │      ├─ 内置 Observer：本地明细 Writer（仅 `logContentPolicy=FULL`：写 Runtime 本地明细日志文件）
    │      ├─ 内置 Observer：日志 Pino 摘要（可选）
    │      └─ 插件 Observer：导出/通知/第三方（异步、丢弃可计数）
    │
@@ -38,7 +39,8 @@ Gateway 请求完成（成功/失败/取消/流中断）
    └─▶ Croner 定时任务（后台）
           ├─ 分钟/小时/日 rollup → nm_metric_aggregate
           ├─ 配额窗口快照/对账
-          ├─ 保留期清理（`nm_request_log` / `nm_request_payload` / 运行日志）
+          ├─ `retention-cleanup`：清理过期 `nm_request_log` / `nm_metric_aggregate` / 运行日志
+          ├─ `detail-log-cleanup`：按 `detailLogRetentionDays` 独立清理过期本地明细日志文件
           └─ 告警评估
 ```
 
@@ -81,9 +83,9 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 字段对应 `nm_request_log.cost_json` 与成本标量（见 02 文档）：`requestId`, `priceDomain`, `costPriceBookCode/costPriceVersion`, `sellPriceBookCode/sellPriceVersion`, `currency`, token 分项, `tierIndex/tierPrices`, `timeMultiplier`, 分项成本/总成本/计费/毛利, `priced`, `pricingSnapshot`, `formulaVersion`；标量 `cost/billed/margin/currency/priced` 同步写入 `nm_request_log` 便于汇总。
 
-### 2.5 `PayloadEvent`（正文留存，按策略）
+### 2.5 `DetailLogEvent`（明细日志，按策略写本地文件）
 
-仅当 `log_content_policy = FULL` 时生成；字段：`requestId`, `prompt`（JSON）, `response`（JSON）, `redaction` 规则标记, `expiresAt`（按保留期）；写入 `nm_request_payload`。`METADATA_ONLY` 时不产生/不存正文。
+仅当 `logContentPolicy = FULL` 时生成；字段：`requestId`, `requestedAt`, `nodeId`/`instanceId`, `source`, `prompt`（JSON）, `response`（JSON；流式为聚合后的最终响应，未完成时标注 partial）, `redaction` 规则标记, `truncated`（超限截断标记）, `size`, `expiresAt`（按 `detailLogRetentionDays` 计算）。由本地明细 Writer 写入 Runtime 本地明细日志文件（不写 MySQL 正文表），并在 `nm_request_log.detail_ref_json` 保存来源引用（`storage/file/locator/size/sha256/expiresAt/status`）；`METADATA_ONLY` 时不产生/不存正文。
 
 ## 3. 采集管线与背压
 
@@ -91,10 +93,11 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 - **Dispatcher**：`nm-runtime/src/telemetry/observer.ts` 实现有界队列（内存，容量按部署配置，如 10k 条或按字节）；异步批量消费。
 - **内置 Writer**（实现 Observer 契约，优先于插件）：
-  - 批量写 `nm_request_log`（标量 + `subject_json`/`usage_json`/`cost_json`/`trace_json`/`meta_json`）与 `nm_request_payload`（按策略）（使用 `nm-core` 服务/仓储，保留 `request_id` 幂等 upsert）；
-  - 批大小/刷新间隔可配置（如 100 条或 200ms）；失败指数退避重试（如 3 次），之后写 Pino error + 指标 `write_failed_total`；账务关键记录可落本地/磁盘 spill 或重试队列（目标）。
+  - **写库 Writer**：批量写 `nm_request_log`（标量 + `subject_json`/`usage_json`/`cost_json`/`trace_json`/`meta_json`/`detail_ref_json`）（使用 `nm-core` 服务/仓储，保留 `request_id` 幂等 upsert）；**不再写任何 MySQL 正文大字段表**。
+  - **本地明细 Writer**：仅 `logContentPolicy=FULL` 时把 `DetailLogEvent` 写入 Runtime 本地明细日志文件（JSONL/NDJSON，按天/实例分区、按小时或大小滚动、压缩，后台批量 append，见 7.2）；写成功后生成 `detailRef` 供 `nm_request_log.detail_ref_json` 记录。明细写失败只记指标/日志并在引用中标记 `FAILED`（摘要/计费照常写入），不阻塞请求日志写入。
+  - 批大小/刷新间隔可配置（如 100 条或 200ms）；失败指数退避重试（如 3 次），之后写 Pino error + 指标 `write_failed_total`；账务关键记录可落本地/磁盘 spill 或重试队列（目标，见 7.2）。
 - **插件 Observer**：各自独立异步调用（超时如 1s，失败/超时计数；不重试阻塞其他观察者）；`ObserverRegistry` 可按 name 启用/禁用。
-- **丢弃策略**：队列满时优先丢弃 `PayloadEvent`/非关键诊断，其次策略按配置（账务/成本类不可丢弃时应阻塞小批量等待或落盘重试，保证不丢 nm_request_log 计费记录；可监控队列高水位告警）。`observer_dropped_total{observer,reason}` 计数。
+- **丢弃策略**：队列满时优先丢弃 `DetailLogEvent`/非关键诊断，其次策略按配置（账务/成本类不可丢弃时应阻塞小批量等待或落盘重试，保证不丢 nm_request_log 计费记录；可监控队列高水位告警）。`observer_dropped_total{observer,reason}` 计数；明细丢弃/截断/写失败分别计数，不影响 `nm_request_log` 摘要记录。
 - **不要阻塞响应**：所有 enqueue 操作 O(1) 非阻塞；写库由后台消费者执行；流式请求完成/取消时同样生成事件。
 
 ### 3.2 热路径与后台职责
@@ -102,7 +105,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | 位置 | 做 | 不做 |
 | --- | --- | --- |
 | 请求处理线程（热路径） | 记录 O(1) 指标/直方图采样、事件入队（内存）；计费公式计算（Decimal，纯内存价格快照） | 写数据库、等网络 IO、写日志文件、调用插件同步慢操作 |
-| 后台 Writer（同进程异步）/ 外部 Collector | 批量持久化、Observer 插件派发、Redis 聚合 | 影响客户端响应 |
+| 后台 Writer（同进程异步）/ 外部 Collector | 批量持久化 `nm_request_log`、写本地明细日志文件（FULL）、Observer 插件派发、Redis 聚合 | 影响客户端响应 |
 | Croner 任务 | 定期聚合、清理、对账、探测、告警评估 | 参与请求同步路径 |
 
 ## 4. LiveTelemetry 实时采集设计
@@ -186,7 +189,8 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | `rollup-minute` | 每分钟 | 聚合上一分钟 `nm_request_log`（标量 + `cost_json`）→ `nm_metric_aggregate(MINUTE)`（整体、模型、供应商、网关、路由维度） | 按 bucket_start + 维度唯一键 upsert；分布式锁/leader |
 | `rollup-hour` | 每小时（延迟几分钟） | 由 MINUTE 或明细聚合 → `nm_metric_aggregate(HOUR)` | 幂等 upsert |
 | `rollup-day` | 每日凌晨（也可每小时增量） | 聚合 DAY（Dashboard/用量/会话/可用性）；支持当天增量刷新 | 幂等；补跑按日期参数 |
-| `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按框架 Settings `nexmux.service.logRetentionDays` 清理过期 `nm_request_log`（其 trace/cost JSON 随行删除）与 `nm_request_payload`；分批限制；清理过期 `nm_metric_aggregate` 旧分钟/桶（按策略） | 分批 + 断点；记录清理指标 |
+| `retention-cleanup` | 每日低峰（+ 可选按小时分批） | 按框架 Settings `nexmux.service.logRetentionDays` 清理过期 `nm_request_log`（其 trace/cost/meta/detailRef JSON 随行删除；不影响本地明细文件，明细由独立任务清理）与过期 `nm_metric_aggregate` 旧分钟/桶（按策略）；不删除任何本地明细文件 | 分批 + 断点；记录清理指标 |
+| `detail-log-cleanup` | 每日低峰（建议每日一次，可选按小时分批） | **独立的本地明细日志清理任务**：扫描 Runtime 本地明细目录，按 `nexmux.service.detailLogRetentionDays`（最大归档清理天数）删除过期日期分区/文件；过期判定优先按日期分区/文件名（UTC 日期），辅以 mtime 兜底；同时检查磁盘配额/水位；只删本地明细文件，不删除/不改写 `nm_request_log`（数据库仍保留来源记录、摘要、成本与聚合）；分批、可重跑、幂等，拒绝删除根目录/非明细目录；记录清理文件数/字节/失败数/最老文件年龄指标 | 各 Gateway 节点只清理自己的本地目录（无需跨节点 leader/锁）；幂等；失败只影响明细清理不影响核心链路 |
 | `quota-counter-reconcile` | 每 1~5 分钟/每日 | 从 `nm_request_log`（按规则窗口与维度）重算核对配额用量，用于校验/重建 Redis/内存计数器或报表；不落独立窗口表 | 只读重算/按需修复计数器；幂等 |
 | `provider-health-probe` | 每 30~60s | 对启用供应商做轻量连接/健康探测/Key 有效检查（可配置；失败更新 health/last_checked） | 每 provider 单飞；超时/熔断 |
 | `alert-evaluate` | 每 30s/1m | 读取指标（Prometheus/内存）评估 `nm_alert_rule` → `nm_alert_event` + Notifier | 规则指纹去重；leader |
@@ -196,7 +200,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 ### 6.2 调度与多实例
 
 - 所有 Croner 任务在组件 `apply` 中创建，在 disposer 中停止；`protect: true` 防止重入（或自行加锁）；错过的任务（进程重启）通过 `missed` 策略或启动时补跑（按最后成功水位）。
-- **多实例互斥**：使用数据库表/行锁（如 `job_lock` 或 `nm_metric_aggregate` 幂等 upsert）或 leader 选举（Redis/DB）；无 Redis 时通过数据库唯一键 + 条件更新实现单实例执行；失败自动释放锁。
+- **多实例互斥**：使用数据库表/行锁（如 `job_lock` 或 `nm_metric_aggregate` 幂等 upsert）或 leader 选举（Redis/DB）；无 Redis 时通过数据库唯一键 + 条件更新实现单实例执行；失败自动释放锁。`detail-log-cleanup` 例外：每个 Gateway 节点本地执行，清理各自实例目录，天然互不干扰；Console 不写本地明细。
 - **水位/重算**：聚合任务记录 `last_bucket` 水位（可放 `nm_metric_aggregate` 元数据或配置表），支持手动/自动补跑指定时间区间；回填仅 upsert，可重复执行。
 - **性能**：按时间索引分页扫描（每批如 5000 行），避免长事务；聚合写入批量 UPSERT；对于超大表按分区裁剪查询（只扫相关时间桶）。
 
@@ -206,21 +210,45 @@ Gateway 请求完成（成功/失败/取消/流中断）
 - 采集丢失检测：请求总计数（网关完成事件） vs `nm_request_log` 写入数（通过内部计数器/对账任务），丢失率指标告警；Writer 写入失败重试/补偿。
 - 时区/日界：聚合桶统一 UTC；页面按框架 Settings `nexmux.service.timezone` 展示与按本地日聚合时，在查询/展示层做时区转换（或按配置时区生成日桶；需在实现中固定并测试，避免日界错位）；日期范围参数 `start/end` 按配置时区还是 UTC 需统一约定——建议**按服务设置时区解释日期范围**，聚合桶保存 UTC 起始时间并按查询时区聚合，文档与测试明确）。
 
-## 7. 存储与容量设计
+## 7. 存储、明细日志与容量设计
 
-- 明细表（nm_request_log 含 trace/cost JSON、nm_request_payload）按月分区/归档；估算容量：按平均 QPS 与请求大小计算（nm_request_log 含 JSON ~1.5KB/请求，payload 按留存策略可能达到 KB~MB 级）；高流量场景将 payload 存对象存储/仅存引用（扩展方案，需在实现阶段评估）。
-- `nm_metric_aggregate` 数据量小（维度 × 时间桶），保留长期（分钟桶保留如 7~30 天，小时桶 90~180 天，日桶长期）；清理由 Croner 按策略执行。
+### 7.1 数据库存储（权威数据）
+
+- **`nm_request_log`**：请求级一行，保留来源记录与摘要：标量（时间/状态/延迟/TTFT/Token/成本/计费/维度）+ `subject_json`/`usage_json`/`cost_json`/`trace_json`/`meta_json` + `detail_ref_json`（明细来源引用，仅 FULL 时非空）。不保存 Prompt/Response 正文大字段；估算约 1.5KB/请求，100 QPS ≈ 13GB/天，需按月分区/归档并按 `logRetentionDays` 清理；`trace_json` 建议大小上限（如 32KB）并截断标记。
+- **`nm_metric_aggregate`**：指标预聚合（指标本身），数据量小（维度 × 时间桶），保留长期（分钟桶如 7~30 天，小时桶 90~180 天，日桶长期），由 `retention-cleanup` 按策略清理。
+- **不再保留 `nm_request_payload` 表**：Prompt/Response 明细正文不落 MySQL；数据库只保留来源记录（`detail_ref_json`）、聚合与摘要信息，明细过期/节点不可用后数据库记录仍可查询摘要与成本。
 - 实时环/Redis key 有 TTL 上限，不无限增长；事件环容量固定。
-- 写入压力：批量写入、连接池限流、失败重试；高峰期可降级非关键遥测（payload/插件 observer）而不影响 nm_request_log 计费记录。
+- 写入压力：批量写入、连接池限流、失败重试；高峰期可降级非关键遥测（明细日志/插件 observer）而不影响 `nm_request_log` 计费记录。
+
+### 7.2 Runtime 本地明细日志（非权威、可清理）
+
+- **开关与策略**：`nexmux.service.logContentPolicy` 为 `METADATA_ONLY`（默认，不写正文）或 `FULL`（写本地明细日志文件）；`FULL` 切换需二次确认并写框架审计。`nexmux.service.detailLogRetentionDays` 为**最大归档清理天数**（建议默认 7 天，可配置范围 1~90，可按部署合规调整）。
+- **目录与格式**（每个 Gateway/Runtime 节点本地数据目录）：
+  ```text
+  <runtimeDataDir>/request-details/
+    2027-01-01/                                 # UTC 日期分区
+      <instanceId>/
+        10-<seq>.jsonl.gz                       # 按小时/大小滚动的压缩 JSONL
+  ```
+  每行一条请求明细：`requestId`、`requestedAt`、`source`、`prompt`、`response`（流式为聚合后的最终响应/部分结果，带 `partial`）、`redaction`、`truncated`、`sha256`、`size`。单条大小上限可配置（如 2MB，超限截断并记 `truncated=true`）；流式响应不逐 SSE chunk 写文件（仅聚合后写入）；原始事件流如需留存可另写压缩 NDJSON 并同样受 TTL/大小限制。
+- **写入**：本地明细 Writer 异步批量 append，按小时或大小滚动并压缩；磁盘水位/配额达到阈值时停止写明细并告警（丢弃明细优先，不阻塞请求与计费日志）；崩溃时允许最后几行不完整/缺失（明细非权威）。
+- **数据库引用**：`nm_request_log.detail_ref_json` 保存 `{ storage:'LOCAL_FILE', nodeId, file, locator, size, sha256, expiresAt, status }`；不保存正文本身。引用是“来源记录”，文件被清理/节点丢失后保留但不代表明细可读。
+- **查询/拉取**：`GET /api/d/call-logs/:id`（及详情页）先读 `nm_request_log` 摘要；若 `FULL` 且引用未过期：同进程直接读本地明细文件；Console/Gateway 分离部署时通过内部服务接口按 `nodeId` 向对应 Gateway 拉取（大响应支持流式读取/上限控制）；文件不存在/已过期/节点不可用返回明确的“明细已过期/不可用”，摘要与费用照常展示。完整正文查看受资源码与字段策略控制并写框架审计。
+- **生命周期与清理**：
+  - 本地明细由**独立定时任务 `detail-log-cleanup`**（Croner）按 `detailLogRetentionDays` 每日低峰清理过期日期分区/文件（按日期分区/文件名判定，mtime 兜底；分批、可重跑、幂等）；
+  - 与数据库 `retention-cleanup` 解耦：数据库按 `logRetentionDays` 清理 `nm_request_log`/`nm_metric_aggregate`，不触碰本地明细；明细清理不删除 `nm_request_log` 来源记录/摘要/聚合；
+  - 每节点清理自己的本地目录；节点故障/重建本地盘丢失只影响该节点明细可用性，不影响计费、聚合与摘要。
+- **容量估算**：本地明细占用 ≈ 单请求压缩后平均大小 × 日均请求数 × `detailLogRetentionDays`。示例：1 QPS、压缩后 20KB/请求、保留 7 天 ≈ 12GB/节点（未含余量与压缩率差异）；需按压测/实际流量配置磁盘与水位。
+- **扩展演进**：需要集中长期保存或跨节点统一查询时，可把明细存储扩展为 `OBJECT_STORAGE`（DB 引用改为对象 key，本地文件仅作短期缓存）；当前阶段先落地本地文件 + 独立清理任务。
 
 ## 8. 阶段落地
 
 | 阶段 | 数据采集与聚合 |
 | --- | --- |
 | 第一阶段（当前） | MockStore 统计 fixtures 直接生成 dashboard/usage/availability/route-monitor-live 数据，无真实采集；页面/接口形态已定型 |
-| 第二阶段 | 请求管线产生 UsageRow/Attempt/Decision/Billing 事件；内置 Writer 合并写入 `nm_request_log`（含 trace/cost JSON）与 `nm_request_payload`；LiveBuffer 单实例实时看板；Pino/prom-client 基础采集 |
-| 第三阶段 | Croner 聚合任务（minute/hour/day）、nm_metric_aggregate 查询替换 Mock 统计；计费 Decimal 与 `cost_json` 定价快照；保留清理；配额窗口同步；对账任务；告警评估 |
-| 第四/五阶段 | 多实例 Redis/Collector 实时聚合；Observer 插件接入；批量/分区/对象存储优化；容量压测与数据质量告警运营 |
+| 第二阶段 | 请求管线产生 UsageRow/Attempt/Decision/Billing/DetailLog 事件；内置 Writer 合并写入 `nm_request_log`（含 trace/cost/meta/detailRef JSON）与 FULL 时写 Runtime 本地明细日志文件；LiveBuffer 单实例实时看板；Pino/prom-client 基础采集 |
+| 第三阶段 | Croner 聚合任务（minute/hour/day）、nm_metric_aggregate 查询替换 Mock 统计；计费 Decimal 与 `cost_json` 定价快照；`retention-cleanup` 与独立 `detail-log-cleanup` 任务（`detailLogRetentionDays` 最大归档清理天数）；配额窗口同步；对账任务；告警评估 |
+| 第四/五阶段 | 多实例 Redis/Collector 实时聚合；Observer 插件接入；对象存储明细扩展/分区优化；容量压测与数据质量告警运营 |
 
 ## 9. 关联文档
 

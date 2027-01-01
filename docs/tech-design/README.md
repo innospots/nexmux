@@ -15,13 +15,13 @@
 | 序号 | 文档 | 主题 | 主要内容 |
 | --- | --- | --- | --- |
 | 01 | [整体架构设计](./01-overall-architecture.md) | 架构与技术方案 | 运行面划分、`nm-core` / `nm-console` / `nm-runtime` / `apps/*` 关系、配置快照与发布、部署拓扑、核心链路、故障隔离、阶段演进 |
-| 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 务实建模原则（表数量可控/单表不过宽）、15 张业务表清单与 `nm_price_book` 关联/使用说明（`nm_provider_model` 即供应商模型目录、按 `model_family` 的只读 ModelCatalog、`nm_price_book`（`price_domain` + COST/SELL 价格方案）、路由内成员直连 `providerModelId`、客户端主数据+配置+Key、请求日志聚合 JSON、框架 Settings 复用；业务命名主键/`varchar(32)`/2 的幂长度等 Comlino 库表规范；含 `nm_plugin_instance`）、合并后的字段/索引/状态机、JSON 结构、SQLite/MySQL 双引擎迁移；登录日志/操作审计/用户角色权限/设置复用 Comlino 基础框架不建表 |
+| 02 | [数据模型与数据库实体设计](./02-data-model-and-entity-design.md) | 数据结构与实体 | 务实建模原则（表数量可控/单表不过宽）、14 张业务表清单与 `nm_price_book` 关联/使用说明（`nm_provider_model` 即供应商模型目录、按 `model_family` 的只读 ModelCatalog、`nm_price_book`（`price_domain` + COST/SELL 价格方案）、路由内成员直连 `providerModelId`、客户端主数据+配置+Key、请求日志聚合 JSON + `detail_ref_json` 明细来源引用、正文明细不落库（Runtime 本地明细日志）、框架 Settings 复用；业务命名主键/`varchar(32)`/2 的幂长度等 Comlino 库表规范；含 `nm_plugin_instance`）、合并后的字段/索引/状态机、JSON 结构、SQLite/MySQL 双引擎迁移；登录日志/操作审计/用户角色权限/设置复用 Comlino 基础框架不建表 |
 | 03 | [模块划分与包结构](./03-module-and-package-structure.md) | 模块与包结构 | workspace 布局、feature-first 目录、各包职责与依赖方向、`plugin-sdk` 包、模块边界与导入规则、构建产物 |
 | 04 | [接口与契约设计](./04-api-and-interface-design.md) | 接口设计 | 管理面 `/api/d/**` 与数据面 `/v1/**`、统一响应/错误码、DTO 与 Zod Schema、分页/幂等/并发控制、SSE 流式协议、插件配置/授权/工具/页面接口、OpenAPI 与页面契约 |
 | 05 | [扩展体系与插件体系设计](./05-extension-and-plugin-system.md) | 扩展与插件 | Comlino Extension / Cordis Component / Pactor Module；`plugins/` 官方插件目录（providers/tools/monitors/middleware）；核心包零内置可选能力——工具/技能/提示词/搜索/MCP 全部以 `plugins/tools/*` 独立插件提供，移除插件不影响系统运行；系统初始不预置供应商，默认供应商插件 `default-providers` 在一个插件内提供多个常用供应商模板/适配器（`ProviderTemplate`/`ProviderAdapter`）；四类插件统一基础机制与差异实现；页面作为任意插件可选通用能力；`@nexmux/plugin-sdk` 封装/安装后 setup 表单与 OAuth/API Key 授权；NPM/Git 安装；示例插件拆分 |
 | 06 | [监控体系设计](./06-monitoring-design.md) | 监控设计 | 指标体系（prom-client + HdrHistogramJS）、Trace、实时路由监控、Prometheus 拉取、看板查询、告警与健康检查 |
-| 07 | [日志与审计体系设计](./07-logging-and-audit.md) | 日志体系 | Pino 结构化日志、HTTP 访问日志、模型调用日志（nm_request_log 标量 + trace/cost JSON、nm_request_payload 按策略）；登录日志/操作审计复用 Comlino LoginAudit/Audit（Nexmux 不建表不写接口）；脱敏与留存 |
-| 08 | [数据采集与聚合设计](./08-data-collection-and-aggregation.md) | 数据采集 | Observer 采集链路、用量/费用核算、实时窗口与滚动聚合、Croner 定时任务、多实例聚合、对账与清理 |
+| 07 | [日志与审计体系设计](./07-logging-and-audit.md) | 日志体系 | Pino 结构化日志、HTTP 访问日志、模型调用日志（`nm_request_log` 标量 + trace/cost/meta JSON + `detail_ref_json` 来源引用；明细正文 FULL 时落 Runtime 本地明细日志文件，按 `detailLogRetentionDays` 由独立任务 `detail-log-cleanup` 清理）；登录日志/操作审计复用 Comlino LoginAudit/Audit（Nexmux 不建表不写接口）；脱敏与留存 |
+| 08 | [数据采集与聚合设计](./08-data-collection-and-aggregation.md) | 数据采集 | Observer 采集链路、用量/费用核算、实时窗口与滚动聚合、Croner 定时任务（`retention-cleanup` 与独立 `detail-log-cleanup`）、多实例聚合、对账与清理、本地明细日志容量与最大归档天数 |
 | 09 | [模型调用技术方案](./09-model-invocation-design.md) | 专项技术实现 | `/v1/**` 调用管线、协议适配与 IR、流式 SSE（eventsource-parser）、路由执行、Failover/重试/超时、Token 用量与错误模型 |
 | 10 | [安全与权限设计](./10-security-and-permissions.md) | 专项技术实现 | Comlino IAM/Resource/Audit、页面/API 四层鉴权、AppKey 与凭证加密、运行时安全、脱敏与合规、威胁模型 |
 | 11 | [熔断、限流与配额设计](./11-circuit-breaker-and-rate-limiting.md) | 专项技术实现 | Cockatiel 熔断/重试/隔离、Undici 连接池与超时、rate-limiter-flexible 限流与配额、P-Queue 并发队列、策略优先级、多实例一致性、观测与测试 |
@@ -84,7 +84,7 @@
 - **四类插件 + 通用页面能力**：不同插件类型有各自的接口/执行机制（供应商适配与订阅授权、工具/技能、监控采集、中间件拦截），但共用统一的扩展交付、SDK 定义、registry 注册/清理、资源码、诊断与配置/授权状态机制；**页面不是独立插件类型**，任何插件有需要都可以按框架插件体系声明页面/插槽/工具页。
 - **安装后设置/授权**：需要初始化的插件声明 `setup` 字段与 `auth`（API Key/校验、OAuth2 点击授权/设备码/自定义）；状态与加密凭据引用于 `nm_plugin_instance`，Console 插件中心渲染设置表单与授权按钮，未 READY 前不启用运行时能力。
 - **基础框架复用**：用户、角色/权限、登录日志、操作审计复用 Comlino IAM/Identity/Audit/LoginAudit；服务设置/外观设置复用框架 Settings（不建独立表）；不重复建表/接口/页面后端。
-- **建模要点**：不设逻辑模型/ModelCatalog 表——`nm_provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 是按 `model_family` 聚合的只读视图；路由成员直接引用 `providerModelId`（成员内聚 `nm_route.config_json`，成员级可覆盖售价方案）；成本价属 `nm_provider_model`（引用 `MODEL_GATEWAY/COST` `nm_price_book`+`cost_rate`），售价属路由/成员（引用 `MODEL_GATEWAY/SELL` `nm_price_book`），价格方案版本化；客户端分主数据+`config_json`（路由授权/配额/限流规则）+独立 `nm_client_app_key`；配额窗口不落表（运行时/日志聚合）；不设 `config_revision` 表，快照以 `snapshotHash` 标识；总表数 15。
+- **建模要点**：不设逻辑模型/ModelCatalog 表——`nm_provider_model` 即供应商模型目录条目（模型实例），ModelCatalog 是按 `model_family` 聚合的只读视图；路由成员直接引用 `providerModelId`（成员内聚 `nm_route.config_json`，成员级可覆盖售价方案）；成本价属 `nm_provider_model`（引用 `MODEL_GATEWAY/COST` `nm_price_book`+`cost_rate`），售价属路由/成员（引用 `MODEL_GATEWAY/SELL` `nm_price_book`），价格方案版本化；客户端分主数据+`config_json`（路由授权/配额/限流规则）+独立 `nm_client_app_key`；配额窗口不落表（运行时/日志聚合）；不设 `config_revision` 表，快照以 `snapshotHash` 标识；请求正文明细不落库（Runtime 本地明细日志 + `detail_ref_json` 来源引用）；总表数 14。
 
 ## 5. 当前阶段到目标架构的演进
 

@@ -112,7 +112,7 @@
 | 公开 | 登录页品牌、公开模型列表（按网关 allowModelList） | 仅对外允许的模型别名，不暴露内部供应商/模型路径 |
 
 - 日志/审计脱敏：统一 redact 清单 + 审计 before/after 敏感字段替换（`***`/hash）；Prompt/Response 页面按权限展示，默认脱敏显示（当前 Mock 已标注“敏感数据脱敏显示”）；详情访问记录审计（可选）。
-- 保留与删除：`log_content_policy`/`log_retention_days` 控制正文与日志生命周期；`nm_request_payload` 到期物理删除；审计按合规保留；导出/备份同样受控。
+- 保留与删除：`logContentPolicy`/`logRetentionDays` 控制摘要/日志生命周期，`detailLogRetentionDays`（最大归档清理天数）控制 Runtime 本地明细日志文件生命周期；本地明细由独立定时任务 `detail-log-cleanup` 到期物理删除，数据库 `nm_request_log` 仅保留来源记录、摘要、成本与聚合引用；审计按合规保留；导出/备份同样受控。
 - 备份与恢复：数据库备份加密存储；恢复演练；密钥/凭证备份策略（KMS/secret manager）。
 - 传输：生产全链路 TLS（客户端→网关、网关→上游、Console→DB/Redis）；内部服务 mTLS/网络策略可选；HSTS/CORS 仅允许管理台源。
 

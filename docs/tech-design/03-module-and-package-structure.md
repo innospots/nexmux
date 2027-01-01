@@ -95,7 +95,7 @@ packages/nm-core/
 │   ├── pricing/                          # PriceBookEntity（唯一实体）、版本/激活服务、PricingResolver（COST/SELL 解析）
 │   ├── route/                            # Route（成员/规则等值对象内聚 config_json，成员直接引用 providerModelId）、RouteVersion
 │   ├── access/                           # Client（config_json 含 routeGrants/quotaRules/rateLimitRules）、ClientAppKey、ClientTemplate
-│   ├── ops/                              # RequestLog（含 usage/cost/trace JSON）、RequestPayload、MetricAggregate
+│   ├── ops/                              # RequestLog（含 usage/cost/trace/meta JSON + detailRef）、MetricAggregate；明细正文不落库（Runtime 本地明细日志）
 │   ├── monitor/                          # LiveSnapshot 类型、MetricAggregate、AlertRule/Event 契约
 │   ├── settings/                         # SnapshotBuilder 契约/确定性快照构建（含 providerModels/routes/priceBooks，snapshotHash 标识；无 config_revision）；服务/外观设置复用框架 Settings 适配
 │   ├── plugins/                           # 插件契约与 Registry 接口（ProviderAdapter/ProviderTemplate/Tool/PromptSkill/Monitor/Middleware/RoutingStrategy/PricingRule/Notifier/Page&Slot 贡献类型）

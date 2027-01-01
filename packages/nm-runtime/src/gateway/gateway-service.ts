@@ -21,7 +21,25 @@ import {
   serializeStreamEvent,
   type UpstreamProtocol
 } from '../protocol/registry.js'
-import { estimateTokens, type GatewayRequestIR, type GatewayResponseIR, type SerializedSseEvent, type StreamEventIR, type Usage } from '../protocol/ir.js'
+import {
+  estimateTokens,
+  mergeUsage,
+  type GatewayRequestIR,
+  type GatewayResponseIR,
+  type MessageIR,
+  type SerializedSseEvent,
+  type StreamEventIR,
+  type ToolCallIR,
+  type Usage
+} from '../protocol/ir.js'
+import {
+  buildEmbeddingsUpstream,
+  parseEmbeddingsInbound,
+  parseEmbeddingsResponse,
+  serializeEmbeddingsResponse,
+  type EmbeddingsRequestIR,
+  type EmbeddingsResponseIR
+} from '../protocol/embeddings.adapter.js'
 import {
   readJsonBody,
   readResponseBody,
@@ -30,7 +48,7 @@ import {
   type UpstreamTransport
 } from '../upstream/transport.js'
 import { parseSseStream } from '../upstream/sse.js'
-import { GatewayError } from './errors.js'
+import { GatewayError, invalidRequest } from './errors.js'
 import { GatewayPolicyEngine } from './policy-engine.js'
 import { GatewayRouteResolver } from './route-resolver.js'
 import type {
@@ -49,6 +67,19 @@ export interface GatewayDetailEntry {
   meta?: Record<string, unknown>
 }
 
+export interface GatewayToolHostTool {
+  name: string
+  qualifiedName: string
+  pluginId?: string
+  description?: string
+}
+
+/** Optional runtime tool registry (plugin host) used by `/v1/tools/:toolId/invoke`. */
+export interface GatewayToolHost {
+  tools(): GatewayToolHostTool[]
+  invokeTool(name: string, args: Record<string, unknown>): Promise<unknown>
+}
+
 export interface GatewayServiceOptions {
   snapshotManager: SnapshotManager
   transport?: UpstreamTransport
@@ -61,6 +92,7 @@ export interface GatewayServiceOptions {
   defaultTimeoutMs?: number
   policyOptions?: ConstructorParameters<typeof GatewayPolicyEngine>[0]
   env?: NodeJS.ProcessEnv
+  toolHost?: GatewayToolHost
 }
 
 interface ResolvedCandidate {
@@ -207,6 +239,7 @@ export class GatewayService {
   private readonly detailWriter?: (entry: GatewayDetailEntry) => Promise<Record<string, unknown> | null> | Record<string, unknown> | null
   private readonly defaultTimeoutMs: number
   private readonly resolver = new GatewayRouteResolver()
+  private readonly toolHost?: GatewayToolHost
   private readonly now: () => Date
 
   constructor(options: GatewayServiceOptions) {
@@ -222,6 +255,7 @@ export class GatewayService {
     this.requestLogWriter = options.requestLogWriter
     this.detailWriter = options.detailWriter
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 30_000
+    this.toolHost = options.toolHost
     this.now = () => new Date()
   }
 
@@ -235,6 +269,350 @@ export class GatewayService {
 
   async handleResponses(invocation: GatewayInvocation): Promise<GatewayNativeResponse> {
     return this.invoke('openai-responses', invocation)
+  }
+
+  async handleAnthropic(invocation: GatewayInvocation): Promise<GatewayNativeResponse> {
+    return this.invoke('anthropic-messages', invocation)
+  }
+
+  async handleEmbeddings(invocation: GatewayInvocation): Promise<GatewayNativeResponse> {
+    const startedAt = this.now()
+    const startedPerf = performance.now()
+    const requestId = invocation.requestId || randomUUID()
+    const request: GatewayHttpRequest = {
+      method: 'POST',
+      path: invocation.requestPath ?? '/v1/embeddings',
+      headers: invocation.headers,
+      body: invocation.body,
+      requestId,
+      ...(invocation.signal !== undefined ? { signal: invocation.signal } : {})
+    }
+    let snapshot: ConfigSnapshot | undefined
+    let client: { clientId: string; clientCode: string; appKeyId: string } | undefined
+    let route: ResolvedRoute | undefined
+    let embeddingIr: EmbeddingsRequestIR | undefined
+    let shim: GatewayRequestIR | undefined
+    const attempts: Array<Record<string, unknown>> = []
+    try {
+      snapshot = await this.loadSnapshot()
+      client = this.authenticate(invocation, snapshot)
+      this.assertProtocolAllowed(snapshot, client.clientId, 'openai-embeddings')
+      embeddingIr = parseEmbeddingsInbound(invocation.body)
+      shim = {
+        protocolIn: 'openai-embeddings',
+        model: embeddingIr.model,
+        stream: false,
+        system: [],
+        messages: [],
+        parameters: {},
+        raw: embeddingIr.raw
+      }
+      route = this.resolver.resolve(snapshot, { ...client, snapshot }, embeddingIr.model)
+      const rules = GatewayPolicyEngine.rulesOfConfig(snapshot, client.clientId)
+      const modelFamily = String(
+        (snapshot.providerModels[String((route.members[0] as Record<string, unknown> | undefined)?.providerModelId ?? '')] as Record<string, unknown> | undefined)?.modelFamily ?? embeddingIr.model
+      )
+      const rateDecision = await this.policy.checkRateLimit({
+        clientId: client.clientId,
+        routeId: route.routeId,
+        modelFamily,
+        rules: rules.rateLimitRules
+      })
+      if (!rateDecision.allowed) {
+        throw new GatewayError({
+          statusCode: 429,
+          code: 'NMX_RATE_LIMITED',
+          type: 'rate_limit_error',
+          message: rateLimitMessage(rateDecision.ruleName),
+          retryAfterMs: rateDecision.retryAfterMs ?? 1000
+        })
+      }
+      const quotaDecision = this.policy.checkQuota(client.clientId, rules.quotaRules, startedAt)
+      if (!quotaDecision.allowed) {
+        throw new GatewayError({
+          statusCode: 429,
+          code: 'NMX_QUOTA_EXCEEDED',
+          type: 'rate_limit_error',
+          message: quotaDecision.ruleName ? `Quota exceeded: ${quotaDecision.ruleName}` : 'Quota exceeded'
+        })
+      }
+      const timeoutRaw = snapshot.serviceSettings.requestTimeoutMs
+      const requestTimeoutMs =
+        typeof timeoutRaw === 'number' && Number.isFinite(timeoutRaw) && timeoutRaw > 0
+          ? timeoutRaw
+          : this.defaultTimeoutMs
+      const ctx: InvocationContext = {
+        request,
+        protocolIn: 'openai-embeddings',
+        requestId,
+        startedAt,
+        startedPerf,
+        signal: invocation.signal,
+        snapshot,
+        client,
+        route,
+        ir: shim,
+        requestTimeoutMs,
+        stream: false,
+        modelFamily,
+        quotaRules: rules.quotaRules,
+        rateLimitRules: rules.rateLimitRules,
+        attempts,
+        operation: 'embeddings'
+      }
+      return await this.policy.runQueued(
+        `client:${client.clientId}`,
+        (queueSignal) => {
+          const signal = combineSignals(ctx.signal, queueSignal)
+          ctx.signal = signal
+          return this.executeEmbeddings(ctx, embeddingIr!)
+        },
+        {
+          ...(ctx.signal !== undefined ? { signal: ctx.signal } : {}),
+          timeoutMs: requestTimeoutMs * 2
+        }
+      )
+    } catch (error) {
+      const gw = toGatewayError(error, invocation.signal)
+      await this.recordFailure({
+        requestId,
+        protocolIn: 'openai-embeddings',
+        startedAt,
+        startedPerf,
+        client,
+        route,
+        ir: shim,
+        snapshot,
+        attempts,
+        stream: false,
+        error: gw,
+        operation: 'embeddings'
+      })
+      return this.errorResponse(gw, requestId)
+    }
+  }
+
+  async handleToolInvoke(invocation: GatewayInvocation, toolId: string): Promise<GatewayNativeResponse> {
+    const startedAt = this.now()
+    const startedPerf = performance.now()
+    const requestId = invocation.requestId || randomUUID()
+    let snapshot: ConfigSnapshot | undefined
+    let client: { clientId: string; clientCode: string; appKeyId: string } | undefined
+    try {
+      snapshot = await this.loadSnapshot()
+      client = this.authenticate(invocation, snapshot)
+      const rawBody = invocation.body
+      if (rawBody !== undefined && rawBody !== null && (typeof rawBody !== 'object' || Array.isArray(rawBody))) {
+        throw invalidRequest('request body must be a JSON object')
+      }
+      const body = (rawBody ?? {}) as Record<string, unknown>
+      const rawArgs = body.args !== undefined ? body.args : body
+      if (rawArgs === null || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
+        throw invalidRequest('tool args must be an object', 'args')
+      }
+      const args = rawArgs as Record<string, unknown>
+      const descriptors = this.toolHost?.tools() ?? []
+      const tool =
+        descriptors.find((item) => item.qualifiedName === toolId) ??
+        descriptors.find((item) => item.name === toolId)
+      if (this.toolHost === undefined || tool === undefined) {
+        throw new GatewayError({
+          statusCode: 404,
+          code: 'NMX_TOOL_NOT_FOUND',
+          type: 'invalid_request_error',
+          message: `Tool not found: ${toolId}`
+        })
+      }
+      const clientEntry = snapshot.clients[client.clientId] as Record<string, unknown> | undefined
+      const clientConfig = (clientEntry?.config ?? {}) as Record<string, unknown>
+      if (!toolAllowed(clientConfig, toolId, tool)) {
+        throw new GatewayError({
+          statusCode: 403,
+          code: 'NMX_TOOL_FORBIDDEN',
+          type: 'permission_error',
+          message: `Tool ${toolId} is not authorized for this client`
+        })
+      }
+      let result: unknown
+      try {
+        result = await this.toolHost.invokeTool(toolId, args)
+      } catch (error) {
+        throw toolInvocationError(error)
+      }
+      const completedAt = this.now()
+      this.writeLog({
+        requestId,
+        traceId: requestId,
+        status: 'SUCCESS',
+        source: 'PLUGIN',
+        clientId: client.clientId,
+        appKeyId: client.appKeyId,
+        routeId: null,
+        routeCode: null,
+        providerModelId: null,
+        modelFamily: null,
+        providerId: null,
+        protocolIn: 'tool',
+        protocolOut: null,
+        operation: 'tools.invoke',
+        stream: false,
+        httpStatus: 200,
+        errorCode: null,
+        errorType: null,
+        latencyMs: Math.round(performance.now() - startedPerf),
+        ttftMs: null,
+        attempts: 1,
+        failover: false,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        cost: null,
+        billed: null,
+        currency: null,
+        priced: false,
+        requestedAt: startedAt,
+        completedAt,
+        subjectJson: { clientCode: client.clientCode, toolId: tool.qualifiedName },
+        usageJson: null,
+        costJson: null,
+        traceJson: { decision: { strategy: 'TOOL', ruleName: 'tool.invoke', ruleSummary: tool.qualifiedName } },
+        metaJson: null,
+        detailRefJson: null
+      })
+      return jsonResponse(
+        200,
+        { object: 'tool.invocation', tool: tool.qualifiedName, result },
+        { 'x-request-id': requestId, 'x-nexmux-tool': tool.qualifiedName }
+      )
+    } catch (error) {
+      const mapped = toToolGatewayError(error, invocation.signal)
+      if (client !== undefined) {
+        this.writeLog({
+          requestId,
+          traceId: requestId,
+          status: mapped.code === 'NMX_REQUEST_CANCELLED' ? 'CANCELLED' : 'ERROR',
+          source: 'PLUGIN',
+          clientId: client.clientId,
+          appKeyId: client.appKeyId,
+          routeId: null,
+          routeCode: null,
+          providerModelId: null,
+          modelFamily: null,
+          providerId: null,
+          protocolIn: 'tool',
+          protocolOut: null,
+          operation: 'tools.invoke',
+          stream: false,
+          httpStatus: mapped.statusCode,
+          errorCode: mapped.code,
+          errorType: mapped.type,
+          latencyMs: Math.round(performance.now() - startedPerf),
+          ttftMs: null,
+          attempts: 1,
+          failover: false,
+          inputTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          cost: null,
+          billed: null,
+          currency: null,
+          priced: false,
+          requestedAt: startedAt,
+          completedAt: this.now(),
+          subjectJson: { clientCode: client.clientCode, toolId },
+          usageJson: null,
+          costJson: null,
+          traceJson: { attempts: [] },
+          metaJson: { errorMessage: mapped.message },
+          detailRefJson: null
+        })
+      }
+      return this.errorResponse(mapped, requestId)
+    }
+  }
+
+  private async executeEmbeddings(ctx: InvocationContext, ir: EmbeddingsRequestIR): Promise<GatewayNativeResponse> {
+    const candidates = this.resolveCandidates(ctx.snapshot, ctx.route)
+    if (candidates.length === 0) {
+      throw new GatewayError({ statusCode: 503, code: 'NMX_NO_AVAILABLE_MEMBER', type: 'server_error', message: 'No available route member' })
+    }
+    let lastError: unknown
+    for (const candidate of candidates) {
+      if (signalIsAborted(ctx.signal)) break
+      const attemptStart = performance.now()
+      try {
+        const target = this.buildTargetSnapshot(ctx.snapshot, candidate)
+        const upstream = buildEmbeddingsUpstream(candidate.upstreamProtocol, ir, target)
+        const response = await this.runCandidateAttempt(ctx, candidate, (signal) =>
+          this.transport
+            .send({
+              url: upstream.url,
+              method: 'POST',
+              headers: upstream.headers,
+              body: JSON.stringify(upstream.body),
+              ...(signal !== undefined ? { signal } : {}),
+              requestTimeoutMs: ctx.requestTimeoutMs
+            })
+            .then(async (res) => {
+              if (res.statusCode >= 400) {
+                await readResponseBody(res.body as unknown as AsyncIterable<Uint8Array>).catch(() => Buffer.alloc(0))
+                throw new UpstreamHttpError(res.statusCode, `Upstream returned HTTP ${res.statusCode}`)
+              }
+              return res
+            })
+        )
+        const json = await readJsonBody(response.body as unknown as AsyncIterable<Uint8Array>)
+        const parsed = parseEmbeddingsResponse(candidate.upstreamProtocol, json, ir)
+        const usage =
+          parsed.usage.totalTokens > 0
+            ? parsed.usage
+            : {
+                inputTokens: Math.max(1, ir.inputs.reduce((sum, text) => sum + estimateTokens(text), 0)),
+                outputTokens: 0,
+                totalTokens: 0
+              }
+        if (usage.totalTokens === 0) usage.totalTokens = usage.inputTokens
+        const completedAt = this.now()
+        const billing = billingCalculate({
+          snapshot: ctx.snapshot,
+          route: { config: ctx.route.config },
+          providerModelId: candidate.providerModelId,
+          usage,
+          at: completedAt
+        })
+        ctx.attempts.push(attemptRecord(candidate, 'success', response.statusCode, performance.now() - attemptStart, undefined))
+        const serialized = serializeEmbeddingsResponse(parsed, ir.model)
+        const detailRef = await this.writeDetail(ctx, {
+          prompt: ir.raw,
+          response: { count: parsed.vectors.length, dimensions: parsed.vectors[0]?.length ?? 0 },
+          meta: { stream: false, operation: 'embeddings' }
+        })
+        await this.finalizeSuccess(ctx, candidate, {
+          usage,
+          billing,
+          completedAt,
+          httpStatus: 200,
+          ttftMs: null,
+          outcome: 'success',
+          detailRef
+        })
+        return jsonResponse(200, serialized, {
+          'x-request-id': ctx.requestId,
+          'x-nexmux-route': ctx.route.code,
+          'x-nexmux-model': ctx.ir.model
+        })
+      } catch (error) {
+        lastError = error
+        const mapped = toGatewayError(error, ctx.signal)
+        ctx.attempts.push(attemptRecord(candidate, 'error', upstreamStatusOf(error, mapped), performance.now() - attemptStart, mapped.code))
+        if (signalIsAborted(ctx.signal)) break
+        if (mapped.statusCode === 400) throw error
+      }
+    }
+    if (signalIsAborted(ctx.signal)) {
+      throw new GatewayError({ statusCode: 499, code: 'NMX_REQUEST_CANCELLED', type: 'invalid_request_error', message: 'Request cancelled' })
+    }
+    throw lastError ?? new GatewayError({ statusCode: 503, code: 'NMX_NO_AVAILABLE_MEMBER', type: 'server_error', message: 'No available route member' })
   }
 
   async handleModels(invocation: GatewayInvocation): Promise<GatewayNativeResponse> {
@@ -331,7 +709,7 @@ export class GatewayService {
         quotaRules: rules.quotaRules,
         rateLimitRules: rules.rateLimitRules,
         attempts,
-        operation: protocolIn === 'openai-responses' ? 'responses' : 'chat.completions'
+        operation: operationOf(protocolIn)
       }
       return await this.policy.runQueued(
         `client:${client.clientId}`,
@@ -360,7 +738,7 @@ export class GatewayService {
         attempts,
         stream: ir?.stream ?? false,
         error: gw,
-        operation: protocolIn === 'openai-responses' ? 'responses' : 'chat.completions'
+        operation: operationOf(protocolIn)
       })
       return this.errorResponse(gw, requestId)
     }
@@ -731,8 +1109,15 @@ export class GatewayService {
               sentAny = true
             }
           } else if (event.type === 'usage') {
-            usage = event.usage
+            usage = mergeUsage(usage, event.usage)
             for (const serialized of serializeStreamEvent(ctx.protocolIn, event, state)) {
+              yield formatSse(serialized)
+              sentAny = true
+            }
+          } else if (event.type === 'tool-call') {
+            if (ttftMs === null) ttftMs = performance.now() - ctx.startedPerf
+            for (const serialized of serializeStreamEvent(ctx.protocolIn, event, state)) {
+              if (serialized.data === '[DONE]') safariDone = true
               yield formatSse(serialized)
               sentAny = true
             }
@@ -743,7 +1128,16 @@ export class GatewayService {
             streamError = event.error
           }
         }
-        if (endOfStream || (candidate.upstreamProtocol === 'openai-responses' && responseCompleted) || streamError !== undefined) break
+        if (
+          endOfStream ||
+          (responseCompleted &&
+            (candidate.upstreamProtocol === 'openai-responses' ||
+              candidate.upstreamProtocol === 'anthropic-messages' ||
+              candidate.upstreamProtocol === 'gemini')) ||
+          streamError !== undefined
+        ) {
+          break
+        }
       }
       if (streamError === undefined && ctx.signal?.aborted !== true) {
         const finishEvents = serializeStreamEvent(ctx.protocolIn, { type: 'finish', reason: finishReason }, state)
@@ -1149,7 +1543,56 @@ function promptOf(ir: GatewayRequestIR): unknown {
 }
 
 function responseIdOf(protocolIn: GatewayProtocol, requestId: string): string {
-  return protocolIn === 'openai-responses' ? `resp_${requestId}` : `chatcmpl-${requestId}`
+  if (protocolIn === 'openai-responses') return `resp_${requestId}`
+  if (protocolIn === 'anthropic-messages') return `msg_${requestId}`
+  return `chatcmpl-${requestId}`
+}
+
+function operationOf(protocolIn: GatewayProtocol): string {
+  if (protocolIn === 'openai-responses') return 'responses'
+  if (protocolIn === 'anthropic-messages') return 'messages'
+  if (protocolIn === 'openai-embeddings') return 'embeddings'
+  return 'chat.completions'
+}
+
+function toolAllowed(
+  config: Record<string, unknown>,
+  toolId: string,
+  tool: { name: string; qualifiedName: string; pluginId?: string }
+): boolean {
+  const grants = config.toolGrants
+  if (!Array.isArray(grants) || grants.length === 0) return false
+  const candidates = [toolId, tool.name, tool.qualifiedName, tool.pluginId, tool.pluginId !== undefined ? `${tool.pluginId}:*` : undefined]
+  for (const raw of grants) {
+    if (raw === '*') return true
+    if (typeof raw === 'string' && candidates.includes(raw)) return true
+    if (raw && typeof raw === 'object') {
+      const grant = raw as Record<string, unknown>
+      if (grant.enabled === false) continue
+      const id = grant.toolId ?? grant.name ?? grant.id
+      if (typeof id === 'string' && candidates.includes(id)) return true
+    }
+  }
+  return false
+}
+
+function toolInvocationError(error: unknown): GatewayError {
+  const candidate = error as { code?: string; message?: string } | undefined
+  if (candidate?.code === 'PLUGIN_TOOL_NOT_FOUND' || candidate?.code === 'PLUGIN_NOT_FOUND') {
+    return new GatewayError({ statusCode: 404, code: 'NMX_TOOL_NOT_FOUND', type: 'invalid_request_error', message: candidate.message ?? 'Tool not found' })
+  }
+  if (candidate?.code === 'PLUGIN_VALIDATION' || candidate?.code === 'PLUGIN_OUTPUT_INVALID') {
+    return new GatewayError({ statusCode: 400, code: 'NMX_INVALID_REQUEST', type: 'invalid_request_error', message: candidate.message ?? 'Invalid tool input' })
+  }
+  return new GatewayError({ statusCode: 502, code: 'NMX_TOOL_ERROR', type: 'server_error', message: 'Tool invocation failed' })
+}
+
+function toToolGatewayError(error: unknown, signal?: AbortSignal): GatewayError {
+  if (error instanceof GatewayError) return error
+  if (signal?.aborted === true) {
+    return new GatewayError({ statusCode: 499, code: 'NMX_REQUEST_CANCELLED', type: 'invalid_request_error', message: 'Request cancelled' })
+  }
+  return toolInvocationError(error)
 }
 
 function attemptRecord(

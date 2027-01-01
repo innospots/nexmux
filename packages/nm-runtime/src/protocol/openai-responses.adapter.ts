@@ -1,5 +1,19 @@
 import { GatewayError, invalidRequest } from '../gateway/errors.js'
-import { contentToText, estimateTokens, normalizeUsage, type GatewayRequestIR, type GatewayResponseIR, type MessageIR, type SerializedSseEvent, type StreamEventIR } from './ir.js'
+import {
+  contentToText,
+  estimateTokens,
+  finishReasonForToolCalls,
+  normalizeMessages,
+  normalizeToolCalls,
+  normalizeToolDefinitions,
+  normalizeUsage,
+  type GatewayRequestIR,
+  type GatewayResponseIR,
+  type MessageIR,
+  type SerializedSseEvent,
+  type StreamEventIR,
+  type ToolCallIR
+} from './ir.js'
 import type { UpstreamTarget } from './openai-chat.adapter.js'
 
 function parseInput(raw: unknown): MessageIR[] {
@@ -15,6 +29,22 @@ function parseInput(raw: unknown): MessageIR[] {
       throw invalidRequest(`input[${index}] must be an object or string`, `input[${index}]`)
     }
     const row = entry as Record<string, unknown>
+    if (row.type === 'function_call') {
+      const toolCall = normalizeToolCalls([row])?.[0]
+      if (toolCall !== undefined) {
+        messages.push({ role: 'assistant', content: '', toolCalls: [toolCall] })
+      }
+      continue
+    }
+    if (row.type === 'function_call_output') {
+      messages.push({
+        role: 'tool',
+        content: contentToText(row.output),
+        ...(typeof row.call_id === 'string' ? { toolCallId: row.call_id } : {}),
+        ...(typeof row.name === 'string' ? { name: row.name } : {})
+      })
+      continue
+    }
     const roleRaw = typeof row.role === 'string' ? row.role : 'user'
     const role = roleRaw === 'system' || roleRaw === 'assistant' || roleRaw === 'tool' ? roleRaw : 'user'
     const content =
@@ -23,7 +53,12 @@ function parseInput(raw: unknown): MessageIR[] {
         : Array.isArray(row.content)
           ? contentToText(row.content)
           : contentToText(row.text ?? row.input_text ?? row)
-    messages.push({ role, content })
+    const message: MessageIR = { role, content }
+    if (typeof row.name === 'string' && row.name !== '') message.name = row.name
+    if (typeof row.call_id === 'string' && row.call_id !== '') message.toolCallId = row.call_id
+    const toolCalls = normalizeToolCalls(row.tool_calls)
+    if (toolCalls !== undefined) message.toolCalls = toolCalls
+    messages.push(message)
   }
   return messages
 }
@@ -36,7 +71,7 @@ export function parseResponsesInbound(body: unknown): GatewayRequestIR {
   if (raw.stream !== undefined && typeof raw.stream !== 'boolean') throw invalidRequest('stream must be boolean', 'stream')
   const messages = parseInput(raw.input)
   if (messages.length === 0) throw invalidRequest('input must not be empty', 'input')
-  const system = []
+  const system: string[] = []
   if (typeof raw.instructions === 'string' && raw.instructions.trim() !== '') system.push(raw.instructions)
   for (const message of messages.filter((item) => item.role === 'system')) system.push(message.content)
   const parameters: GatewayRequestIR['parameters'] = {}
@@ -49,7 +84,8 @@ export function parseResponsesInbound(body: unknown): GatewayRequestIR {
     const effort = (raw.reasoning as Record<string, unknown>).effort
     if (typeof effort === 'string') parameters.reasoningEffort = effort
   }
-  return {
+  const tools = normalizeToolDefinitions(raw.tools)
+  const ir: GatewayRequestIR = {
     protocolIn: 'openai-responses',
     model,
     stream: raw.stream === true,
@@ -58,12 +94,48 @@ export function parseResponsesInbound(body: unknown): GatewayRequestIR {
     parameters,
     raw
   }
+  if (tools !== undefined) ir.tools = tools
+  if (raw.tool_choice !== undefined) ir.toolChoice = raw.tool_choice
+  return ir
+}
+
+function mapResponsesInput(messages: MessageIR[]): Array<Record<string, unknown>> {
+  const items: Array<Record<string, unknown>> = []
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      items.push({
+        type: 'function_call_output',
+        call_id: message.toolCallId ?? '',
+        output: message.content,
+        ...(message.name !== undefined ? { name: message.name } : {})
+      })
+      continue
+    }
+    if (message.role === 'assistant' && message.toolCalls !== undefined && message.toolCalls.length > 0) {
+      if (message.content !== '') items.push({ role: 'assistant', content: message.content })
+      for (const call of message.toolCalls) {
+        items.push({
+          type: 'function_call',
+          call_id: call.id,
+          name: call.name,
+          arguments: call.arguments
+        })
+      }
+      continue
+    }
+    items.push({
+      role: message.role,
+      content: message.content,
+      ...(message.name !== undefined ? { name: message.name } : {})
+    })
+  }
+  return items
 }
 
 export function buildResponsesUpstream(ir: GatewayRequestIR, target: UpstreamTarget): { url: string; body: Record<string, unknown>; headers: Record<string, string> } {
   const body: Record<string, unknown> = {
     model: target.upstreamModelId,
-    input: ir.messages.map((message) => ({ role: message.role, content: message.content }))
+    input: mapResponsesInput(ir.messages)
   }
   if (ir.system.length > 0) body.instructions = ir.system.join('\n')
   if (ir.stream) body.stream = true
@@ -73,6 +145,15 @@ export function buildResponsesUpstream(ir: GatewayRequestIR, target: UpstreamTar
   if (ir.parameters.reasoningEffort !== undefined) {
     body.reasoning = { effort: ir.parameters.reasoningEffort }
   }
+  if (ir.tools !== undefined && ir.tools.length > 0) {
+    body.tools = ir.tools.map((tool) => ({
+      type: 'function',
+      name: tool.name,
+      ...(tool.description !== undefined ? { description: tool.description } : {}),
+      parameters: tool.parameters ?? { type: 'object', properties: {} }
+    }))
+  }
+  if (ir.toolChoice !== undefined) body.tool_choice = ir.toolChoice
   return {
     url: `${target.baseUrl.replace(/\/+$/, '')}/responses`,
     body,
@@ -88,11 +169,17 @@ export function buildResponsesUpstream(ir: GatewayRequestIR, target: UpstreamTar
 export function parseResponsesJson(json: unknown, raw: Record<string, unknown>): GatewayResponseIR {
   const row = json && typeof json === 'object' ? (json as Record<string, unknown>) : {}
   let text = typeof row.output_text === 'string' ? row.output_text : ''
-  if (text === '' && Array.isArray(row.output)) {
+  const toolCalls: ToolCallIR[] = []
+  if (Array.isArray(row.output)) {
     const parts: string[] = []
     for (const item of row.output) {
       if (!item || typeof item !== 'object') continue
       const rowItem = item as Record<string, unknown>
+      if (rowItem.type === 'function_call') {
+        const call = normalizeToolCalls([rowItem])?.[0]
+        if (call !== undefined) toolCalls.push(call)
+        continue
+      }
       if (Array.isArray(rowItem.content)) {
         for (const content of rowItem.content) {
           if (content && typeof content === 'object') {
@@ -103,12 +190,14 @@ export function parseResponsesJson(json: unknown, raw: Record<string, unknown>):
         }
       }
     }
-    text = parts.join('')
+    if (text === '') text = parts.join('')
   }
   if (text === '' && Array.isArray(row.choices)) {
     const first = row.choices[0] as Record<string, unknown> | undefined
     const message = (first?.message ?? {}) as Record<string, unknown>
     text = contentToText(message.content)
+    const messageToolCalls = normalizeToolCalls(message.tool_calls)
+    if (messageToolCalls !== undefined) toolCalls.push(...messageToolCalls)
   }
   const usage = normalizeUsage(row.usage)
   const finalUsage = usage.totalTokens > 0
@@ -118,10 +207,12 @@ export function parseResponsesJson(json: unknown, raw: Record<string, unknown>):
         outputTokens: estimateTokens(text),
         totalTokens: estimateTokens(JSON.stringify(raw.input ?? '')) + estimateTokens(text)
       }
+  const baseReason = typeof row.status === 'string' && row.status !== 'completed' ? row.status : 'stop'
   return {
     text,
-    finishReason: typeof row.status === 'string' && row.status !== 'completed' ? row.status : 'stop',
+    finishReason: finishReasonForToolCalls(baseReason, toolCalls.length > 0 ? toolCalls : undefined),
     usage: finalUsage,
+    ...(toolCalls.length > 0 ? { toolCalls } : {}),
     raw: row
   }
 }
@@ -165,6 +256,10 @@ export function parseResponsesStreamEvent(data: string, eventName?: string): Str
   }
   if (type === 'response.output_item.done' && row.item && typeof row.item === 'object') {
     const item = row.item as Record<string, unknown>
+    if (item.type === 'function_call') {
+      const call = normalizeToolCalls([item])?.[0]
+      return call !== undefined ? [{ type: 'tool-call', toolCall: call }] : []
+    }
     const text = contentToText(item.content)
     return text === '' ? [] : [{ type: 'text-delta', text }]
   }
@@ -179,6 +274,26 @@ export function serializeResponsesResponse(response: GatewayResponseIR, requeste
     total_tokens: response.usage.totalTokens,
     ...(response.usage.cacheReadTokens ? { input_tokens_details: { cached_tokens: response.usage.cacheReadTokens } } : {})
   }
+  const output: Array<Record<string, unknown>> = []
+  if (response.text !== '' || (response.toolCalls ?? []).length === 0) {
+    output.push({
+      id: `msg_${responseId}`,
+      type: 'message',
+      role: 'assistant',
+      status: 'completed',
+      content: [{ type: 'output_text', text: response.text, annotations: [] }]
+    })
+  }
+  for (const [index, call] of (response.toolCalls ?? []).entries()) {
+    output.push({
+      id: `fc_${responseId}_${index}`,
+      type: 'function_call',
+      call_id: call.id,
+      name: call.name,
+      arguments: call.arguments,
+      status: 'completed'
+    })
+  }
   return {
     id: responseId,
     object: 'response',
@@ -186,16 +301,19 @@ export function serializeResponsesResponse(response: GatewayResponseIR, requeste
     model: requestedModel,
     status: 'completed',
     output_text: response.text,
-    output: [
-      {
-        id: `msg_${responseId}`,
-        type: 'message',
-        role: 'assistant',
-        status: 'completed',
-        content: [{ type: 'output_text', text: response.text, annotations: [] }]
-      }
-    ],
+    output,
     usage
+  }
+}
+
+function serializeFunctionCallItem(call: ToolCallIR, index: number, responseId: string): Record<string, unknown> {
+  return {
+    id: `fc_${responseId}_${index}`,
+    type: 'function_call',
+    call_id: call.id,
+    name: call.name,
+    arguments: call.arguments,
+    status: 'completed'
   }
 }
 
@@ -220,6 +338,15 @@ export function serializeResponsesStreamEvent(
       data: JSON.stringify({ type: 'response.output_text.delta', delta: event.text, output_index: 0, content_index: 0 })
     })
     return events
+  }
+  if (event.type === 'tool-call') {
+    const item = serializeFunctionCallItem(event.toolCall, 0, state.id)
+    return [
+      {
+        event: 'response.output_item.done',
+        data: JSON.stringify({ type: 'response.output_item.done', output_index: 0, item })
+      }
+    ]
   }
   if (event.type === 'usage') {
     return [
@@ -252,3 +379,5 @@ export function serializeResponsesStreamEvent(
   }
   return []
 }
+
+export { normalizeMessages }

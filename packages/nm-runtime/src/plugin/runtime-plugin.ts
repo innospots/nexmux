@@ -191,7 +191,17 @@ export function createNexmuxRuntimeComponent(
                 requestLog.record(draft as unknown as Parameters<RequestLogService['record']>[0])
             }
           : {}),
-        detailWriter: async (entry) => ({ ...(await detailStore.write(entry)) })
+        detailWriter: async (entry) => ({ ...(await detailStore.write(entry)) }),
+        toolHost: {
+          tools: () =>
+            pluginHost.tools().map((tool) => ({
+              name: tool.name,
+              qualifiedName: tool.qualifiedName,
+              pluginId: tool.pluginId,
+              description: tool.description
+            })),
+          invokeTool: (name, args) => pluginHost.invokeTool(name, args)
+        }
       }
       const gateway = new GatewayService(gatewayOptions)
       const debugChannel = new RuntimeDebugChannel(transport)
@@ -266,6 +276,7 @@ function registerGatewayRoutes(api: ApiRegistry, gateway: GatewayService, teleme
       requestPath: string
       signal?: AbortSignal
       expectedClientCode?: string
+      params?: Record<string, string>
     }) => Promise<GatewayNativeResponse>
   ): void => {
     api.registerSystem({
@@ -284,7 +295,8 @@ function registerGatewayRoutes(api: ApiRegistry, gateway: GatewayService, teleme
           requestId: request.requestId,
           requestPath: path,
           ...(request.signal !== undefined ? { signal: request.signal } : {}),
-          ...(expectedClientCode !== undefined ? { expectedClientCode } : {})
+          ...(expectedClientCode !== undefined ? { expectedClientCode } : {}),
+          params
         })
       }
     })
@@ -301,6 +313,19 @@ function registerGatewayRoutes(api: ApiRegistry, gateway: GatewayService, teleme
   )
   register('nexmux.runtime.gateway.responses', 'POST', '/v1/responses', 'OpenAI-compatible responses API', (input) =>
     gateway.handleResponses(input)
+  )
+  register('nexmux.runtime.gateway.messages', 'POST', '/v1/messages', 'Anthropic-compatible messages API', (input) =>
+    gateway.handleAnthropic(input)
+  )
+  register('nexmux.runtime.gateway.embeddings', 'POST', '/v1/embeddings', 'OpenAI-compatible embeddings API', (input) =>
+    gateway.handleEmbeddings(input)
+  )
+  register(
+    'nexmux.runtime.gateway.tool-invoke',
+    'POST',
+    '/v1/tools/:toolId/invoke',
+    'Invoke a registered runtime tool with AppKey authorization',
+    (input) => gateway.handleToolInvoke(input, decodeURIComponent(input.params?.toolId ?? ''))
   )
   register(
     'nexmux.runtime.gateway.client-models',
@@ -322,6 +347,20 @@ function registerGatewayRoutes(api: ApiRegistry, gateway: GatewayService, teleme
     '/gw/:clientCode/v1/responses',
     'OpenAI-compatible responses API for a named gateway',
     (input) => gateway.handleResponses(input)
+  )
+  register(
+    'nexmux.runtime.gateway.client-messages',
+    'POST',
+    '/gw/:clientCode/v1/messages',
+    'Anthropic-compatible messages API for a named gateway',
+    (input) => gateway.handleAnthropic(input)
+  )
+  register(
+    'nexmux.runtime.gateway.client-embeddings',
+    'POST',
+    '/gw/:clientCode/v1/embeddings',
+    'OpenAI-compatible embeddings API for a named gateway',
+    (input) => gateway.handleEmbeddings(input)
   )
   if (metricsPath !== false) {
     api.registerSystem({

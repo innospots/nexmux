@@ -320,10 +320,10 @@ erDiagram
 | `gateway_type` | varchar(32) | | 网关类型（openai-chat/openai-responses/agent 等） |
 | `gateway_type_label` | varchar(64) | | 类型展示 |
 | `description` | varchar(512) | | 描述 |
-| `external_protocols_json` | json | | 对外协议数组（openai-chat/openai-responses/openai-embeddings 等） |
+| `external_protocols_json` | json | | 对外协议数组（openai-chat/openai-responses/anthropic-messages/openai-embeddings 等） |
 | `external_path` | varchar(256) | | 对外路径（可选） |
 | `allow_model_list` | tinyint(1) | | 是否允许 `/v1/models` 模型列表 |
-| `config_json` | json | | 网关配置数据：`routeGrants[]`（路由授权：routeId/routeCode/enabled）、`quotaRules[]`（配额规则：quotaRuleId/name/status/quotaType/metric/limitValue/cycle/cycleConfig/mode）、`rateLimitRules[]`（限流规则：rateLimitRuleId/name/status/limitType/limitValue/burst/scope）、其他网关选项 |
+| `config_json` | json | | 网关配置数据：`routeGrants[]`（路由授权：routeId/routeCode/enabled）、`quotaRules[]`（配额规则：quotaRuleId/name/status/quotaType/metric/limitValue/cycle/cycleConfig/mode）、`rateLimitRules[]`（限流规则：rateLimitRuleId/name/status/limitType/limitValue/burst/scope）、`toolGrants[]`（运行时工具调用白名单：`*`/`pluginId:tool`/`{ toolId, enabled }`）、其他网关选项 |
 | `status` | varchar(16) | INDEX | `ENABLED` / `DISABLED` |
 | `expires_at` | datetime(3) | | 有效期（NULL 长期） |
 | `client_template_id` | varchar(32) | 逻辑 FK | 来源模板（可选） |

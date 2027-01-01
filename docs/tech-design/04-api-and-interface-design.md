@@ -263,10 +263,10 @@
 | --- | --- | --- | --- |
 | POST | `/v1/chat/completions` | OpenAI Chat Completions | `model` 为对外模型 ID（route.alias / code）；支持 `stream: true` SSE |
 | POST | `/v1/responses` | OpenAI Responses API | 支持 `stream` 事件（`response.created`/`response.output_text.delta`/`response.completed` 等映射） |
-| POST | `/v1/embeddings` | Embeddings | 未来协议适配；`model` 同样按路由/模型映射 |
+| POST | `/v1/embeddings` | Embeddings | 已实现：`model` 同样按路由/模型映射；上游支持 OpenAI-compatible `/embeddings` 与 Gemini `batchEmbedContents`；请求/响应经策略、计费与 `nm_request_log`（`operation=embeddings`） |
 | GET | `/v1/models` | 模型列表 | 需网关允许 `allow_model_list`；返回该网关授权路由对应的对外模型 ID 列表（不暴露内部供应商/模型路径） |
-| POST | `/v1/messages`（可选） | Anthropic 协议入口 | 如网关对外协议包含 Anthropic 时启用；内部统一 IR 转上游 |
-| POST | `/v1/tools/:toolId/invoke`（可选目标） | 运行时工具调用入口（给模型/工作流） | 需 AppKey/服务身份鉴权与工具授权（client 配置/宿主策略，不走 `nexmux.console.tool:invoke`）；按插件声明的标准 Schema 校验、超时/取消、限流配额；与 `/api/d/tools/:toolId/invoke` 共用 ToolRegistry/日志/审计（不暴露内部密钥） |
+| POST | `/v1/messages`（可选） | Anthropic 协议入口 | 已实现：网关对外协议包含 `anthropic-messages` 时启用；请求/响应与 tools/tool_use 经 IR 转换，支持流式 SSE |
+| POST | `/v1/tools/:toolId/invoke`（可选目标） | 运行时工具调用入口（给模型/工作流） | 已实现：需 AppKey 鉴权与客户端工具授权（`nm_client.config_json.toolGrants` 白名单，支持 `*`/`pluginId:tool`/对象授权，默认拒绝）；按插件声明的标准 Schema 校验，错误脱敏并记录 `source=PLUGIN` 请求日志（不暴露内部密钥） |
 
 请求体校验（Comlino ApiRegistry JSON Schema + 领域 Zod；插件入参出参用标准 Schema（YAML））：
 - `model` 必填、长度限制；`messages`/`input` 结构校验；`stream` 布尔；`temperature/top_p/max_tokens` 范围；超出上限/类型错误返回 400 `invalid_request_error`。

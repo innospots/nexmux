@@ -1,7 +1,7 @@
 import type { Readable } from 'node:stream'
 import type { ConfigSnapshot } from '@nexmux/nm-core'
 
-export type GatewayProtocol = 'openai-chat' | 'openai-responses' | 'openai-embeddings'
+export type GatewayProtocol = 'openai-chat' | 'openai-responses' | 'anthropic-messages' | 'openai-embeddings'
 
 export interface GatewayHttpRequest {
   method: string

@@ -255,6 +255,8 @@ export function createNexmuxRuntimeComponent(
           providers: Array<{ code: string; name?: string | null; protocol: string; adapterId?: string | null; sourceTemplate?: string | null }>
         ) => pluginHost.providerAdapterDiagnostics(providers),
         tools: () => pluginHost.tools(),
+        promptSkills: () => pluginHost.promptSkills(),
+        renderPromptSkill: (name: string, input: Record<string, unknown>) => pluginHost.renderPromptSkill(name, input),
         invokeTool: (name: string, args: Record<string, unknown>) => pluginHost.invokeTool(name, args),
         setup: (pluginId: string, input: Record<string, unknown>) => pluginHost.setup(pluginId, input),
         authorize: (pluginId: string, input: Record<string, unknown>) => pluginHost.authorize(pluginId, input),

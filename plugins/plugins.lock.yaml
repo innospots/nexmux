@@ -5,7 +5,23 @@ plugins:
     version: 0.3.0
     kind: provider
     digest: sha256:9b018c1a464595a7090ef66e30d11621a62df6228bec3e3ba35c8884149d9fd1
+  - id: mcp-connector
+    version: 0.1.0
+    kind: tools
+    digest: sha256:4e4195b59a85ccc7c687dfac178ab73781c5d76edf9513ecf0866bf3daba5067
+  - id: privacy-search
+    version: 0.1.0
+    kind: tools
+    digest: sha256:22b720268c9fdfaf870ce102c813682f17c43c1827fe8d6c3bc8e92eb19e6407
+  - id: prompt-skills
+    version: 0.1.0
+    kind: tools
+    digest: sha256:471d081a47af4fd5c502d5f0b4aa54338653ba597672cc7368d9471e7bbd9c95
   - id: tools
     version: 0.1.0
     kind: tools
     digest: sha256:82f8334bb5a666f64a35be4beec0ff416b85381ad355c028eaeb3e9a4bce5dd6
+  - id: web-search
+    version: 0.1.0
+    kind: tools
+    digest: sha256:66b346119c8a37c7108532eb540e9ae0343063c4d633f64b848af2dab6abf229

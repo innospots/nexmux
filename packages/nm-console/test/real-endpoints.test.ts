@@ -621,6 +621,36 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
           }
         ]
       },
+      promptSkills() {
+        return [
+          {
+            name: 'greet',
+            qualifiedName: 'demo-plugin:greet',
+            title: 'Greet',
+            description: 'Greeting prompt',
+            inputSchema: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+            models: ['*'],
+            tools: [],
+            pluginId: 'demo-plugin',
+            pluginName: 'Demo Plugin',
+            pluginVersion: '1.0.0',
+            kind: 'promptSkill'
+          }
+        ]
+      },
+      async renderPromptSkill(name: string, variables: Record<string, unknown>) {
+        calls.push({ method: 'renderPromptSkill', args: [name, variables] })
+        if (name === 'missing') {
+          throw Object.assign(new Error('Prompt skill not found: missing'), { code: 'PLUGIN_PROMPT_SKILL_NOT_FOUND' })
+        }
+        if (typeof variables.name !== 'string' || variables.name === '') {
+          throw Object.assign(new Error('Invalid prompt skill variables'), {
+            code: 'PLUGIN_VALIDATION',
+            fields: [{ field: '$.name', message: 'is required' }]
+          })
+        }
+        return { name: 'greet', qualifiedName: `demo-plugin:${name}`, pluginId: 'demo-plugin', text: `Hello ${variables.name}`, variables }
+      },
       async invokeTool(name: string, args: Record<string, unknown>) {
         calls.push({ method: 'invokeTool', args: [name, args] })
         if (name === 'missing') {
@@ -727,7 +757,22 @@ describe('plugins, provider templates, tools and monitoring endpoints', () => {
     const { registry, calls } = installFakeRegistry()
     h.hooks.plugins = registry as never
     const list = await h.call({ method: 'GET', path: '/api/d/tools' })
-    expect(list.result).toMatchObject({ total: 1, items: [{ name: 'echo', qualifiedName: 'demo-plugin:echo' }] })
+    expect(list.result).toMatchObject({
+      total: 2,
+      items: [
+        { name: 'echo', qualifiedName: 'demo-plugin:echo', kind: 'tool' },
+        { name: 'greet', qualifiedName: 'demo-plugin:greet', kind: 'promptSkill' }
+      ]
+    })
+    const rendered = await h.call({
+      method: 'POST',
+      path: '/api/d/prompt-skills/greet/render',
+      body: { variables: { name: 'Nex' } }
+    })
+    expect(rendered.result).toMatchObject({ text: 'Hello Nex', variables: { name: 'Nex' } })
+    expect(calls).toContainEqual({ method: 'renderPromptSkill', args: ['greet', { name: 'Nex' }] })
+    await expect(h.call({ method: 'POST', path: '/api/d/prompt-skills/greet/render', body: {} })).rejects.toBeTruthy()
+    await expect(h.call({ method: 'POST', path: '/api/d/prompt-skills/missing/render', body: {} })).rejects.toBeTruthy()
 
     const invoked = await h.call({
       method: 'POST',

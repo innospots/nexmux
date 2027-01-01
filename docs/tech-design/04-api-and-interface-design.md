@@ -210,6 +210,7 @@
 | GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、target/版本/digest 与节点一致性、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token；资源 `nexmux.console.plugin:view` |
 | GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、所属插件/目标；数据全部来自已启用插件注册表（核心不内置具体工具/技能/提示词/MCP 实现），无插件时为空；只读；资源 `nexmux.console.tool:view` |
 | POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/模型调试） | 按插件函数契约的 `inputSchema`/`outputSchema`（标准 Schema）校验、资源 `nexmux.console.tool:invoke`、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（模型调试 source=DEBUG；控制台工具调用 source=PLUGIN）与框架审计（敏感操作） |
+| POST | `/api/d/prompt-skills/:name/render` | 渲染 Prompt 技能 | body `{ variables: {...} }`；按插件 `promptSkills` 的 `inputSchema` 校验变量后渲染 `{{var}}` 模板或调用动态 `render`（MCP prompts/get）；返回 `{ name, qualifiedName, pluginId, text, variables }`；未知技能 404、变量不合法 422；资源 `nexmux.console.tool:view` |
 | GET | `/api/sitemap`、`/api/pages/:id`、`/api/fragments/:id` | 页面与导航（Pactor 宿主原生响应，非 Result 封装） | Console 壳合并内置页面（v1 无插件页面贡献）；按访问权限/资源裁剪菜单；DSL 页面服务端存储；`/api/pages/:id` 独立重新授权（匿名非 public→401、无资源→403、未知页面→404）；`/api/fragments/:id` 仅返回被 public 页面引用的片段（匿名）或按节点过滤后的片段 |
 | — | 插件页面/插槽（**v2 规划，不在 v1 契约**） | 宿主 + 插件前端模块 | 后续版本再定义静态资源托管、页面/插槽注册、权限与错误边界；v1 manifest 不接受 `ui` 字段 |
 

@@ -1,0 +1,68 @@
+schemaVersion: '1.0'
+id: privacy-search
+name: Privacy Search
+version: 0.1.0
+description: Privacy-friendly web search through SearXNG or DuckDuckGo instant answers.
+kind: tools
+entry: ./plugin.mjs
+targets:
+  - console
+  - gateway
+capabilities:
+  - tools
+configSchema:
+  type: object
+  additionalProperties: false
+  properties:
+    provider:
+      type: string
+      enum:
+        - searxng
+        - duckduckgo
+      default: searxng
+      description: Privacy search backend
+    endpoint:
+      type: string
+      description: Optional SearXNG base URL or DuckDuckGo API endpoint override
+    timeoutMs:
+      type: integer
+      default: 8000
+      minimum: 100
+      maximum: 60000
+    maxResults:
+      type: integer
+      default: 5
+      minimum: 1
+      maximum: 20
+setupSchema:
+  type: object
+  additionalProperties: false
+  properties:
+    provider:
+      type: string
+      enum:
+        - searxng
+        - duckduckgo
+      default: searxng
+    endpoint:
+      type: string
+    timeoutMs:
+      type: integer
+      default: 8000
+      minimum: 100
+      maximum: 60000
+    maxResults:
+      type: integer
+      default: 5
+      minimum: 1
+      maximum: 20
+    apiKey:
+      type: string
+      format: secret
+      description: Optional API key for self-hosted SearXNG instances
+auth:
+  methods:
+    - apiKey
+  apiKey:
+    headerName: X-API-Key
+    description: Optional API key for self-hosted instances

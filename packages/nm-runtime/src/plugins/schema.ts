@@ -16,6 +16,7 @@ function matchesType(value: unknown, expected: string): boolean {
   if (expected === 'number') return typeof value === 'number' && Number.isFinite(value)
   if (expected === 'integer') return typeof value === 'number' && Number.isInteger(value)
   if (expected === 'null') return value === null
+  if (expected === 'array') return Array.isArray(value)
   if (expected === 'object') return value !== null && typeof value === 'object' && !Array.isArray(value)
   return typeof value === expected
 }

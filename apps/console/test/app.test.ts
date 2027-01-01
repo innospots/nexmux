@@ -562,12 +562,19 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
 
     const plugins = await http.inject({ method: 'GET', url: '/api/d/plugins', headers: adminHeaders })
     expect(plugins.statusCode).toBe(200)
-    const pluginBody = unwrap<{ items: Array<{ id: string; status: string; providerTemplates: number; tools: number; adapters: number }>; total: number }>(plugins)
-    expect(pluginBody.total).toBe(2)
+    const pluginBody = unwrap<{
+      items: Array<{ id: string; status: string; providerTemplates: number; tools: number; promptSkills: number; adapters: number }>
+      total: number
+    }>(plugins)
+    expect(pluginBody.total).toBe(6)
     expect(pluginBody.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: 'default-providers', status: 'LOADED', providerTemplates: 97, adapters: 1 }),
-        expect.objectContaining({ id: 'tools', status: 'LOADED', tools: 3 })
+        expect.objectContaining({ id: 'tools', status: 'LOADED', tools: 3 }),
+        expect.objectContaining({ id: 'web-search', status: 'LOADED', tools: 1 }),
+        expect.objectContaining({ id: 'privacy-search', status: 'LOADED', tools: 1 }),
+        expect.objectContaining({ id: 'mcp-connector', status: 'LOADED', tools: 0 }),
+        expect.objectContaining({ id: 'prompt-skills', status: 'LOADED', promptSkills: 3 })
       ])
     )
     const azureTemplate = await http.inject({ method: 'GET', url: '/api/d/provider-templates/azure', headers: adminHeaders })
@@ -585,9 +592,26 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
     })
 
     const tools = await http.inject({ method: 'GET', url: '/api/d/tools', headers: adminHeaders })
-    const toolBody = unwrap<{ items: Array<{ name: string; qualifiedName: string }>; total: number }>(tools)
-    expect(toolBody.total).toBe(3)
-    expect(toolBody.items.map((tool) => tool.name)).toEqual(expect.arrayContaining(['current_time', 'json_format', 'text_stats']))
+    const toolBody = unwrap<{ items: Array<{ name: string; qualifiedName: string; kind: string }>; total: number }>(tools)
+    expect(toolBody.total).toBe(8)
+    expect(toolBody.items.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(['current_time', 'json_format', 'text_stats', 'web_search', 'privacy_search', 'code-review', 'summarize', 'support-reply'])
+    )
+    expect(toolBody.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ qualifiedName: 'web-search:web_search', kind: 'tool' }),
+        expect.objectContaining({ qualifiedName: 'privacy-search:privacy_search', kind: 'tool' }),
+        expect.objectContaining({ qualifiedName: 'prompt-skills:code-review', kind: 'promptSkill' })
+      ])
+    )
+    const renderedSkill = await http.inject({
+      method: 'POST',
+      url: '/api/d/prompt-skills/prompt-skills:code-review/render',
+      headers: adminHeaders,
+      payload: { variables: { language: 'typescript', code: 'const answer = 42' } }
+    })
+    expect(renderedSkill.statusCode).toBe(200)
+    expect(unwrap<{ text: string }>(renderedSkill).text).toContain('const answer = 42')
     const invoked = await http.inject({
       method: 'POST',
       url: '/api/d/tools/current_time/invoke',

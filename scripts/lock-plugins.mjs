@@ -37,12 +37,33 @@ async function digestOf(pluginDir) {
   return `sha256:${hash.digest('hex')}`
 }
 
-const directories = (await readdir(pluginsRoot, { withFileTypes: true }))
-  .filter((entry) => entry.isDirectory())
-  .sort((a, b) => a.name.localeCompare(b.name))
+async function discoverPluginDirs(root, depth = 0, maxDepth = 3) {
+  const result = []
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => [])
+  const directories = entries
+    .filter((entry) => entry.isDirectory() && entry.name !== 'node_modules' && !entry.name.startsWith('.'))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  for (const directory of directories) {
+    const dir = join(root, directory.name)
+    let hasManifest = false
+    try {
+      await readFile(join(dir, 'manifest.yaml'))
+      hasManifest = true
+    } catch {
+      hasManifest = false
+    }
+    if (hasManifest) {
+      result.push(dir)
+      continue
+    }
+    if (depth < maxDepth) result.push(...(await discoverPluginDirs(dir, depth + 1, maxDepth)))
+  }
+  return result
+}
+
+const pluginDirs = await discoverPluginDirs(pluginsRoot)
 const plugins = []
-for (const directory of directories) {
-  const dir = join(pluginsRoot, directory.name)
+for (const dir of pluginDirs) {
   const manifestPath = join(dir, 'manifest.yaml')
   const manifest = parse(await readFile(manifestPath, 'utf8'))
   plugins.push({
@@ -52,6 +73,7 @@ for (const directory of directories) {
     digest: await digestOf(dir)
   })
 }
+plugins.sort((left, right) => left.id.localeCompare(right.id))
 const lock = {
   schemaVersion: '1.0',
   generatedBy: 'scripts/lock-plugins.mjs',

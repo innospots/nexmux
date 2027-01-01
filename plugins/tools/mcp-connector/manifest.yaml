@@ -1,0 +1,106 @@
+schemaVersion: '1.0'
+id: mcp-connector
+name: MCP Connector
+version: 0.1.0
+description: Connect remote MCP servers and map their tools and prompts into the Nexmux plugin registry.
+kind: tools
+entry: ./plugin.mjs
+targets:
+  - console
+  - gateway
+capabilities:
+  - tools
+  - prompt-skills
+configSchema:
+  type: object
+  additionalProperties: false
+  properties:
+    servers:
+      type: array
+      default: []
+      description: MCP servers exposed through Streamable HTTP / HTTP+SSE
+      items:
+        type: object
+        additionalProperties: false
+        required:
+          - name
+          - url
+        properties:
+          name:
+            type: string
+            minLength: 1
+            maxLength: 64
+          url:
+            type: string
+            minLength: 1
+            maxLength: 1024
+          transport:
+            type: string
+            enum:
+              - streamable-http
+              - http-sse
+            default: streamable-http
+          headers:
+            type: object
+            additionalProperties:
+              type: string
+    timeoutMs:
+      type: integer
+      default: 5000
+      minimum: 100
+      maximum: 60000
+    refreshSeconds:
+      type: integer
+      default: 300
+      minimum: 10
+setupSchema:
+  type: object
+  additionalProperties: false
+  properties:
+    servers:
+      type: array
+      default: []
+      items:
+        type: object
+        additionalProperties: false
+        required:
+          - name
+          - url
+        properties:
+          name:
+            type: string
+            minLength: 1
+            maxLength: 64
+          url:
+            type: string
+            minLength: 1
+            maxLength: 1024
+          transport:
+            type: string
+            enum:
+              - streamable-http
+              - http-sse
+            default: streamable-http
+          headers:
+            type: object
+            additionalProperties:
+              type: string
+    timeoutMs:
+      type: integer
+      default: 5000
+      minimum: 100
+      maximum: 60000
+    refreshSeconds:
+      type: integer
+      default: 300
+      minimum: 10
+    apiKey:
+      type: string
+      format: secret
+      description: Optional shared Bearer token for MCP servers
+auth:
+  methods:
+    - apiKey
+  apiKey:
+    headerName: Authorization
+    description: Optional shared Bearer token for MCP servers

@@ -102,8 +102,33 @@ export class PluginCompatService {
 
   listTools(): { items: unknown[]; total: number } {
     const registry = this.runtime.pluginRegistry()
-    const items = registry?.tools() ?? []
+    const tools = (registry?.tools() ?? []).map((item) => ({ ...item, kind: 'tool' }))
+    const promptSkills = (registry?.promptSkills?.() ?? []).map((item) => ({ ...item, kind: 'promptSkill' }))
+    const items = [...tools, ...promptSkills]
     return { items, total: items.length }
+  }
+
+  async renderPromptSkill(name: string, rawBody: unknown): Promise<Record<string, unknown>> {
+    const registry = this.runtime.pluginRegistry()
+    if (registry === undefined || registry.renderPromptSkill === undefined) {
+      throw new NotFoundError(undefined, { promptSkill: name })
+    }
+    const body = asRecord(rawBody)
+    const input = body.variables !== undefined ? asRecord(body.variables) : body
+    try {
+      return await registry.renderPromptSkill(name, input)
+    } catch (error) {
+      const candidate = error as { code?: string; message?: string; fields?: Array<{ field: string; message: string }> }
+      if (candidate?.code === 'PLUGIN_PROMPT_SKILL_NOT_FOUND' || candidate?.code === 'PLUGIN_NOT_FOUND') {
+        throw new NotFoundError(undefined, { message: candidate.message })
+      }
+      if (candidate?.code === 'PLUGIN_VALIDATION' || candidate?.code === 'PLUGIN_OUTPUT_INVALID') {
+        throw new ValidationError(
+          (candidate.fields ?? []).map((field) => ({ field: field.field, code: candidate.code ?? 'INVALID', message: field.message }))
+        )
+      }
+      throw error
+    }
   }
 
   async invokeTool(rawName: string, rawBody: unknown): Promise<{ ok: true; tool: string; result: unknown }> {

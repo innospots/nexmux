@@ -71,6 +71,8 @@ export interface RuntimePluginRegistry {
     sourceTemplate?: string | null
   }>): Record<string, unknown>
   tools(): Array<Record<string, unknown>>
+  promptSkills?(): Array<Record<string, unknown>>
+  renderPromptSkill?(name: string, input: Record<string, unknown>): Promise<Record<string, unknown>>
   invokeTool(name: string, args: Record<string, unknown>): Promise<unknown>
   setup(pluginId: string, input: Record<string, unknown>): Promise<unknown>
   authorize(pluginId: string, input: Record<string, unknown>): Promise<unknown>

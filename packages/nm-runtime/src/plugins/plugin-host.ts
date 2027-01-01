@@ -1,5 +1,5 @@
-import { readdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { access, readdir, readFile } from 'node:fs/promises'
+import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import type { PluginInstanceService } from '@nexmux/nm-core'
@@ -18,6 +18,8 @@ import type {
   PluginProviderAdapterDescriptor,
   PluginProviderAdapterPatch,
   PluginProviderAdapterRequest,
+  PluginPromptSkillDefinition,
+  PluginPromptSkillDescriptor,
   PluginSetupInput,
   PluginToolDefinition,
   PluginToolDescriptor
@@ -73,6 +75,7 @@ export interface PluginListDescriptor {
   error: string | null
   authMethods: string[]
   tools: number
+  promptSkills: number
   providerTemplates: number
   adapters: number
   config: Record<string, unknown>
@@ -104,6 +107,7 @@ interface LoadedPlugin {
   authMethod?: string
   data: Record<string, unknown[]>
   tools: PluginToolDefinition[]
+  promptSkills: PluginPromptSkillDefinition[]
   templates: ProviderTemplateSeed[]
   adapters: PluginProviderAdapter[]
 }
@@ -128,6 +132,31 @@ function redactValue(value: unknown, secretValues: ReadonlySet<string>): unknown
     return result
   }
   return value
+}
+
+/** Discover plugin directories recursively (a directory with manifest.yaml is a plugin root; do not descend into it). */
+async function discoverPluginDirectories(root: string, maxDepth = 3): Promise<string[]> {
+  const result: string[] = []
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    const directories = entries
+      .filter((entry) => entry.isDirectory() && entry.name !== 'node_modules' && !entry.name.startsWith('.'))
+      .sort((left, right) => left.name.localeCompare(right.name))
+    for (const entry of directories) {
+      const full = join(dir, entry.name)
+      const hasManifest = await access(join(full, 'manifest.yaml')).then(
+        () => true,
+        () => false
+      )
+      if (hasManifest) {
+        result.push(full)
+        continue
+      }
+      if (depth < maxDepth) await walk(full, depth + 1)
+    }
+  }
+  await walk(root, 0)
+  return result
 }
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
@@ -169,6 +198,8 @@ function normalizeModule(imported: Record<string, unknown>): PluginModule {
   if (adapters !== undefined) module.adapters = adapters
   const tools = pick('tools')
   if (tools !== undefined) module.tools = tools
+  const promptSkills = pick('promptSkills')
+  if (promptSkills !== undefined) module.promptSkills = promptSkills
   return module
 }
 
@@ -199,11 +230,10 @@ export class PluginHost {
     const pluginsDir = this.options.pluginsDir
     if (pluginsDir === undefined || pluginsDir.trim() === '') return
     const root = resolve(pluginsDir)
-    const directories = await readdir(root, { withFileTypes: true }).catch(() => [])
-    if (directories.length === 0) return
+    const pluginDirectories = await discoverPluginDirectories(root)
+    if (pluginDirectories.length === 0) return
     await this.loadLock(root)
-    for (const directory of directories.filter((item) => item.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
-      const dir = join(root, directory.name)
+    for (const dir of pluginDirectories) {
       const manifestPath = join(dir, 'manifest.yaml')
       let manifest: PluginManifest
       try {
@@ -213,8 +243,8 @@ export class PluginHost {
       } catch (error) {
         this.entries.push({
           manifest: {
-            id: directory.name,
-            name: directory.name,
+            id: relative(root, dir).split(/[\\/]/).join('-') || dir,
+            name: relative(root, dir).split(/[\\/]/).join('-') || dir,
             version: '0.0.0'
           },
           dir,
@@ -227,6 +257,7 @@ export class PluginHost {
           error: error instanceof Error ? error.message : String(error),
           data: {},
           tools: [],
+          promptSkills: [],
           templates: [],
           adapters: []
         })
@@ -246,6 +277,7 @@ export class PluginHost {
         error: null,
         data: {},
         tools: [],
+        promptSkills: [],
         templates: [],
         adapters: []
       }
@@ -284,6 +316,7 @@ export class PluginHost {
         error: entry.error,
         authMethods: entry.manifest.auth?.methods ?? [],
         tools: entry.tools.length,
+        promptSkills: entry.promptSkills.length,
         providerTemplates: entry.templates.length,
         adapters: entry.adapters.length,
         config,
@@ -335,6 +368,79 @@ export class PluginHost {
       }
     }
     return descriptors
+  }
+
+  promptSkills(): PluginPromptSkillDescriptor[] {
+    const descriptors: PluginPromptSkillDescriptor[] = []
+    for (const entry of this.entries) {
+      if (entry.status === 'DISABLED' || entry.status === 'ERROR' || entry.module === null) continue
+      for (const skill of entry.promptSkills) {
+        descriptors.push({
+          name: skill.name,
+          qualifiedName: `${entry.manifest.id}:${skill.name}`,
+          title: skill.title ?? skill.name,
+          description: skill.description ?? '',
+          inputSchema: skill.inputSchema ?? skill.variablesSchema ?? { type: 'object' },
+          models: skill.models ?? ['*'],
+          tools: skill.tools ?? [],
+          pluginId: entry.manifest.id,
+          pluginName: entry.manifest.name,
+          pluginVersion: entry.manifest.version,
+          kind: 'promptSkill'
+        })
+      }
+    }
+    return descriptors
+  }
+
+  async renderPromptSkill(
+    name: string,
+    input: Record<string, unknown> = {}
+  ): Promise<{ name: string; qualifiedName: string; pluginId: string; text: string; variables: Record<string, unknown> }> {
+    let target: { entry: LoadedPlugin; skill: PluginPromptSkillDefinition; qualifiedName: string } | undefined
+    for (const entry of this.entries) {
+      if (entry.status === 'DISABLED' || entry.status === 'ERROR' || entry.module === null) continue
+      for (const skill of entry.promptSkills) {
+        const qualifiedName = `${entry.manifest.id}:${skill.name}`
+        if (qualifiedName === name) {
+          target = { entry, skill, qualifiedName }
+          break
+        }
+        if (target === undefined && skill.name === name) target = { entry, skill, qualifiedName }
+      }
+      if (target !== undefined && target.qualifiedName === name) break
+    }
+    if (target === undefined) {
+      throw new PluginHostError('PLUGIN_PROMPT_SKILL_NOT_FOUND', `Prompt skill not found: ${name}`)
+    }
+    const schema = target.skill.inputSchema ?? target.skill.variablesSchema
+    const errors = validateJsonSchema(schema, input)
+    if (errors.length > 0) {
+      throw new PluginHostError(
+        'PLUGIN_VALIDATION',
+        `Invalid prompt skill variables for ${target.skill.name}`,
+        errors.map((error) => ({ field: error.path, message: error.message }))
+      )
+    }
+    let text: unknown
+    if (target.skill.render !== undefined) {
+      text = await target.skill.render(input, this.contextOf(target.entry))
+    } else {
+      text = (target.skill.template ?? '').replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
+        const value = input[key]
+        return value === undefined || value === null ? '' : String(value)
+      })
+    }
+    if (typeof text !== 'string') {
+      throw new PluginHostError('PLUGIN_OUTPUT_INVALID', `Prompt skill ${target.skill.name} returned a non-string result`)
+    }
+    return {
+      name: target.skill.name,
+      qualifiedName: target.qualifiedName,
+      pluginId: target.entry.manifest.id,
+      text,
+      variables: input
+    }
   }
 
   /** All registered provider adapters (active and inactive) for diagnostics/listing. */
@@ -558,6 +664,7 @@ export class PluginHost {
       })
     }
     if (entry.error === null) entry.status = status
+    this.rebuildToolMap()
     return this.describe(entry)
   }
 
@@ -591,6 +698,7 @@ export class PluginHost {
         },
         instance,
         tools: entry.tools.map((tool) => tool.name),
+        promptSkills: entry.promptSkills.map((skill) => skill.name),
         providerTemplates: entry.templates.map((template) => template.code),
         adapters: entry.adapters.map((adapter) => ({
           id: adapter.id,
@@ -762,6 +870,7 @@ export class PluginHost {
 
   private async refreshCapabilityLists(entry: LoadedPlugin): Promise<void> {
     entry.tools = []
+    entry.promptSkills = []
     entry.templates = []
     entry.adapters = []
     if (entry.module === null) return
@@ -777,10 +886,27 @@ export class PluginHost {
       const tools = await entry.module.tools(context)
       entry.tools = (tools ?? []).filter((tool) => tool && typeof tool.name === 'string' && typeof tool.handler === 'function')
     }
-    for (const tool of entry.tools) {
-      const qualified = `${entry.manifest.id}:${tool.name}`
-      this.toolMap.set(qualified, { entry, tool })
-      if (!this.toolMap.has(tool.name)) this.toolMap.set(tool.name, { entry, tool })
+    if (entry.module.promptSkills !== undefined) {
+      const skills = await entry.module.promptSkills(context)
+      entry.promptSkills = (skills ?? []).filter(
+        (skill) =>
+          skill &&
+          typeof skill.name === 'string' &&
+          (typeof skill.template === 'string' || typeof skill.render === 'function')
+      )
+    }
+    this.rebuildToolMap()
+  }
+
+  private rebuildToolMap(): void {
+    this.toolMap.clear()
+    for (const entry of this.entries) {
+      if (!this.isEntryActive(entry)) continue
+      for (const tool of entry.tools) {
+        const qualified = `${entry.manifest.id}:${tool.name}`
+        this.toolMap.set(qualified, { entry, tool })
+        if (!this.toolMap.has(tool.name)) this.toolMap.set(tool.name, { entry, tool })
+      }
     }
   }
 
@@ -797,6 +923,7 @@ export class PluginHost {
       error: entry.error,
       authMethods: entry.manifest.auth?.methods ?? [],
       tools: entry.tools.length,
+      promptSkills: entry.promptSkills.length,
       providerTemplates: entry.templates.length,
       adapters: entry.adapters.length,
       config: entry.config,

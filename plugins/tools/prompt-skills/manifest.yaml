@@ -1,0 +1,21 @@
+schemaVersion: '1.0'
+id: prompt-skills
+name: Prompt Skills
+version: 0.1.0
+description: Curated prompt skill templates aggregated from one markdown file per skill.
+kind: tools
+entry: ./plugin.mjs
+targets:
+  - console
+  - gateway
+capabilities:
+  - prompt-skills
+configSchema:
+  type: object
+  additionalProperties: false
+  properties:
+    enabledSkills:
+      type: array
+      items:
+        type: string
+      description: Optional allow-list of prompt skill names

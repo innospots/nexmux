@@ -106,6 +106,32 @@ export interface PluginToolDescriptor {
   pluginVersion: string
 }
 
+export interface PluginPromptSkillDefinition {
+  name: string
+  title?: string
+  description?: string
+  template?: string
+  render?: (input: Record<string, unknown>, context: PluginContext) => Promise<string> | string
+  inputSchema?: JsonSchema
+  variablesSchema?: JsonSchema
+  models?: string[]
+  tools?: string[]
+}
+
+export interface PluginPromptSkillDescriptor {
+  name: string
+  qualifiedName: string
+  title: string
+  description: string
+  inputSchema: JsonSchema
+  models: string[]
+  tools: string[]
+  pluginId: string
+  pluginName: string
+  pluginVersion: string
+  kind: 'promptSkill'
+}
+
 export interface PluginSetupInput {
   config?: Record<string, unknown>
   secrets?: Record<string, string>
@@ -192,6 +218,7 @@ export interface PluginModule {
   providerTemplates?(context: PluginContext): Promise<ProviderTemplateSeed[]> | ProviderTemplateSeed[]
   adapters?(context: PluginContext): Promise<PluginProviderAdapter[]> | PluginProviderAdapter[]
   tools?(context: PluginContext): Promise<PluginToolDefinition[]> | PluginToolDefinition[]
+  promptSkills?(context: PluginContext): Promise<PluginPromptSkillDefinition[]> | PluginPromptSkillDefinition[]
 }
 
 export type PluginToolInvokeContext = PluginContext

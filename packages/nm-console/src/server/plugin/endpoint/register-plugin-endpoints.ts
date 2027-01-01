@@ -8,11 +8,13 @@ import { registerAuthorizePluginEndpoint } from './authorize-plugin.endpoint.js'
 import { registerEnablePluginEndpoint } from './enable-plugin.endpoint.js'
 import { registerDisablePluginEndpoint } from './disable-plugin.endpoint.js'
 import { registerDiagnosticsPluginEndpoint } from './diagnostics-plugin.endpoint.js'
+import { registerRenderPromptSkillEndpoint } from './render-prompt-skill.endpoint.js'
 
 /** Register plugin and tool registry endpoints. */
 export function registerPluginEndpoints(context: Context, runtime: ConsoleRuntime): void {
   registerListToolsEndpoint(context, runtime)
   registerInvokeToolEndpoint(context, runtime)
+  registerRenderPromptSkillEndpoint(context, runtime)
   registerListPluginsEndpoint(context, runtime)
   registerSetupPluginEndpoint(context, runtime)
   registerAuthorizePluginEndpoint(context, runtime)

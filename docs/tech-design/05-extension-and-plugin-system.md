@@ -273,6 +273,13 @@ capabilities:
   - MCP Server 配置（命令/URL/认证）通过 `manifest.yaml` 的 `setup`/`configSchema` 声明并写 `nm_plugin_instance`；令牌走 `auth`/SecretStore；插件 `deactivate(ctx)` 关闭连接/进程；执行沿用统一超时/取消/并发/权限/配额/审计/脱敏。具体 MCP Server 仅在需要特殊鉴权、精选工具集合或领域提示词时才独立成插件，不逐个 MCP Server 建包。
 - 搜索插件（`web-search`、`privacy-search`）就是普通工具插件，不是独立类型。
 - 所有工具/技能/插件由宿主插件中心管理；停用/卸载后对应能力自动注销，核心继续运行。
+- **阶段 3C-1 已落地实现**：
+  - `PluginHost` 递归发现 `plugins/` 下任意层级包含 `manifest.yaml` 的插件目录（遇到 manifest 不再下钻；`scripts/lock-plugins.mjs` 同步）；因此 `plugins/tools/<name>/` 作为独立插件包加载，`plugins/tools/` 本身只是容器目录。
+  - 插件模块标准导出新增 `promptSkills(context)`，返回 `{ name, title?, description?, template? | render?, inputSchema?/variablesSchema?, models?, tools? }[]`；`PluginHost.promptSkills()` 暴露 `kind:'promptSkill'` 描述，`renderPromptSkill(name, variables)` 校验变量后渲染模板（`{{var}}`）或调用动态 `render`；停用/错误插件自动下架、禁用后调用工具/渲染技能返回 NOT_FOUND。
+  - 管理面 `/api/d/tools` 同时返回工具（`kind:'tool'`）与提示词技能（`kind:'promptSkill'`）；`POST /api/d/prompt-skills/:name/render` 提供渲染；工具/技能全部来自插件注册表，空 `plugins/` 时均为空。
+  - 官方工具插件：`plugins/tools/builtin`（`tools`：`current_time`/`json_format`/`text_stats`）、`plugins/tools/web-search`（`web_search`，Tavily/Brave/SearXNG，API Key 授权）、`plugins/tools/privacy-search`（`privacy_search`，SearXNG/DuckDuckGo，可选 API Key）、`plugins/tools/prompt-skills`（`prompts/*.md` 一技能一文件，入口聚合，`enabledSkills` 过滤）、`plugins/tools/mcp-connector`（`servers` 配置与 API Key 授权；基于 Streamable HTTP JSON-RPC/SSE 的 `tools/list`/`tools/call`/`prompts/list`/`prompts/get` 动态映射为 `mcp_<server>_<name>` 工具与提示词技能；当前实现覆盖 HTTP/SSE，stdio 传输未在本次范围）。
+  - 插件内代码按“一工具/一技能一文件”拆分：`web-search/tools/web-search.mjs`、`privacy-search/tools/privacy-search.mjs`、`prompt-skills/prompts/*.md`、`mcp-connector/lib/mcp-client.mjs`；各 `plugin.mjs` 仅聚合导出标准函数。
+  - 同步修复 `validateJsonSchema` 未识别 `type:'array'` 的问题（`tools`/`promptSkills` schema 使用数组类型）。
 
 ### 4.3 监控（`capabilities.monitors`）
 

@@ -1,0 +1,72 @@
+schemaVersion: '1.0'
+id: web-search
+name: Web Search
+version: 0.1.0
+description: Search the web through Tavily, Brave Search or a SearXNG instance.
+kind: tools
+entry: ./plugin.mjs
+targets:
+  - console
+  - gateway
+capabilities:
+  - tools
+configSchema:
+  type: object
+  additionalProperties: false
+  properties:
+    provider:
+      type: string
+      enum:
+        - tavily
+        - brave
+        - searxng
+      default: tavily
+      description: Search backend provider
+    endpoint:
+      type: string
+      description: Optional provider endpoint override
+    timeoutMs:
+      type: integer
+      default: 8000
+      minimum: 100
+      maximum: 60000
+      description: Upstream request timeout in milliseconds
+    maxResults:
+      type: integer
+      default: 5
+      minimum: 1
+      maximum: 20
+      description: Default number of results per query
+setupSchema:
+  type: object
+  additionalProperties: false
+  properties:
+    provider:
+      type: string
+      enum:
+        - tavily
+        - brave
+        - searxng
+      default: tavily
+    endpoint:
+      type: string
+    timeoutMs:
+      type: integer
+      default: 8000
+      minimum: 100
+      maximum: 60000
+    maxResults:
+      type: integer
+      default: 5
+      minimum: 1
+      maximum: 20
+    apiKey:
+      type: string
+      format: secret
+      description: Provider API key (required for Tavily/Brave, optional for SearXNG)
+auth:
+  methods:
+    - apiKey
+  apiKey:
+    headerName: X-API-Key
+    description: Search provider API key

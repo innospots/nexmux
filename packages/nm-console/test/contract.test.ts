@@ -206,7 +206,7 @@ describe('page and mock API contract', () => {
     expect(registered.length).toBeGreaterThanOrEqual(60)
   })
 
-  it('keeps phase-1 boundaries: no database/entity/repository/service/migration/runtime code', () => {
+  it('keeps nm-console on mock boundaries while nm-core/nm-runtime own domain and policy layers', () => {
     const srcRoot = join(packageRoot, 'src')
     const dirs: string[] = []
     const walk = (dir: string): void => {
@@ -224,9 +224,10 @@ describe('page and mock API contract', () => {
     }
     const repoRoot = join(packageRoot, '..', '..')
     expect(existsSync(join(repoRoot, 'database'))).toBe(false)
-    for (const placeholder of ['nm-core', 'nm-runtime']) {
-      const files = listFiles(join(repoRoot, 'packages', placeholder), '')
-      expect(files).toEqual([join(repoRoot, 'packages', placeholder, 'README.md')])
-    }
+    expect(existsSync(join(repoRoot, 'packages', 'nm-core', 'migrations', 'sqlite'))).toBe(true)
+    expect(existsSync(join(repoRoot, 'packages', 'nm-core', 'migrations', 'mysql'))).toBe(true)
+    expect(existsSync(join(repoRoot, 'packages', 'nm-core', 'migrations', 'postgresql'))).toBe(true)
+    expect(existsSync(join(repoRoot, 'packages', 'nm-runtime', 'src', 'policy', 'circuit-breaker.ts'))).toBe(true)
+    expect(existsSync(join(repoRoot, 'packages', 'nm-runtime', 'src', 'policy', 'rate-limit.ts'))).toBe(true)
   })
 })

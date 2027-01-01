@@ -1,0 +1,29 @@
+schemaVersion: '1.0'
+id: nexmux.core
+name: Nexmux Core
+version: 0.1.0
+description: Nexmux domain entities, repositories, services and schema migrations
+publisher: nexmux
+license: Apache-2.0
+category: domain
+targets:
+  - admin
+  - standalone
+compatibility:
+  comlino: ^0.5.0
+  cordis: '>=4.0.0-rc.0'
+  databases:
+    - sqlite
+    - mysql
+    - postgresql
+backend:
+  contributions: ./dist/contributions.js
+  components:
+    admin: ./dist/component.js
+    standalone: ./dist/component.js
+persistence:
+  namespace: nexmux_core
+  migrations: ./migrations
+lifecycle:
+  activation: restart
+  preserveData: true

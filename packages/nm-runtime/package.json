@@ -1,0 +1,30 @@
+{
+  "name": "@nexmux/nm-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nexmux runtime: gateway pipeline, protocol adapters, policy engine and telemetry",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@comlino/base": "catalog:",
+    "cockatiel": "catalog:",
+    "decimal.js": "catalog:",
+    "p-queue": "catalog:",
+    "rate-limiter-flexible": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

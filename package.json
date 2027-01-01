@@ -17,8 +17,12 @@
     "test": "pnpm setup && vitest run",
     "test:shell": "pnpm --filter @nexmux/shell test",
     "test:console": "pnpm --filter @nexmux/nm-console test",
+    "test:core": "pnpm --filter @nexmux/nm-core test",
+    "test:runtime": "pnpm --filter @nexmux/nm-runtime test",
+    "schema:test": "pnpm --filter @nexmux/nm-core exec vitest run test/schema.test.ts",
     "extension:validate": "pnpm exec comlino extension validate packages/nm-console",
-    "extension:explain": "pnpm exec comlino extension explain packages/nm-console"
+    "extension:explain": "pnpm exec comlino extension explain packages/nm-console",
+    "extension:validate:core": "pnpm --filter @nexmux/nm-core build && pnpm exec comlino extension validate packages/nm-core"
   },
   "dependencies": {
     "@comlino/base": "catalog:",

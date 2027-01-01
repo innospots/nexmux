@@ -37,6 +37,13 @@ catalog:
   yaml: ^2.8.1
   tailwindcss: ^4.1.0
   '@tailwindcss/cli': ^4.1.0
+  '@mikro-orm/core': ^7.2.16
+  '@mikro-orm/decorators': ^7.2.16
+  '@mikro-orm/sqlite': ^7.2.16
+  cockatiel: ^4.0.0
+  decimal.js: ^10.6.0
+  p-queue: ^10.0.0
+  rate-limiter-flexible: ^11.10.0
 
 overrides:
   '@pactor-app/app': 1.80.0

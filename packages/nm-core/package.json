@@ -1,0 +1,33 @@
+{
+  "name": "@nexmux/nm-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nexmux domain core: entities, migrations, repositories, services and contracts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@comlino/base": "catalog:",
+    "@comlino/core": "catalog:",
+    "@mikro-orm/core": "catalog:",
+    "@mikro-orm/decorators": "catalog:",
+    "cordis": "catalog:",
+    "decimal.js": "catalog:"
+  },
+  "devDependencies": {
+    "@mikro-orm/sqlite": "catalog:",
+    "@types/node": "catalog:",
+    "cordis": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

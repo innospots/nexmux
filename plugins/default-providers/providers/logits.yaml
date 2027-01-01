@@ -1,0 +1,33 @@
+schemaVersion: '1.0'
+providers:
+- code: logits
+  vendorKey: logits
+  name: Logits
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.logits.com/v1
+  description: OpenAI-compatible Chat Completions and Responses APIs plus the Anthropic Messages API at api.logits.com. See
+    logits.com/docs.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.logits.com/v1/chat/completions
+        responses: https://api.logits.com/v1/responses
+    anthropic:
+      base: https://api.logits.com
+  links:
+    platform: https://logits.com/
+    api_keys: https://app.logits.com/api-keys
+  i18n:
+    zh:
+      name: Logits
+      description: Logits 的 OpenAI 兼容对话 API，提供 Kimi K3.1 Pro、DeepSeek V4.1 Flash 及定制训练模型。
+    en:
+      name: Logits
+      description: Logits' OpenAI-compatible chat API for Kimi K3.1 Pro, DeepSeek V4.1 Flash and custom-trained models.
+  source: octafuse

@@ -1,0 +1,30 @@
+schemaVersion: '1.0'
+providers:
+- code: huggingface
+  vendorKey: huggingface
+  name: Hugging Face Inference Providers
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://router.huggingface.co/v1
+  description: OpenAI-compatible chat-only router (router.huggingface.co/v1). Model IDs often use org/model:provider (or :fastest).
+    Requires an HF token with Inference Providers permission. Not a full OpenAI Images/Audio root.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://router.huggingface.co/v1/chat/completions
+  links:
+    platform: https://huggingface.co/docs/inference-providers
+    api_keys: https://huggingface.co/settings/tokens
+  i18n:
+    zh:
+      name: Hugging Face
+      description: Hugging Face 推理路由的 OpenAI 兼容对话 API，可按模型指定上游供应商。
+    en:
+      name: Hugging Face
+      description: Hugging Face’s OpenAI-compatible chat router across many inference providers.
+  source: octafuse

@@ -1,0 +1,29 @@
+schemaVersion: '1.0'
+providers:
+- code: cerebras
+  vendorKey: cerebras
+  name: Cerebras
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.cerebras.ai/v1
+  description: ''
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.cerebras.ai/v1/chat/completions
+  links:
+    platform: https://cloud.cerebras.ai/
+    api_keys: https://cloud.cerebras.ai/
+  i18n:
+    zh:
+      name: Cerebras
+      description: Cerebras Inference 的 OpenAI 兼容高速对话 API。
+    en:
+      name: Cerebras
+      description: Cerebras Inference’s high-speed OpenAI-compatible chat API.
+  source: octafuse

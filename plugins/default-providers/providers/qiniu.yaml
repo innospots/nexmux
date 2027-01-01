@@ -1,0 +1,39 @@
+schemaVersion: '1.0'
+providers:
+- code: qiniu
+  vendorKey: qiniu
+  name: Qiniu AI
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.qnaigc.com/v1
+  description: 'Qiniu AI Token API (api.qnaigc.com): OpenAI chat/completions, Anthropic Messages root, Gemini Vertex-compatible
+    bypass (/bypass/vertex/v1/models, Bearer), and OpenAI Responses bypass at /bypass/openai/v1/responses (GPT models). Image
+    generation uses chat modalities, not /images/generations. Overseas users should use the Modelink template (api.modelink.ai,
+    same paths). See developer.qiniu.com/aitokenapi.'
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.qnaigc.com/v1/chat/completions
+        responses: https://api.qnaigc.com/bypass/openai/v1/responses
+    anthropic:
+      base: https://api.qnaigc.com
+    gemini:
+      base: https://api.qnaigc.com/bypass/vertex/v1/models
+      auth: bearer
+  links:
+    platform: https://www.qiniu.com/products/ai-token-api
+    api_keys: https://portal.qiniu.com/ai-inference
+  i18n:
+    zh:
+      name: 七牛云 AI
+      description: 七牛云 AI 大模型推理（Token API），支持 OpenAI Chat、Responses 直通、Anthropic 与 Gemini（Vertex 兼容 + Bearer）。
+    en:
+      name: Qiniu AI
+      description: Qiniu AI Token API with OpenAI Chat, a GPT Responses bypass, Anthropic, and Gemini (Vertex-compatible,
+        Bearer).
+  source: octafuse

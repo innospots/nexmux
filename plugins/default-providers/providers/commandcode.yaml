@@ -1,0 +1,35 @@
+schemaVersion: '1.0'
+providers:
+- code: commandcode
+  vendorKey: commandcode
+  name: Command Code
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.commandcode.ai/provider/v1
+  description: Command Code Provider API supports OpenAI chat/completions and responses for GPT, open-source and Gemini models.
+    Use Anthropic Messages for Claude (the root appends /v1/messages). Send one stable CommandCode-Session-Id per conversation.
+    The template omits the typesafe/jev decision endpoint /provider/v1/systemone and optional ZDR header x-cmd-zdr. See commandcode.ai/docs/provider.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.commandcode.ai/provider/v1/chat/completions
+        responses: https://api.commandcode.ai/provider/v1/responses
+    anthropic:
+      base: https://api.commandcode.ai/provider
+  links:
+    platform: https://commandcode.ai/provider
+    api_keys: https://commandcode.ai/
+  i18n:
+    zh:
+      name: Command Code
+      description: Command Code Provider API。OpenAI 与开源模型走 Chat Completions 和 Responses，Claude 走 Anthropic Messages。
+    en:
+      name: Command Code
+      description: Command Code Provider API. OpenAI and open models use Chat Completions and Responses; Claude uses Anthropic
+        Messages.
+  source: octafuse

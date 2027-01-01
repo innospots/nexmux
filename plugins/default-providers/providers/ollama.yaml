@@ -1,0 +1,31 @@
+schemaVersion: '1.0'
+providers:
+- code: ollama
+  vendorKey: ollama
+  name: Ollama (Local)
+  icon: terminal
+  category: local
+  providerType: LOCAL
+  protocol: openai-chat
+  baseUrl: http://127.0.0.1:11434/v1
+  description: Default local Ollama OpenAI-compatible chat endpoint (LLM only). For remote or container deployments, change
+    the host/port in the chat URL.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: http://127.0.0.1:11434/v1/chat/completions
+        embeddings: http://127.0.0.1:11434/v1/embeddings
+  links:
+    platform: https://ollama.com/download
+  i18n:
+    zh:
+      name: Ollama
+      description: 本地 Ollama 默认 OpenAI 兼容端点；无需平台 API Key。
+    en:
+      name: Ollama
+      description: Default local Ollama OpenAI-compatible endpoint; no platform API key is required.
+  source: octafuse

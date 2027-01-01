@@ -1,0 +1,28 @@
+schemaVersion: '1.0'
+providers:
+- code: perplexity
+  vendorKey: perplexity
+  name: Perplexity
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.perplexity.ai
+  description: OpenAI-compatible Chat Completions only (no Images API on this template). Path per Perplexity official docs.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.perplexity.ai/chat/completions
+  links:
+    platform: https://www.perplexity.ai/settings/api
+  i18n:
+    zh:
+      name: Perplexity
+      description: Perplexity Sonar 系列联网模型的 OpenAI 兼容对话 API。
+    en:
+      name: Perplexity
+      description: OpenAI-compatible chat API for Perplexity’s web-connected Sonar models.
+  source: octafuse

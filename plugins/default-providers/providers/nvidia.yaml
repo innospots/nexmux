@@ -1,0 +1,30 @@
+schemaVersion: '1.0'
+providers:
+- code: nvidia
+  vendorKey: nvidia
+  name: NVIDIA NIM (integrate.api)
+  icon: sparkles
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://integrate.api.nvidia.com/v1
+  description: Common NIM OpenAI-compatible entry point; models and regions per NVIDIA Build / NGC docs.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://integrate.api.nvidia.com/v1/chat/completions
+        embeddings: https://integrate.api.nvidia.com/v1/embeddings
+  links:
+    platform: https://build.nvidia.com/
+  i18n:
+    zh:
+      name: NVIDIA NIM
+      description: NVIDIA Build 提供的 NIM OpenAI 兼容推理入口。
+    en:
+      name: NVIDIA NIM
+      description: NVIDIA Build’s OpenAI-compatible NIM inference endpoint.
+  source: octafuse

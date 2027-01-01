@@ -93,6 +93,7 @@ interface LoadedPlugin {
   status: string
   error: string | null
   authMethod?: string
+  data: Record<string, unknown[]>
   tools: PluginToolDefinition[]
   templates: ProviderTemplateSeed[]
 }
@@ -197,6 +198,7 @@ export class PluginHost {
           secrets: {},
           status: 'ERROR',
           error: error instanceof Error ? error.message : String(error),
+          data: {},
           tools: [],
           templates: []
         })
@@ -214,6 +216,7 @@ export class PluginHost {
         secrets: {},
         status: 'LOADED',
         error: null,
+        data: {},
         tools: [],
         templates: []
       }
@@ -227,6 +230,7 @@ export class PluginHost {
       try {
         const imported = (await import(pathToFileURL(entryPath).href)) as Record<string, unknown>
         entry.module = normalizeModule(imported)
+        entry.data = await this.loadDataFiles(entry)
         await this.hydrateEntry(entry)
         await this.refreshEntryCapabilities(entry)
       } catch (error) {
@@ -631,12 +635,58 @@ export class PluginHost {
       instanceKey: this.instanceKey,
       config: { ...entry.config },
       secrets: { ...entry.secrets },
+      data: entry.data ?? {},
       logger: {
         info: (message) => logger?.info?.(`[plugin:${entry.manifest.id}] ${message}`),
         warn: (message) => logger?.warn?.(`[plugin:${entry.manifest.id}] ${message}`),
         error: (message) => logger?.error?.(`[plugin:${entry.manifest.id}] ${message}`)
       }
     }
+  }
+
+  private async loadDataFiles(entry: LoadedPlugin): Promise<Record<string, unknown[]>> {
+    const declarations = entry.manifest.data
+    if (declarations === undefined) return {}
+    const root = resolve(entry.dir)
+    const result: Record<string, unknown[]> = {}
+    for (const [key, pattern] of Object.entries(declarations)) {
+      if (typeof pattern !== 'string' || pattern.trim() === '') continue
+      const documents: unknown[] = []
+      const normalized = pattern.replace(/\\/g, '/')
+      let files: string[] = []
+      if (normalized.includes('*')) {
+        const slash = normalized.lastIndexOf('/')
+        const dirPart = slash === -1 ? '.' : normalized.slice(0, slash)
+        const filePattern = slash === -1 ? normalized : normalized.slice(slash + 1)
+        const dir = resolve(root, dirPart)
+        if (dir !== root && !dir.startsWith(`${root}/`)) continue
+        const escaped = filePattern
+          .split('*')
+          .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+          .join('.*')
+        const matcher = new RegExp(`^${escaped}$`)
+        const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+        files = entries
+          .filter((item) => item.isFile() && matcher.test(item.name))
+          .map((item) => join(dir, item.name))
+          .sort()
+      } else {
+        const file = resolve(root, normalized)
+        if (file !== root && !file.startsWith(`${root}/`)) continue
+        files = [file]
+      }
+      for (const file of files) {
+        try {
+          const text = await readFile(file, 'utf8')
+          const parsed = parseYaml(text) as unknown
+          if (parsed !== undefined && parsed !== null) documents.push(parsed)
+        } catch {
+          // invalid data file is ignored; diagnostics show plugin status/templates
+        }
+      }
+      result[key] = documents
+    }
+    return result
   }
 
   private validateManifest(manifest: PluginManifest): void {
@@ -651,6 +701,14 @@ export class PluginHost {
     }
     if (manifest.setupSchema !== undefined && typeof manifest.setupSchema !== 'object') {
       throw new Error('manifest.setupSchema must be an object')
+    }
+    if (manifest.data !== undefined) {
+      if (typeof manifest.data !== 'object' || manifest.data === null || Array.isArray(manifest.data)) {
+        throw new Error('manifest.data must be an object of pattern strings')
+      }
+      for (const [key, pattern] of Object.entries(manifest.data)) {
+        if (typeof pattern !== 'string') throw new Error(`manifest.data.${key} must be a string pattern`)
+      }
     }
   }
 

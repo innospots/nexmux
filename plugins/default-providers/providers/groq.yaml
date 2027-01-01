@@ -1,0 +1,33 @@
+schemaVersion: '1.0'
+providers:
+- code: groq
+  vendorKey: groq
+  name: Groq (OpenAI Compatible)
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.groq.com/openai/v1
+  description: 'GroqCloud OpenAI-compatible endpoints: chat, Responses (documented as beta), audio transcriptions, and speech.
+    Audio translations are not a gateway capability and are omitted. No openai.base, so images and embeddings are not implied.'
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.groq.com/openai/v1/chat/completions
+        responses: https://api.groq.com/openai/v1/responses
+        audio.transcriptions: https://api.groq.com/openai/v1/audio/transcriptions
+        audio.speech: https://api.groq.com/openai/v1/audio/speech
+  links:
+    platform: https://console.groq.com/
+    api_keys: https://console.groq.com/keys
+  i18n:
+    zh:
+      name: Groq
+      description: GroqCloud 的 OpenAI 兼容端点，支持高速对话、Responses，以及语音转写与语音合成。
+    en:
+      name: Groq
+      description: GroqCloud OpenAI-compatible endpoints for chat, Responses, audio transcription, and speech.
+  source: octafuse

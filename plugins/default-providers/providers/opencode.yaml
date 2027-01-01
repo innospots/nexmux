@@ -1,0 +1,79 @@
+schemaVersion: '1.0'
+providers:
+- code: opencode
+  vendorKey: opencode
+  name: OpenCode Zen
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://opencode.ai/inference/openai/v1
+  description: 'OpenCode Console pay-as-you-go (https://opencode.ai/inference): OpenAI chat/completions and responses, Anthropic
+    Messages (base appends /v1/messages), and Gemini generateContent / streamGenerateContent at /google/v1beta/models/{model}:{action}
+    with Bearer auth. No openai.base, so images, audio, and embeddings are not implied. No gemini.base, so Gemini embeddings
+    are not derived. Do not mix with OpenCode Go (/inference/go). Text models can also be called through the other APIs; Console
+    translates'
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://opencode.ai/inference/openai/v1/chat/completions
+        responses: https://opencode.ai/inference/openai/v1/responses
+    anthropic:
+      base: https://opencode.ai/inference/anthropic
+    gemini:
+      auth: bearer
+      endpoints:
+        models.generate: https://opencode.ai/inference/google/v1beta/models/{model}:{action}
+  links:
+    platform: https://opencode.ai/console/models
+    api_keys: https://opencode.ai/console/login
+  i18n:
+    zh:
+      name: OpenCode Zen
+      description: OpenCode 按量端点（/inference），支持 OpenAI Chat、Responses、Anthropic，以及 Bearer 鉴权的 Gemini。勿与 Go 套餐端点混用。
+    en:
+      name: OpenCode Zen
+      description: OpenCode pay-as-you-go endpoints (/inference) for OpenAI Chat, Responses, Anthropic, and Bearer-authenticated
+        Gemini. Do not mix with Go.
+  source: octafuse
+- code: opencode-2
+  vendorKey: opencode
+  name: OpenCode Go
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://opencode.ai/inference/go/openai/v1
+  description: 'OpenCode Go subscription endpoints (https://opencode.ai/inference/go): OpenAI chat/completions and responses,
+    Anthropic Messages, and Gemini generateContent / streamGenerateContent with Bearer auth. No openai.base or gemini.base,
+    so images, audio, and embeddings are not implied. Do not mix with pay-as-you-go (/inference) or plan quota will not apply.
+    Go expects a stable session id via x-opencode-session, or a native session header it already recognizes. See opencode.ai/docs/console/go.'
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://opencode.ai/inference/go/openai/v1/chat/completions
+        responses: https://opencode.ai/inference/go/openai/v1/responses
+    anthropic:
+      base: https://opencode.ai/inference/go/anthropic
+    gemini:
+      auth: bearer
+      endpoints:
+        models.generate: https://opencode.ai/inference/go/google/v1beta/models/{model}:{action}
+  links:
+    platform: https://opencode.ai/console/go
+    api_keys: https://opencode.ai/console/login
+  i18n:
+    zh:
+      name: OpenCode Go
+      description: OpenCode Go 订阅端点（/inference/go），支持 OpenAI Chat、Responses、Anthropic，以及 Bearer 鉴权的 Gemini。勿与按量端点混用。
+    en:
+      name: OpenCode Go
+      description: OpenCode Go subscription endpoints (/inference/go) for OpenAI Chat, Responses, Anthropic, and Bearer-authenticated
+        Gemini. Do not mix with pay-as-you-go.
+  source: octafuse

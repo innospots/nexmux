@@ -1,0 +1,136 @@
+schemaVersion: '1.0'
+providers:
+- code: stepfun
+  vendorKey: stepfun
+  name: StepFun
+  icon: sparkles
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.stepfun.com/v1
+  description: 'StepFun pay-as-you-go: OpenAI chat + responses under /v1, Anthropic Messages at https://api.stepfun.com/v1/messages.
+    Step Plan uses https://api.stepfun.com/step_plan and is not this preset.'
+  capabilities:
+  - text
+  - tools
+  models:
+  - step-3.7-flash
+  - step-5
+  - step-5-preview
+  - step-3.5-flash
+  - step-3.5-flash-2603
+  - step-1o-turbo-vision
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.stepfun.com/v1/chat/completions
+        responses: https://api.stepfun.com/v1/responses
+    anthropic:
+      base: https://api.stepfun.com
+  links:
+    platform: https://platform.stepfun.com/
+  i18n:
+    zh:
+      name: 阶跃星辰
+      description: 阶跃星辰按量端点，支持 OpenAI Chat / Responses 与 Anthropic Messages。
+    en:
+      name: StepFun
+      description: StepFun pay-as-you-go endpoints for OpenAI Chat/Responses and Anthropic Messages.
+  source: octafuse
+- code: stepfun-2
+  vendorKey: stepfun
+  name: StepFun (Step Plan)
+  icon: sparkles
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.stepfun.com/step_plan/v1
+  description: China Step Plan on api.stepfun.com/step_plan. OpenAI Chat is /step_plan/v1/chat/completions. Anthropic base
+    is /step_plan; the SDK appends /v1/messages. Docs do not list Responses for Step Plan. Do not mix with pay-as-you-go https://api.stepfun.com.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.stepfun.com/step_plan/v1/chat/completions
+    anthropic:
+      base: https://api.stepfun.com/step_plan
+  links:
+    platform: https://platform.stepfun.com/
+  i18n:
+    zh:
+      name: 阶跃星辰（Step Plan）
+      description: 阶跃星辰 Step Plan 专用端点，支持 OpenAI Chat 与 Anthropic Messages。
+    en:
+      name: StepFun (Step Plan)
+      description: China Step Plan endpoints for OpenAI Chat and Anthropic Messages.
+  source: octafuse
+- code: stepfun-3
+  vendorKey: stepfun
+  name: StepFun (International)
+  icon: sparkles
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.stepfun.ai/v1
+  description: International StepFun pay-as-you-go. OpenAI Chat and Responses use the same /v1 layout as the China pay-as-you-go
+    preset. Anthropic root https://api.stepfun.ai is the documented standard API and does not draw Step Plan quota. Do not
+    mix with https://api.stepfun.ai/step_plan.
+  capabilities:
+  - text
+  - tools
+  models:
+  - step-3.7-flash
+  - step-5
+  - step-5-preview
+  - step-3.5-flash
+  - step-3.5-flash-2603
+  - step-1o-turbo-vision
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.stepfun.ai/v1/chat/completions
+        responses: https://api.stepfun.ai/v1/responses
+    anthropic:
+      base: https://api.stepfun.ai
+  links:
+    platform: https://platform.stepfun.ai/
+  i18n:
+    zh:
+      name: 阶跃星辰（国际）
+      description: 阶跃星辰国际站按量端点，支持 OpenAI Chat / Responses 与 Anthropic Messages。
+    en:
+      name: StepFun (Intl)
+      description: International pay-as-you-go endpoints for OpenAI Chat/Responses and Anthropic Messages.
+  source: octafuse
+- code: stepfun-4
+  vendorKey: stepfun
+  name: StepFun (Step Plan International)
+  icon: sparkles
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.stepfun.ai/step_plan/v1
+  description: International Step Plan. OpenAI Chat is https://api.stepfun.ai/step_plan/v1/chat/completions. Anthropic base
+    is https://api.stepfun.ai/step_plan; Claude Code appends /v1/messages. Docs do not list Responses. The root https://api.stepfun.ai
+    is pay-as-you-go and does not use this quota.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.stepfun.ai/step_plan/v1/chat/completions
+    anthropic:
+      base: https://api.stepfun.ai/step_plan
+  links:
+    platform: https://platform.stepfun.ai/
+  i18n:
+    zh:
+      name: 阶跃星辰（Step Plan 国际）
+      description: 阶跃星辰国际站 Step Plan 专用端点，支持 OpenAI Chat 与 Anthropic Messages。
+    en:
+      name: StepFun (Step Plan Intl)
+      description: International Step Plan endpoints for OpenAI Chat and Anthropic Messages.
+  source: octafuse

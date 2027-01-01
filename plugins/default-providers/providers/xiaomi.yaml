@@ -1,0 +1,137 @@
+schemaVersion: '1.0'
+providers:
+- code: xiaomi
+  vendorKey: xiaomi
+  name: Xiaomi MiMo
+  icon: smartphone
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.xiaomimimo.com/v1
+  description: Pay-as-you-go OpenAI chat + responses and Anthropic Messages on api.xiaomimimo.com. Keys are sk-. Do not mix
+    with Token Plan tp-/ttp- keys on token-plan-cn.xiaomimimo.com. Official Responses ignores previous_response_id. See platform.xiaomimimo.com.
+  capabilities:
+  - text
+  - tools
+  models:
+  - mimo-v2.6-pro
+  - mimo-v2.6-flash
+  - mimo-v2.6-pro-ultraspeed
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.xiaomimimo.com/v1/chat/completions
+        responses: https://api.xiaomimimo.com/v1/responses
+    anthropic:
+      base: https://api.xiaomimimo.com/anthropic
+  links:
+    platform: https://platform.xiaomimimo.com/
+  i18n:
+    zh:
+      name: 小米 MiMo
+      description: 小米 MiMo 按量开放平台，支持 OpenAI Chat / Responses 与 Anthropic Messages。
+    en:
+      name: Xiaomi MiMo
+      description: Xiaomi MiMo pay-as-you-go endpoints for OpenAI Chat/Responses and Anthropic Messages.
+  source: octafuse
+- code: xiaomi-2
+  vendorKey: xiaomi
+  name: Xiaomi MiMo (Token Plan)
+  icon: smartphone
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://token-plan-cn.xiaomimimo.com/v1
+  description: 'Xiaomi MiMo Token Plan on token-plan-cn.xiaomimimo.com: OpenAI chat + responses, and Anthropic base for tools
+    such as Claude Code. Plan keys are tp- or ttp-. Do not mix with pay-as-you-go sk- keys on api.xiaomimimo.com.'
+  capabilities:
+  - text
+  - tools
+  models:
+  - mimo-v2.6-pro
+  - mimo-v2.6-flash
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://token-plan-cn.xiaomimimo.com/v1/chat/completions
+        responses: https://token-plan-cn.xiaomimimo.com/v1/responses
+    anthropic:
+      base: https://token-plan-cn.xiaomimimo.com/anthropic
+  links:
+    platform: https://platform.xiaomimimo.com/
+  i18n:
+    zh:
+      name: 小米 MiMo（Token Plan）
+      description: 小米 MiMo Token Plan 中国区端点，支持 OpenAI Chat / Responses 与 Anthropic。
+    en:
+      name: Xiaomi MiMo (Token Plan)
+      description: China-region Token Plan endpoints for OpenAI Chat/Responses and Anthropic.
+  source: octafuse
+- code: xiaomi-3
+  vendorKey: xiaomi
+  name: Xiaomi MiMo (Token Plan Singapore)
+  icon: smartphone
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://token-plan-sgp.xiaomimimo.com/v1
+  description: Xiaomi MiMo Token Plan Singapore cluster on token-plan-sgp.xiaomimimo.com. Official quick start lists OpenAI
+    /v1 and Anthropic for this cluster; Responses uses the same /v1 path as the China Token Plan preset. Plan keys are tp-
+    or ttp-. Do not mix with pay-as-you-go sk- keys on api.xiaomimimo.com.
+  capabilities:
+  - text
+  - tools
+  models:
+  - mimo-v2.6-pro
+  - mimo-v2.6-flash
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://token-plan-sgp.xiaomimimo.com/v1/chat/completions
+        responses: https://token-plan-sgp.xiaomimimo.com/v1/responses
+    anthropic:
+      base: https://token-plan-sgp.xiaomimimo.com/anthropic
+  links:
+    platform: https://platform.xiaomimimo.com/
+  i18n:
+    zh:
+      name: 小米 MiMo（Token Plan 新加坡）
+      description: 小米 MiMo Token Plan 新加坡集群，支持 OpenAI Chat / Responses 与 Anthropic。Key 为 tp- 或 ttp-。
+    en:
+      name: Xiaomi MiMo (Token Plan Singapore)
+      description: Singapore Token Plan endpoints for OpenAI Chat/Responses and Anthropic.
+  source: octafuse
+- code: xiaomi-4
+  vendorKey: xiaomi
+  name: Xiaomi MiMo (Token Plan Europe)
+  icon: smartphone
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://token-plan-ams.xiaomimimo.com/v1
+  description: Xiaomi MiMo Token Plan Europe cluster on token-plan-ams.xiaomimimo.com. Official quick start lists OpenAI /v1
+    and Anthropic for this cluster; Responses uses the same /v1 path as the China Token Plan preset. Plan keys are tp- or
+    ttp-. Do not mix with pay-as-you-go sk- keys on api.xiaomimimo.com.
+  capabilities:
+  - text
+  - tools
+  models:
+  - mimo-v2.6-pro
+  - mimo-v2.6-flash
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://token-plan-ams.xiaomimimo.com/v1/chat/completions
+        responses: https://token-plan-ams.xiaomimimo.com/v1/responses
+    anthropic:
+      base: https://token-plan-ams.xiaomimimo.com/anthropic
+  links:
+    platform: https://platform.xiaomimimo.com/
+  i18n:
+    zh:
+      name: 小米 MiMo（Token Plan 欧洲）
+      description: 小米 MiMo Token Plan 阿姆斯特丹集群，支持 OpenAI Chat / Responses 与 Anthropic。Key 为 tp- 或 ttp-。
+    en:
+      name: Xiaomi MiMo (Token Plan Europe)
+      description: Europe Token Plan endpoints for OpenAI Chat/Responses and Anthropic.
+  source: octafuse

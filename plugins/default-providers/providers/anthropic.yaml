@@ -1,0 +1,44 @@
+schemaVersion: '1.0'
+providers:
+- code: anthropic
+  vendorKey: anthropic
+  name: Anthropic
+  icon: sparkles
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: anthropic-messages
+  baseUrl: https://api.anthropic.com/v1
+  description: Root URL has no path suffix; the gateway appends `/v1/messages`. See Anthropic console docs.
+  capabilities:
+  - text
+  - tools
+  models:
+  - claude-fable-5-2
+  - claude-opus-5-6
+  - claude-sonnet-5-6
+  - claude-sonnet-5-5
+  - claude-haiku-5-5
+  - claude-opus-5-5
+  - claude-fable-5-1
+  - claude-fable-5
+  - claude-sonnet-5
+  - claude-opus-5
+  - claude-opus-4.8
+  - claude-opus-4.7
+  - claude-opus-4.6
+  - claude-sonnet-4.6
+  - claude-haiku-4.5
+  endpoints:
+    anthropic:
+      base: https://api.anthropic.com
+  links:
+    platform: https://console.anthropic.com/
+    api_keys: https://console.anthropic.com/settings/keys
+  i18n:
+    zh:
+      name: Anthropic
+      description: Anthropic 官方 Messages API 根地址。
+    en:
+      name: Anthropic
+      description: Anthropic’s official Messages API root.
+  source: octafuse

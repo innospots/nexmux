@@ -1,0 +1,155 @@
+schemaVersion: '1.0'
+providers:
+- code: moonshot
+  vendorKey: moonshot
+  name: Moonshot AI
+  icon: moon
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.moonshot.cn/v1
+  description: 'China-region Kimi pay-as-you-go on api.moonshot.cn: OpenAI chat + responses under /v1, Anthropic Messages
+    base https://api.moonshot.cn/anthropic. Do not mix with Kimi Code keys on api.kimi.com/coding.'
+  capabilities:
+  - text
+  - tools
+  models:
+  - kimi-k2.6
+  - kimi-k2.7-code
+  - kimi-k2.7-code-highspeed
+  - kimi-k3
+  - kimi-k3.1-pro
+  - kimi-k3.1-pro-highspeed
+  - kimi-k3.2-flash
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.moonshot.cn/v1/chat/completions
+        responses: https://api.moonshot.cn/v1/responses
+    anthropic:
+      base: https://api.moonshot.cn/anthropic
+  links:
+    platform: https://platform.moonshot.cn/
+    api_keys: https://platform.moonshot.cn/console/api-keys
+  i18n:
+    zh:
+      name: 月之暗面
+      description: 月之暗面中国区按量端点，支持 OpenAI Chat / Responses 与 Anthropic Messages。
+    en:
+      name: Moonshot AI
+      description: China-region pay-as-you-go endpoints for OpenAI Chat/Responses and Anthropic Messages.
+  source: octafuse
+- code: moonshot-2
+  vendorKey: moonshot
+  name: Moonshot AI (International)
+  icon: moon
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.moonshot.ai/v1
+  description: 'International Kimi open platform on api.moonshot.ai: OpenAI chat and Responses under /v1, Anthropic Messages
+    base https://api.moonshot.ai/anthropic. Do not mix with China api.moonshot.cn or Kimi Code keys on api.kimi.ai/coding.'
+  capabilities:
+  - text
+  - tools
+  models:
+  - kimi-k2.6
+  - kimi-k2.7-code
+  - kimi-k2.7-code-highspeed
+  - kimi-k3
+  - kimi-k3.1-pro
+  - kimi-k3.1-pro-highspeed
+  - kimi-k3.2-flash
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.moonshot.ai/v1/chat/completions
+        responses: https://api.moonshot.ai/v1/responses
+    anthropic:
+      base: https://api.moonshot.ai/anthropic
+  links:
+    platform: https://platform.kimi.ai/
+  i18n:
+    zh:
+      name: 月之暗面（国际）
+      description: 月之暗面国际站按量端点，支持 OpenAI Chat / Responses 与 Anthropic Messages。
+    en:
+      name: Moonshot AI (Intl)
+      description: International pay-as-you-go endpoints for OpenAI Chat/Responses and Anthropic Messages.
+  source: octafuse
+- code: moonshot-3
+  vendorKey: moonshot
+  name: Kimi Code (Coding API)
+  icon: moon
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.kimi.com/coding/v1
+  description: 'Kimi Code / Coding Plan on api.kimi.com/coding: OpenAI chat and Responses under /coding/v1, Anthropic Messages
+    base https://api.kimi.com/coding. Do not mix with pay-as-you-go keys on api.moonshot.cn or api.moonshot.ai.'
+  capabilities:
+  - text
+  - tools
+  models:
+  - kimi-k3.2-flash
+  - kimi-k3.1-pro
+  - kimi-k3.1-pro-highspeed
+  - kimi-k3
+  - k3-256k
+  - kimi-for-coding
+  - kimi-k2.7-code-highspeed
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.kimi.com/coding/v1/chat/completions
+        responses: https://api.kimi.com/coding/v1/responses
+    anthropic:
+      base: https://api.kimi.com/coding
+  links:
+    platform: https://www.kimi.com/code
+  i18n:
+    zh:
+      name: Kimi Code
+      description: Kimi Code 与 Coding Plan 中国站专用端点，支持 OpenAI Chat、Responses 与 Anthropic Messages。
+    en:
+      name: Kimi Code
+      description: China Kimi Code endpoints for OpenAI Chat, Responses, and Anthropic Messages.
+  source: octafuse
+- code: moonshot-4
+  vendorKey: moonshot
+  name: Kimi Code (Coding API International)
+  icon: moon
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.kimi.ai/coding/v1
+  description: 'Overseas Kimi Code on api.kimi.ai/coding: OpenAI chat and Responses under /coding/v1, Anthropic Messages base
+    https://api.kimi.ai/coding. Do not mix with the China coding host api.kimi.com or pay-as-you-go api.moonshot.ai.'
+  capabilities:
+  - text
+  - tools
+  models:
+  - kimi-k3.2-flash
+  - kimi-k3.1-pro
+  - kimi-k3.1-pro-highspeed
+  - kimi-k3
+  - k3-256k
+  - kimi-for-coding
+  - kimi-k2.7-code-highspeed
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.kimi.ai/coding/v1/chat/completions
+        responses: https://api.kimi.ai/coding/v1/responses
+    anthropic:
+      base: https://api.kimi.ai/coding
+  links:
+    platform: https://www.kimi.com/code
+  i18n:
+    zh:
+      name: Kimi Code（国际）
+      description: Kimi Code 海外站专用端点，支持 OpenAI Chat、Responses 与 Anthropic Messages。
+    en:
+      name: Kimi Code (Intl)
+      description: Overseas Kimi Code endpoints for OpenAI Chat, Responses, and Anthropic Messages.
+  source: octafuse

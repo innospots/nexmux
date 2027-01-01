@@ -1,0 +1,30 @@
+schemaVersion: '1.0'
+providers:
+- code: fireworks
+  vendorKey: fireworks
+  name: Fireworks AI
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.fireworks.ai/inference/v1
+  description: ''
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.fireworks.ai/inference/v1/chat/completions
+        embeddings: https://api.fireworks.ai/inference/v1/embeddings
+  links:
+    platform: https://app.fireworks.ai/
+  i18n:
+    zh:
+      name: Fireworks AI
+      description: Fireworks AI 的 OpenAI 兼容推理 API。
+    en:
+      name: Fireworks AI
+      description: Fireworks AI’s OpenAI-compatible inference API.
+  source: octafuse

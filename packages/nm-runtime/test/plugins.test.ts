@@ -276,4 +276,43 @@ describe('DistributedRateLimiter', () => {
     expect(limiter.degraded).toBe(false)
     expect(store.values.size).toBe(1)
   })
+
+  it('loads external YAML data files declared in manifest into plugin context', async () => {
+    const root = tempDir('nexmux-plugin-data-')
+    const dir = join(root, 'catalog-plugin')
+    mkdirSync(join(dir, 'providers'), { recursive: true })
+    writeFileSync(
+      join(dir, 'manifest.yaml'),
+      stringify({
+        schemaVersion: '1.0',
+        id: 'catalog-plugin',
+        name: 'Catalog Plugin',
+        version: '1.0.0',
+        kind: 'provider',
+        entry: './plugin.mjs',
+        data: { providers: './providers/*.yaml' }
+      })
+    )
+    writeFileSync(
+      join(dir, 'providers', 'a.yaml'),
+      stringify({ schemaVersion: '1.0', providers: [{ code: 'vendor-a', name: 'Vendor A', baseUrl: 'https://a.local/v1', protocol: 'openai-chat' }] })
+    )
+    writeFileSync(
+      join(dir, 'providers', 'b.yaml'),
+      stringify({ schemaVersion: '1.0', providers: [{ code: 'vendor-b', name: 'Vendor B', baseUrl: 'https://b.local/v1', protocol: 'gemini' }] })
+    )
+    writeFileSync(
+      join(dir, 'plugin.mjs'),
+      `export function providerTemplates(context) {
+  return (context.data.providers ?? []).flatMap((doc) => doc.providers ?? [])
+}
+`
+    )
+    const host = new PluginHost({ pluginsDir: root, verifyLock: false })
+    await host.load()
+    expect(host.providerTemplates()).toMatchObject([
+      { code: 'vendor-a', name: 'Vendor A', baseUrl: 'https://a.local/v1', pluginId: 'catalog-plugin' },
+      { code: 'vendor-b', name: 'Vendor B', protocol: 'gemini', pluginId: 'catalog-plugin' }
+    ])
+  })
 })

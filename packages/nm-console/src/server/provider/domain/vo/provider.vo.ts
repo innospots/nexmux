@@ -83,6 +83,11 @@ export interface ProviderTemplateVo {
   installed: boolean
   installedProviderCode?: string
   installedAvailable?: boolean
+  vendorKey?: string
+  endpoints?: Record<string, unknown>
+  links?: Record<string, unknown>
+  descriptionI18n?: Record<string, { name?: string; description?: string }>
+  source?: string
 }
 
 export interface ProviderTemplateListResult {

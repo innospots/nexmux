@@ -1,0 +1,158 @@
+schemaVersion: '1.0'
+providers:
+- code: google-gemini
+  vendorKey: google
+  name: Google Gemini (Generative Language API)
+  icon: globe
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://generativelanguage.googleapis.com/v1beta/openai
+  description: 'Developer API: native Gemini base includes `/v1beta/models` (`key=`). OpenAI compatibility is explicit chat
+    + embeddings under `/v1beta/openai` (Bearer). Image generation routes through native `gemini.base` (via Gemini passthrough
+    or the `gemini-image` OpenAI conversion adapter) to preserve full features. No openai.base, so responses, edits, and audio
+    are not implied. See ai.google.dev/gemini-api/docs/openai.'
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  models:
+  - gemini-helium
+  - gemini-4-neon
+  - gemini-4-hydrogen
+  - gemini-4-carbon
+  - gemini-3.8-flash
+  - gemini-3.7-flash
+  - gemini-3.6-flash
+  - gemini-3.1-pro-preview
+  - gemini-3-flash-preview
+  - gemini-3.5-flash
+  - gemini-3.5-flash-lite
+  - gemini-3.1-flash-lite
+  - gemini-2.5-flash-lite
+  - gemini-nano-banana-3
+  - gemini-nano-banana-2.1
+  - gemini-3.1-flash-image
+  - gemini-3.1-flash-lite-image
+  - gemini-3-pro-image
+  - gemini-embedding-2
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+        embeddings: https://generativelanguage.googleapis.com/v1beta/openai/embeddings
+    gemini:
+      base: https://generativelanguage.googleapis.com/v1beta/models
+  links:
+    platform: https://aistudio.google.com/
+    api_keys: https://aistudio.google.com/app/apikey
+  i18n:
+    zh:
+      name: Google Gemini
+      description: Gemini Developer API，支持原生 Gemini 与 OpenAI 兼容协议。
+    en:
+      name: Google Gemini
+      description: Gemini Developer API with native Gemini and OpenAI-compatible access.
+  source: octafuse
+- code: google-2
+  vendorKey: google
+  name: Google Vertex AI (Express Mode · API Key)
+  icon: globe
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: gemini
+  baseUrl: https://aiplatform.googleapis.com/v1/publishers/google
+  description: 'Vertex Express: base includes the full prefix `/v1/publishers/google/models` (use `.../v1beta1/publishers/google/models`
+    for v1beta1). API key via `key=`; no project/location/OAuth required. Express has no official OpenAI-compatible endpoint—use
+    the project-scoped Vertex preset for Chat Completions.'
+  capabilities:
+  - text
+  models:
+  - gemini-helium
+  - gemini-4-neon
+  - gemini-4-hydrogen
+  - gemini-4-carbon
+  - gemini-4-argon
+  - gemini-3.8-flash
+  - gemini-3.7-flash
+  - gemini-3.6-flash
+  - gemini-3.1-pro-preview
+  - gemini-3-flash-preview
+  - gemini-3.5-flash
+  - gemini-3.5-flash-lite
+  - gemini-3.1-flash-lite
+  - gemini-2.5-flash-lite
+  - gemini-nano-banana-3
+  - gemini-nano-banana-2.1
+  - gemini-3.1-flash-image
+  - gemini-3.1-flash-lite-image
+  - gemini-3-pro-image
+  - gemini-embedding-2
+  endpoints:
+    gemini:
+      base: https://aiplatform.googleapis.com/v1/publishers/google/models
+  links:
+    platform: https://console.cloud.google.com/vertex-ai
+  i18n:
+    zh:
+      name: Google Vertex AI（Express）
+      description: Vertex AI Express 模式的原生 Gemini 端点，使用 API Key 鉴权。
+    en:
+      name: Google Vertex AI (Express)
+      description: Native Gemini endpoint for Vertex AI Express mode with API key authentication.
+  source: octafuse
+- code: google-3
+  vendorKey: google
+  name: Google Vertex AI
+  icon: globe
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://aiplatform.googleapis.com/v1/projects/YOUR_PROJECT_ID/locations/global/endpoints/openapi
+  description: Replace YOUR_PROJECT_ID (and `global` if you need a regional endpoint). Official Vertex OpenAI Chat Completions
+    is `.../endpoints/openapi/chat/completions` (image gen uses chat `modalities`, not /images/generations). Native Gemini
+    uses project-scoped `.../publishers/google/models` with Bearer. Paste a GCP service account JSON as the API key; the gateway
+    exchanges it for an OAuth access token used by both protocols. A Vertex API key only works with Express / native Gemini
+    `?key=`, not this OpenAI
+  capabilities:
+  - text
+  - tools
+  models:
+  - gemini-helium
+  - gemini-4-neon
+  - gemini-4-hydrogen
+  - gemini-4-carbon
+  - gemini-4-argon
+  - gemini-3.8-flash
+  - gemini-3.7-flash
+  - gemini-3.6-flash
+  - gemini-3.1-pro-preview
+  - gemini-3-flash-preview
+  - gemini-3.5-flash
+  - gemini-3.5-flash-lite
+  - gemini-3.1-flash-lite
+  - gemini-2.5-flash-lite
+  - gemini-nano-banana-3
+  - gemini-nano-banana-2.1
+  - gemini-3.1-flash-image
+  - gemini-3.1-flash-lite-image
+  - gemini-3-pro-image
+  - gemini-embedding-2
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://aiplatform.googleapis.com/v1/projects/YOUR_PROJECT_ID/locations/global/endpoints/openapi/chat/completions
+    gemini:
+      base: https://aiplatform.googleapis.com/v1/projects/YOUR_PROJECT_ID/locations/global/publishers/google/models
+      auth: bearer
+  links:
+    platform: https://console.cloud.google.com/vertex-ai
+  i18n:
+    zh:
+      name: Google Vertex AI
+      description: 正式 Vertex：OpenAI Chat Completions 与原生 Gemini；导入后替换项目 ID，API Key 栏粘贴 GCP 服务账号 JSON。
+    en:
+      name: Google Vertex AI
+      description: 'Full Vertex: OpenAI Chat Completions plus native Gemini. Replace the project ID; paste a GCP service account
+        JSON as the API key.'
+  source: octafuse

@@ -1,0 +1,37 @@
+schemaVersion: '1.0'
+providers:
+- code: zenmux
+  vendorKey: zenmux
+  name: ZenMux
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://zenmux.ai/api/v1
+  description: 'ZenMux aggregation API: OpenAI-compatible root (/api/v1) + Anthropic Messages base (/api/anthropic) + Gemini
+    Vertex-compatible prefix (/api/vertex-ai/v1/publishers/google/models, Bearer). Pay As You Go and Builder Plan share the
+    same endpoints—billing differs by API key only. Use provider_model_name without the google/ slug prefix. See docs.zenmux.ai.'
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      base: https://zenmux.ai/api/v1
+    anthropic:
+      base: https://zenmux.ai/api/anthropic
+    gemini:
+      base: https://zenmux.ai/api/vertex-ai/v1/publishers/google/models
+      auth: bearer
+  links:
+    platform: https://zenmux.ai/
+    api_keys: https://zenmux.ai/platform
+    referral: https://zenmux.ai/invite/PNWNOJ
+  i18n:
+    zh:
+      name: ZenMux
+      description: ZenMux 聚合平台（OpenAI / Anthropic / Gemini；Pay As You Go 与 Builder 订阅共用端点，按 API Key 区分计费）。
+    en:
+      name: ZenMux
+      description: ZenMux aggregation API (OpenAI, Anthropic, Gemini); Pay As You Go and Builder Plan share endpoints and
+        differ by API key only.
+  source: octafuse

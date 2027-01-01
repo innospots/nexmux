@@ -60,6 +60,12 @@ export class RuntimeTelemetry {
   private readonly policyEvents: Counter<string>
   private readonly policyGauges: Gauge<string>
   private readonly circuitStateGauge: Gauge<string>
+  private readonly jobRuns: Counter<string>
+  private readonly jobLastSuccess: Gauge<string>
+  private readonly costReconciliationChecked: Gauge<string>
+  private readonly costReconciliationMismatches: Gauge<string>
+  private readonly quotaCounterRepairs: Gauge<string>
+  private readonly streamUsageMissing: Gauge<string>
 
   constructor() {
     this.requestsCounter = new Counter({
@@ -112,6 +118,38 @@ export class RuntimeTelemetry {
       labelNames: ['target'],
       registers: [this.registry]
     })
+    this.jobRuns = new Counter({
+      name: 'nexmux_job_runs_total',
+      help: 'Scheduled maintenance job runs by job and status',
+      labelNames: ['job', 'status'],
+      registers: [this.registry]
+    })
+    this.jobLastSuccess = new Gauge({
+      name: 'nexmux_job_last_success_timestamp_seconds',
+      help: 'Unix timestamp of the last successful scheduled job run',
+      labelNames: ['job'],
+      registers: [this.registry]
+    })
+    this.costReconciliationChecked = new Gauge({
+      name: 'nexmux_cost_reconciliation_checked',
+      help: 'Request logs checked by the last cost reconciliation run',
+      registers: [this.registry]
+    })
+    this.costReconciliationMismatches = new Gauge({
+      name: 'nexmux_cost_reconciliation_mismatches',
+      help: 'Cost mismatches found by the last cost reconciliation run',
+      registers: [this.registry]
+    })
+    this.quotaCounterRepairs = new Gauge({
+      name: 'nexmux_quota_counter_reconcile_repaired',
+      help: 'Quota counter rows repaired by the last reconcile run',
+      registers: [this.registry]
+    })
+    this.streamUsageMissing = new Gauge({
+      name: 'nexmux_stream_usage_missing',
+      help: 'Streaming requests missing usage in the last audit run',
+      registers: [this.registry]
+    })
   }
 
   /** Policy metrics sink publishing into Prometheus. */
@@ -129,6 +167,25 @@ export class RuntimeTelemetry {
   recordCircuitState(target: string, state: string): void {
     const code = state === 'CLOSED' ? 0 : state === 'OPEN' ? 1 : state === 'HALF_OPEN' ? 2 : 3
     this.circuitStateGauge.set({ target }, code)
+  }
+
+  /** Record a scheduled maintenance job run and its last result gauges. */
+  recordJobRun(
+    job: string,
+    status: 'success' | 'error',
+    details: {
+      costChecked?: number
+      costMismatches?: number
+      quotaRepairs?: number
+      streamUsageMissing?: number
+    } = {}
+  ): void {
+    this.jobRuns.inc({ job, status })
+    if (status === 'success') this.jobLastSuccess.set({ job }, Date.now() / 1000)
+    if (details.costChecked !== undefined) this.costReconciliationChecked.set(details.costChecked)
+    if (details.costMismatches !== undefined) this.costReconciliationMismatches.set(details.costMismatches)
+    if (details.quotaRepairs !== undefined) this.quotaCounterRepairs.set(details.quotaRepairs)
+    if (details.streamUsageMissing !== undefined) this.streamUsageMissing.set(details.streamUsageMissing)
   }
 
   record(event: GatewayTelemetryEvent): void {

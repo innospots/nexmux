@@ -1,0 +1,35 @@
+schemaVersion: '1.0'
+providers:
+- code: meituan
+  vendorKey: meituan
+  name: Meituan LongCat
+  icon: sparkles
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.longcat.chat/openai/v1
+  description: LongCat OpenAI chat and Responses under https://api.longcat.chat/openai/v1, plus Anthropic Messages at /anthropic.
+    Upstream model IDs such as LongCat-2.5-Preview. See longcat.chat platform docs.
+  capabilities:
+  - text
+  - tools
+  models:
+  - LongCat-2.5
+  - longcat-2.6-flash-preview
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.longcat.chat/openai/v1/chat/completions
+        responses: https://api.longcat.chat/openai/v1/responses
+    anthropic:
+      base: https://api.longcat.chat/anthropic
+  links:
+    platform: https://longcat.chat/
+  i18n:
+    zh:
+      name: 美团 LongCat
+      description: LongCat 开放平台，支持 OpenAI Chat / Responses 与 Anthropic Messages。
+    en:
+      name: Meituan LongCat
+      description: LongCat endpoints for OpenAI Chat/Responses and Anthropic Messages.
+  source: octafuse

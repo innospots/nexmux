@@ -1,0 +1,36 @@
+schemaVersion: '1.0'
+providers:
+- code: deepseek
+  vendorKey: deepseek
+  name: DeepSeek
+  icon: brain
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.deepseek.com
+  description: OpenAI chat (/chat/completions) and Responses (/responses) on https://api.deepseek.com. Anthropic Messages
+    base is https://api.deepseek.com/anthropic. Responses is stateless and does not accept previous_response_id.
+  capabilities:
+  - text
+  - tools
+  models:
+  - deepseek-v4.1-flash
+  - deepseek-v4-pro
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.deepseek.com/chat/completions
+        responses: https://api.deepseek.com/responses
+    anthropic:
+      base: https://api.deepseek.com/anthropic
+  links:
+    platform: https://platform.deepseek.com/
+    api_keys: https://platform.deepseek.com/api_keys
+  i18n:
+    zh:
+      name: DeepSeek
+      description: DeepSeek 官方开放平台，支持 OpenAI Chat / Responses 与 Anthropic Messages。
+    en:
+      name: DeepSeek
+      description: DeepSeek’s official platform with OpenAI Chat/Responses and Anthropic Messages.
+  source: octafuse

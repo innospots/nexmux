@@ -1,0 +1,34 @@
+schemaVersion: '1.0'
+providers:
+- code: sambanova
+  vendorKey: sambanova
+  name: SambaNova Cloud
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.sambanova.ai/v1
+  description: SambaCloud OpenAI chat/completions + responses, and Anthropic Messages (root appends /v1/messages). See docs.sambanova.ai.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.sambanova.ai/v1/chat/completions
+        responses: https://api.sambanova.ai/v1/responses
+        embeddings: https://api.sambanova.ai/v1/embeddings
+    anthropic:
+      base: https://api.sambanova.ai
+  links:
+    platform: https://cloud.sambanova.ai/
+    api_keys: https://cloud.sambanova.ai/apis
+  i18n:
+    zh:
+      name: SambaNova Cloud
+      description: SambaNova Cloud 推理 API，支持 OpenAI Chat / Responses 与 Anthropic Messages。
+    en:
+      name: SambaNova Cloud
+      description: SambaNova Cloud inference API with OpenAI Chat/Responses and Anthropic Messages.
+  source: octafuse

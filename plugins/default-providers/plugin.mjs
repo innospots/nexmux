@@ -1,114 +1,56 @@
-const TEMPLATES = [
-  {
-    code: 'openai',
-    name: 'OpenAI',
-    icon: 'zap',
-    category: 'vendor',
-    description: 'OpenAI official API (Responses & Chat Completions compatible).',
-    baseUrl: 'https://api.openai.com/v1',
-    protocol: 'openai-responses',
-    providerType: 'COMMERCIAL',
-    capabilities: ['text', 'image', 'tools', 'reasoning'],
-    models: ['gpt-4o', 'gpt-4o-mini', 'o4-mini']
-  },
-  {
-    code: 'anthropic',
-    name: 'Anthropic',
-    icon: 'sparkles',
-    category: 'vendor',
-    description: 'Anthropic Claude API.',
-    baseUrl: 'https://api.anthropic.com/v1',
-    protocol: 'anthropic-messages',
-    providerType: 'COMMERCIAL',
-    capabilities: ['text', 'image', 'tools', 'reasoning'],
-    models: ['claude-sonnet-4-0', 'claude-3-7-sonnet-latest']
-  },
-  {
-    code: 'deepseek',
-    name: 'DeepSeek',
-    icon: 'brain',
-    category: 'vendor',
-    description: 'DeepSeek OpenAI-compatible API.',
-    baseUrl: 'https://api.deepseek.com/v1',
-    protocol: 'openai-chat',
-    providerType: 'COMMERCIAL',
-    capabilities: ['text', 'tools', 'reasoning'],
-    models: ['deepseek-chat', 'deepseek-reasoner']
-  },
-  {
-    code: 'moonshot',
-    name: 'Moonshot',
-    icon: 'moon',
-    category: 'vendor',
-    description: 'Moonshot AI Kimi OpenAI-compatible API.',
-    baseUrl: 'https://api.moonshot.cn/v1',
-    protocol: 'openai-chat',
-    providerType: 'COMMERCIAL',
-    capabilities: ['text', 'tools', 'reasoning'],
-    models: ['moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k']
-  },
-  {
-    code: 'google-gemini',
-    name: 'Google Gemini',
-    icon: 'globe',
-    category: 'cloud',
-    description: 'Google Gemini OpenAI-compatible endpoint.',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    protocol: 'openai-chat',
-    providerType: 'COMMERCIAL',
-    capabilities: ['text', 'image', 'tools'],
-    models: ['gemini-2.0-flash', 'gemini-2.5-pro']
-  },
-  {
-    code: 'dashscope',
-    name: 'Aliyun DashScope',
-    icon: 'cloud',
-    category: 'cloud',
-    description: 'Aliyun Qwen OpenAI-compatible endpoint.',
-    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    protocol: 'openai-chat',
-    providerType: 'COMMERCIAL',
-    capabilities: ['text', 'tools', 'reasoning'],
-    models: ['qwen-max', 'qwen-plus', 'qwen-turbo']
-  },
-  {
-    code: 'ollama',
-    name: 'Ollama',
-    icon: 'terminal',
-    category: 'local',
-    description: 'Local Ollama OpenAI-compatible API.',
-    baseUrl: 'http://127.0.0.1:11434/v1',
-    protocol: 'openai-chat',
-    providerType: 'LOCAL',
-    capabilities: ['text', 'tools'],
-    models: ['llama3.1', 'qwen2.5', 'deepseek-r1']
-  },
-  {
-    code: 'openai-relay',
-    name: 'OpenAI 中转',
-    icon: 'share',
-    category: 'relay',
-    description: 'Generic OpenAI-compatible relay endpoint.',
-    baseUrl: 'https://relay.example.com/v1',
-    protocol: 'openai-chat',
-    providerType: 'RELAY',
-    capabilities: ['text', 'tools'],
-    models: ['gpt-4o-mini']
+/**
+ * Default providers plugin.
+ *
+ * Provider definitions live in external YAML files under ./providers/ and are
+ * loaded by the plugin host via manifest `data.providers`; this module only maps
+ * those documents to the standard ProviderTemplate shape.
+ */
+function providerEntries(context) {
+  const documents = Array.isArray(context?.data?.providers) ? context.data.providers : []
+  const entries = []
+  for (const document of documents) {
+    const list = Array.isArray(document?.providers)
+      ? document.providers
+      : document && typeof document === 'object'
+        ? [document]
+        : []
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue
+      if (typeof item.code !== 'string' || item.code === '') continue
+      if (typeof item.baseUrl !== 'string' || item.baseUrl === '') continue
+      if (typeof item.protocol !== 'string' || item.protocol === '') continue
+      entries.push(item)
+    }
   }
-]
+  return entries
+}
 
 export function providerTemplates(context) {
-  const region = context?.config?.region ?? 'global'
-  if (region === 'cn') {
-    return TEMPLATES.filter((template) => template.category !== 'vendor' || ['deepseek', 'moonshot', 'dashscope'].includes(template.code))
-  }
-  return TEMPLATES
+  return providerEntries(context).map((item) => ({
+    code: item.code,
+    name: item.name || item.code,
+    icon: item.icon || 'sparkles',
+    category: item.category || 'vendor',
+    description: item.description || '',
+    baseUrl: item.baseUrl,
+    protocol: item.protocol,
+    providerType: item.providerType || 'COMMERCIAL',
+    capabilities: Array.isArray(item.capabilities) && item.capabilities.length > 0 ? item.capabilities : ['text'],
+    models: Array.isArray(item.models) ? item.models : [],
+    ...(item.vendorKey ? { vendorKey: item.vendorKey } : {}),
+    ...(item.endpoints ? { endpoints: item.endpoints } : {}),
+    ...(item.links ? { links: item.links } : {}),
+    ...(item.i18n ? { i18n: item.i18n } : {}),
+    ...(item.source ? { source: item.source } : {})
+  }))
 }
 
 export function diagnostics(context) {
+  const entries = providerEntries(context)
   return {
     region: context?.config?.region ?? 'global',
-    templateCount: providerTemplates(context).length,
+    providerCount: entries.length,
+    files: Array.isArray(context?.data?.providers) ? context.data.providers.length : 0,
     hasSharedApiKey: typeof context?.secrets?.apiKey === 'string' && context.secrets.apiKey.length > 0
   }
 }

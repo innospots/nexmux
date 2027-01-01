@@ -1,0 +1,75 @@
+schemaVersion: '1.0'
+providers:
+- code: other
+  vendorKey: other
+  name: GreenPT
+  icon: sparkles
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.greenpt.ai/v1
+  description: OpenAI-compatible chat completions and embeddings through the default GreenPT EU endpoint.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.greenpt.ai/v1/chat/completions
+        embeddings: https://api.greenpt.ai/v1/embeddings
+  links:
+    platform: https://www.greenpt.com/api
+    api_keys: https://account.greenpt.ai/api/keys
+  i18n:
+    zh:
+      name: GreenPT
+      description: GreenPT 的默认欧盟端点，支持 OpenAI 兼容的对话和文本向量生成。
+    en:
+      name: GreenPT
+      description: OpenAI-compatible chat completions and embeddings through the default GreenPT EU endpoint.
+  source: octafuse
+- code: other-2
+  vendorKey: other
+  name: MartLLM
+  icon: sparkles
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.martllm.com/v1
+  description: 'MartLLM explicit OpenAI-compatible endpoints under https://api.martllm.com/v1: chat/completions, responses,
+    embeddings, images/generations, images/edits, audio/speech and audio/transcriptions, plus the Anthropic Messages root.
+    One prepaid key for models from many makers; model IDs use maker/model slugs such as deepseek/deepseek-v4-flash. Video
+    and music use MartLLM''s own job endpoints and are not covered by this template. See martllm.com/docs.'
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.martllm.com/v1/chat/completions
+        responses: https://api.martllm.com/v1/responses
+        embeddings: https://api.martllm.com/v1/embeddings
+        images.generations: https://api.martllm.com/v1/images/generations
+        images.edits: https://api.martllm.com/v1/images/edits
+        audio.speech: https://api.martllm.com/v1/audio/speech
+        audio.transcriptions: https://api.martllm.com/v1/audio/transcriptions
+    anthropic:
+      base: https://api.martllm.com
+  links:
+    platform: https://martllm.com/
+    api_keys: https://martllm.com/dashboard/keys
+    referral: https://martllm.com/?ref=48a8v5b
+  i18n:
+    zh:
+      name: MartLLM
+      description: MartLLM 的 OpenAI 兼容接口（https://api.martllm.com/v1）：对话、Responses、文本向量、图片生成与编辑、语音合成和语音转写，另有 Anthropic Messages
+        根地址。一个预付费密钥调用多家厂商的模型，模型 ID 采用 厂商/模型 格式，例如 deepseek/deepseek-v4-flash。视频和音乐走 MartLLM 自己的任务接口，本模板不包含。
+    en:
+      name: MartLLM
+      description: 'MartLLM explicit OpenAI-compatible endpoints under https://api.martllm.com/v1: chat/completions, responses,
+        embeddings, images/generations, images/edits, audio/speech and audio/transcriptions, plus the Anthropic Messages root.
+        One prepaid key for models from many makers; model IDs use maker/model slugs such as deepseek/deepseek-v4-flash. Video
+        and music use MartLLM''s own job endpoints and are not covered by this template. See martllm.com/docs.'
+  source: octafuse

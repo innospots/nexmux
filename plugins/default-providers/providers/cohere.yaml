@@ -1,0 +1,30 @@
+schemaVersion: '1.0'
+providers:
+- code: cohere
+  vendorKey: cohere
+  name: Cohere (OpenAI Compatibility)
+  icon: sparkles
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.cohere.ai/compatibility/v1
+  description: Uses the Cohere Compatibility API (OpenAI SDK migration path). See Cohere docs compatibility section.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.cohere.ai/compatibility/v1/chat/completions
+        embeddings: https://api.cohere.ai/compatibility/v1/embeddings
+  links:
+    platform: https://dashboard.cohere.com/
+  i18n:
+    zh:
+      name: Cohere
+      description: Cohere Compatibility API，可沿用 OpenAI SDK 接入。
+    en:
+      name: Cohere
+      description: Cohere’s Compatibility API for integrations using the OpenAI SDK.
+  source: octafuse

@@ -11,7 +11,14 @@ import { bootstrapNexmuxAdmin } from '../src/server/bootstrap.js'
 import { migrateNexmuxDatabase } from '../src/server/migrate.js'
 import type { UpstreamRequestOptions, UpstreamTransport, UpstreamTransportResponse } from '@nexmux/nm-runtime'
 import { NEXMUX_RUNTIME_PRINCIPAL, mintNexmuxServiceToken } from '../src/server/service-auth.js'
-import { runNexmuxAlertEvaluation, runNexmuxDetailCleanup, runNexmuxRollup } from '../src/server/jobs.js'
+import {
+  runNexmuxAlertEvaluation,
+  runNexmuxCostReconciliation,
+  runNexmuxDetailCleanup,
+  runNexmuxQuotaCounterReconcile,
+  runNexmuxRollup,
+  runNexmuxStreamUsageAudit
+} from '../src/server/jobs.js'
 
 process.env.COMLINO_MASTER_KEY ??= Buffer.alloc(32, 21).toString('base64')
 process.env.ADMIN_AUTH_KEY ??= Buffer.alloc(32, 22).toString('base64')
@@ -520,14 +527,37 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
 
   it('loads official function plugins, templates, tools and prometheus metrics', async () => {
     const adminHeaders = { authorization: `Bearer ${adminToken}` }
-    const templates = await http.inject({ method: 'GET', url: '/api/d/provider-templates', headers: adminHeaders })
+    const templates = await http.inject({ method: 'GET', url: '/api/d/provider-templates?pageSize=200', headers: adminHeaders })
     expect(templates.statusCode).toBe(200)
     const templateBody = unwrap<{ items: Array<{ code: string; installed: boolean }>; total: number; counts: { all: number } }>(templates)
-    expect(templateBody.total).toBe(8)
+    expect(templateBody.total).toBe(97)
     expect(templateBody.items.map((item) => item.code)).toContain('openai')
     expect(templateBody.items.map((item) => item.code)).toContain('deepseek')
     const templateDetail = await http.inject({ method: 'GET', url: '/api/d/provider-templates/openai', headers: adminHeaders })
-    expect(unwrap<{ code: string; baseUrl: string }>(templateDetail)).toMatchObject({ code: 'openai', baseUrl: 'https://api.openai.com/v1' })
+    expect(unwrap<{ code: string; baseUrl: string; source?: string }>(templateDetail)).toMatchObject({
+      code: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      source: 'octafuse'
+    })
+    const deepseekTemplate = await http.inject({ method: 'GET', url: '/api/d/provider-templates/deepseek', headers: adminHeaders })
+    const deepseek = unwrap<{
+      code: string
+      vendorKey?: string
+      protocol: string
+      endpoints?: Record<string, unknown>
+      links?: Record<string, unknown>
+      descriptionI18n?: Record<string, { name?: string }>
+      models: string[]
+    }>(deepseekTemplate)
+    expect(deepseek).toMatchObject({
+      code: 'deepseek',
+      vendorKey: 'deepseek',
+      protocol: 'openai-chat',
+      links: { platform: 'https://platform.deepseek.com/' }
+    })
+    expect(deepseek.endpoints).toBeTruthy()
+    expect(deepseek.descriptionI18n?.zh?.name).toBe('DeepSeek')
+    expect(deepseek.models).toEqual(expect.arrayContaining(['deepseek-v4.1-flash', 'deepseek-v4-pro']))
 
     const plugins = await http.inject({ method: 'GET', url: '/api/d/plugins', headers: adminHeaders })
     expect(plugins.statusCode).toBe(200)
@@ -535,7 +565,7 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
     expect(pluginBody.total).toBe(2)
     expect(pluginBody.items).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: 'default-providers', status: 'LOADED', providerTemplates: 8 }),
+        expect.objectContaining({ id: 'default-providers', status: 'LOADED', providerTemplates: 97 }),
         expect.objectContaining({ id: 'tools', status: 'LOADED', tools: 3 })
       ])
     )
@@ -575,8 +605,8 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
     expect(setupBody).toMatchObject({ status: 'CONFIGURED', config: { region: 'cn' }, secretKeys: ['apiKey'] })
     expect(JSON.stringify(setupBody)).not.toContain('sk-plugin-shared-secret')
 
-    const cnTemplates = await http.inject({ method: 'GET', url: '/api/d/provider-templates', headers: adminHeaders })
-    expect(unwrap<{ total: number }>(cnTemplates).total).toBe(6)
+    const cnTemplates = await http.inject({ method: 'GET', url: '/api/d/provider-templates?pageSize=200', headers: adminHeaders })
+    expect(unwrap<{ total: number }>(cnTemplates).total).toBe(97)
 
     const authorize = await http.inject({
       method: 'POST',
@@ -676,6 +706,19 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
     expect(evaluation.firing.length).toBeGreaterThanOrEqual(1)
     const events = await http.inject({ method: 'GET', url: '/api/d/alert-events', headers: adminHeaders })
     expect(unwrap<{ total: number }>(events).total).toBeGreaterThanOrEqual(1)
+
+    const costReconciliation = await runNexmuxCostReconciliation(app)
+    expect(costReconciliation.checked).toBeGreaterThanOrEqual(1)
+    const quotaReconcile = await runNexmuxQuotaCounterReconcile(app)
+    expect(quotaReconcile.checked).toBeGreaterThanOrEqual(0)
+    const usageAudit = await runNexmuxStreamUsageAudit(app)
+    expect(usageAudit.totalStreamRequests).toBeGreaterThanOrEqual(0)
+    const jobMetrics = await http.inject({ method: 'GET', url: '/metrics' })
+    expect(jobMetrics.statusCode).toBe(200)
+    expect(jobMetrics.body).toContain('nexmux_job_runs_total')
+    expect(jobMetrics.body).toContain('nexmux_cost_reconciliation_mismatches')
+    expect(jobMetrics.body).toContain('nexmux_quota_counter_reconcile_repaired')
+    expect(jobMetrics.body).toContain('nexmux_stream_usage_missing')
   })
 
   it('enforces multi-instance rate limits through nm_limit_counter', async () => {

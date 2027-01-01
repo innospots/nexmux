@@ -1,0 +1,31 @@
+schemaVersion: '1.0'
+providers:
+- code: novita
+  vendorKey: novita
+  name: Novita AI
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.novita.ai/openai/v1
+  description: ''
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.novita.ai/openai/v1/chat/completions
+        embeddings: https://api.novita.ai/openai/v1/embeddings
+  links:
+    platform: https://novita.ai/
+    api_keys: https://novita.ai/settings
+  i18n:
+    zh:
+      name: Novita AI
+      description: Novita 模型云的 OpenAI 兼容对话 API。
+    en:
+      name: Novita AI
+      description: Novita’s OpenAI-compatible chat API.
+  source: octafuse

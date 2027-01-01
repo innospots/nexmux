@@ -1,0 +1,64 @@
+schemaVersion: '1.0'
+providers:
+- code: openai
+  vendorKey: openai
+  name: OpenAI
+  icon: zap
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.openai.com/v1
+  description: ''
+  capabilities:
+  - text
+  - tools
+  models:
+  - gpt-6.3-astra
+  - gpt-6-astra
+  - gpt-6-sol
+  - gpt-6.1-sol
+  - gpt-6.1-terra
+  - gpt-6.2-astra
+  - gpt-6.2-sol
+  - gpt-6-luna
+  - gpt-5.2
+  - gpt-5.4
+  - gpt-5.4-mini
+  - gpt-5.4-nano
+  - gpt-5.5
+  - gpt-5.6
+  - gpt-5.6-sol
+  - gpt-5.6-terra
+  - gpt-5.6-luna
+  - gpt-5.5-pro
+  - gpt-5.4-pro
+  - gpt-5.2-pro
+  - gpt-image-2.6-flare
+  - gpt-image-2.6-sunburst
+  - gpt-image-2.5-flare
+  - gpt-image-2.5-sunburst
+  - gpt-image-2
+  - whisper-1
+  - gpt-4o-mini-transcribe
+  - gpt-4o-transcribe
+  - gpt-4o-transcribe-diarize
+  - gpt-realtime-whisper
+  - gpt-live-transcribe
+  - gpt-transcribe
+  - text-embedding-3-small
+  - text-embedding-3-large
+  - text-embedding-ada-002
+  endpoints:
+    openai:
+      base: https://api.openai.com/v1
+  links:
+    platform: https://platform.openai.com/
+    api_keys: https://platform.openai.com/api-keys
+  i18n:
+    zh:
+      name: OpenAI
+      description: OpenAI 官方 API 根地址，覆盖对话、图片等开放能力。
+    en:
+      name: OpenAI
+      description: OpenAI’s official API root for chat, images, and other supported capabilities.
+  source: octafuse

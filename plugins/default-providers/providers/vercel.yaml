@@ -1,0 +1,36 @@
+schemaVersion: '1.0'
+providers:
+- code: vercel
+  vendorKey: vercel
+  name: Vercel AI Gateway
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://ai-gateway.vercel.sh/v1
+  description: Vercel AI Gateway explicit OpenAI chat + responses under /v1, and Anthropic Messages (root appends /v1/messages).
+    No openai.base, so images and audio are not implied. Auth is the AI Gateway API key (or Vercel OIDC). Model IDs use provider/model
+    slugs. See vercel.com/docs/ai-gateway.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://ai-gateway.vercel.sh/v1/chat/completions
+        responses: https://ai-gateway.vercel.sh/v1/responses
+        embeddings: https://ai-gateway.vercel.sh/v1/embeddings
+    anthropic:
+      base: https://ai-gateway.vercel.sh
+  links:
+    platform: https://vercel.com/ai-gateway
+    api_keys: https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys
+  i18n:
+    zh:
+      name: Vercel AI Gateway
+      description: Vercel AI Gateway 聚合网关，支持 OpenAI 兼容协议与 Anthropic Messages。
+    en:
+      name: Vercel AI Gateway
+      description: Vercel AI Gateway with OpenAI-compatible and Anthropic Messages endpoints.
+  source: octafuse

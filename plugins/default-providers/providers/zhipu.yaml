@@ -1,0 +1,163 @@
+schemaVersion: '1.0'
+providers:
+- code: zhipu
+  vendorKey: zhipu
+  name: Zhipu GLM
+  icon: brain
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://open.bigmodel.cn/api/paas/v4
+  description: 'China-region Zhipu explicit endpoints: chat and images on /api/paas/v4, Responses at https://open.bigmodel.cn/api/v1/responses.
+    No openai.base, so edits and audio are not implied. Anthropic Messages base is https://open.bigmodel.cn/api/anthropic.
+    Coding Plan uses its own chat path and key.'
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  models:
+  - glm-5
+  - glm-5-turbo
+  - glm-5.1
+  - glm-5.2
+  - glm-5.3
+  - glm-5.4
+  - glm-5.3-flash
+  - glm-5.3-flashx
+  - glm-5.3-flashx-legal
+  - glm-5v-turbo
+  - glm-ocr
+  - glm-image
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://open.bigmodel.cn/api/paas/v4/chat/completions
+        responses: https://open.bigmodel.cn/api/v1/responses
+        images.generations: https://open.bigmodel.cn/api/paas/v4/images/generations
+        embeddings: https://open.bigmodel.cn/api/paas/v4/embeddings
+    anthropic:
+      base: https://open.bigmodel.cn/api/anthropic
+  links:
+    platform: https://open.bigmodel.cn/
+    api_keys: https://open.bigmodel.cn/usercenter/apikeys
+  i18n:
+    zh:
+      name: 智谱 GLM
+      description: 智谱中国区标准 API，支持 OpenAI Chat、Responses、Anthropic Messages，以及 GLM 图片生成。
+    en:
+      name: Zhipu GLM
+      description: China-region API for OpenAI Chat, Responses, Anthropic Messages, and GLM image generation.
+  source: octafuse
+- code: zhipu-2
+  vendorKey: zhipu
+  name: Zhipu GLM (Coding Plan)
+  icon: brain
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://open.bigmodel.cn/api/coding/paas/v4
+  description: 'GLM Coding Plan: OpenAI chat on /api/coding/paas/v4, Responses on https://open.bigmodel.cn/api/v1/responses,
+    Anthropic base https://open.bigmodel.cn/api/anthropic. Use the Coding Plan key. Do not mix with the general /api/paas/v4
+    chat path.'
+  capabilities:
+  - text
+  - tools
+  models:
+  - glm-5.4
+  - glm-5.3
+  - glm-5.3-flash
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://open.bigmodel.cn/api/coding/paas/v4/chat/completions
+        responses: https://open.bigmodel.cn/api/v1/responses
+    anthropic:
+      base: https://open.bigmodel.cn/api/anthropic
+  links:
+    platform: https://open.bigmodel.cn/
+    api_keys: https://open.bigmodel.cn/usercenter/apikeys
+  i18n:
+    zh:
+      name: 智谱 GLM（Coding Plan）
+      description: 智谱 Coding Plan 专用端点，支持 OpenAI Chat / Responses 与 Anthropic Messages。
+    en:
+      name: Zhipu GLM (Coding Plan)
+      description: Coding Plan endpoints for OpenAI Chat/Responses and Anthropic Messages.
+  source: octafuse
+- code: zhipu-3
+  vendorKey: zhipu
+  name: Z.AI GLM (International)
+  icon: brain
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.z.ai/api/paas/v4
+  description: 'Z.AI international explicit endpoints: chat and images/generations (glm-image) on /api/paas/v4. No openai.base,
+    so responses, edits, and audio are not implied. China-region users should use the Zhipu GLM template (open.bigmodel.cn)
+    instead.'
+  capabilities:
+  - text
+  - tools
+  models:
+  - glm-5
+  - glm-5-turbo
+  - glm-5.1
+  - glm-5.2
+  - glm-5.3
+  - glm-5.4
+  - glm-5.3-flash
+  - glm-5.3-flashx
+  - glm-5.3-flashx-legal
+  - glm-5v-turbo
+  - glm-ocr
+  - glm-image
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.z.ai/api/paas/v4/chat/completions
+        images.generations: https://api.z.ai/api/paas/v4/images/generations
+  links:
+    platform: https://z.ai/
+  i18n:
+    zh:
+      name: Z.AI GLM（国际）
+      description: Z.AI 国际站标准 API，支持对话与 GLM 图片生成。
+    en:
+      name: Z.AI GLM (Intl)
+      description: International standard API for chat and GLM image generation.
+  source: octafuse
+- code: zhipu-4
+  vendorKey: zhipu
+  name: Z.AI GLM (Coding Plan)
+  icon: brain
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.z.ai/api/coding/paas/v4
+  description: 'GLM Coding Plan on api.z.ai: OpenAI chat stays on /api/coding/paas/v4, Responses is https://api.z.ai/api/v1/responses,
+    and Anthropic base is https://api.z.ai/api/anthropic. Do not mix with the general /api/paas/v4 path or plan quota will
+    not apply.'
+  capabilities:
+  - text
+  - tools
+  models:
+  - glm-5.4
+  - glm-5.3
+  - glm-5.3-flash
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.z.ai/api/coding/paas/v4/chat/completions
+        responses: https://api.z.ai/api/v1/responses
+    anthropic:
+      base: https://api.z.ai/api/anthropic
+  links:
+    platform: https://z.ai/
+  i18n:
+    zh:
+      name: Z.AI GLM（Coding Plan）
+      description: Z.AI 国际站 Coding Plan 端点。对话走专用地址，另支持 Responses 与 Anthropic Messages。
+    en:
+      name: Z.AI GLM (Coding Plan)
+      description: International Coding Plan endpoints for chat, Responses, and Anthropic Messages.
+  source: octafuse

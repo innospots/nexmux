@@ -1,0 +1,38 @@
+schemaVersion: '1.0'
+providers:
+- code: wangsu
+  vendorKey: wangsu
+  name: Wangsu AI Gateway
+  icon: sparkles
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.edgecloudapp.com/v2/llm/openai
+  description: New unified Wangsu gateway (https://www.wangsu.com/document/ai/migration-guide). OpenAI base https://api.edgecloudapp.com/v2/llm/openai
+    derives chat, responses, images, audio, and embeddings. Anthropic Messages is the full URL https://api.edgecloudapp.com/v2/llm/anthropic/messages
+    (the path has no /v1). Gemini base includes /v1beta/models and uses Bearer, matching the sk- token from 令牌管理. v1 URLs
+    on aigateway.edgecloudapp.com are scheduled to stop on 2026-12-31.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      base: https://api.edgecloudapp.com/v2/llm/openai
+    anthropic:
+      endpoints:
+        messages: https://api.edgecloudapp.com/v2/llm/anthropic/messages
+    gemini:
+      base: https://api.edgecloudapp.com/v2/llm/gemini/v1beta/models
+      auth: bearer
+  links:
+    platform: https://www.wangsu.com/document/ai/aigateway-quick-start1
+  i18n:
+    zh:
+      name: 网宿 AI 网关
+      description: 网宿新版统一网关。OpenAI、Anthropic、Gemini 都挂在 https://api.edgecloudapp.com/v2/llm 下。令牌在「令牌管理」创建，值为 sk- 开头，Gemini
+        使用 Bearer。
+    en:
+      name: Wangsu AI Gateway
+      description: Wangsu’s unified gateway. OpenAI, Anthropic, and Gemini all sit under https://api.edgecloudapp.com/v2/llm.
+        Create an sk- token in Token Management; Gemini uses Bearer.
+  source: octafuse

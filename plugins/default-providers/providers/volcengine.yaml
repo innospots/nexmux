@@ -1,0 +1,228 @@
+schemaVersion: '1.0'
+providers:
+- code: volcengine
+  vendorKey: volcengine
+  name: Volcengine Ark
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://ark.cn-beijing.volces.com/api/v3
+  description: 'OpenAI chat and responses stay on openai.endpoints (no openai.base, so images/edits and audio are not derived).
+    Anthropic Messages uses https://ark.cn-beijing.volces.com/api/compatible. Seedream uses volcengine.base: native passthrough
+    and the volcengine-image adapter both call /images/generations. Coding/Agent Plan templates use separate paths—do not
+    mix.'
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  models:
+  - doubao-seed-2-0-mini-260428
+  - doubao-seed-2-0-lite-260428
+  - doubao-seed-2-1-pro-260628
+  - doubao-seed-2-1-pro-260915
+  - doubao-seed-2-1-lite-260915
+  - doubao-seed-2-1-turbo-260628
+  - doubao-seed-2-2-turbo-261215
+  - coze-2-2-turbo-261215
+  - doubao-seed-evolving
+  - doubao-seedream-5-5
+  - doubao-seedream-5-0-flash
+  - doubao-seedream-5-0-pro
+  - glm-5.4
+  - glm-5.3-flash
+  - glm-5.2
+  - kimi-k3.2-flash
+  - kimi-k3.1-pro
+  - deepseek-v4.1-flash
+  - deepseek-v4.1-flash
+  - deepseek-v4.1-flash
+  - deepseek-v4-pro
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://ark.cn-beijing.volces.com/api/v3/chat/completions
+        responses: https://ark.cn-beijing.volces.com/api/v3/responses
+        embeddings: https://ark.cn-beijing.volces.com/api/v3/embeddings
+    anthropic:
+      base: https://ark.cn-beijing.volces.com/api/compatible
+    volcengine:
+      base: https://ark.cn-beijing.volces.com/api/v3
+  links:
+    platform: https://console.volcengine.com/ark/
+    api_keys: https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey
+  i18n:
+    zh:
+      name: 火山方舟
+      description: 火山方舟标准按量端点，提供 OpenAI Chat / Responses、Anthropic Messages，以及 Seedream 图片生成。
+    en:
+      name: Volcengine Ark
+      description: Standard pay-as-you-go Ark endpoints for OpenAI Chat/Responses, Anthropic Messages, and Seedream image
+        generation.
+  source: octafuse
+- code: volcengine-2
+  vendorKey: volcengine
+  name: Volcengine Ark (Coding Plan)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://ark.cn-beijing.volces.com/api/coding/v3
+  description: Coding Plan–only endpoints (/api/coding…). OpenAI Chat and Responses share /api/coding/v3; Anthropic Messages
+    uses /api/coding. Do not mix with the standard /api/v3 base URL or plan quota will not apply. See Volcengine official
+    docs.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions
+        responses: https://ark.cn-beijing.volces.com/api/coding/v3/responses
+    anthropic:
+      base: https://ark.cn-beijing.volces.com/api/coding
+  links:
+    platform: https://console.volcengine.com/ark/
+    api_keys: https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey
+  i18n:
+    zh:
+      name: 火山方舟（Coding Plan）
+      description: 火山方舟 Coding Plan 专用端点，支持 OpenAI Chat、Responses 与 Anthropic Messages。
+    en:
+      name: Volcengine Ark (Coding Plan)
+      description: Coding Plan endpoints for OpenAI Chat, Responses, and Anthropic Messages.
+  source: octafuse
+- code: volcengine-3
+  vendorKey: volcengine
+  name: Volcengine Ark (Agent Plan)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://ark.cn-beijing.volces.com/api/plan/v3
+  description: Agent Plan–only endpoints (/api/plan…). OpenAI Chat and Responses share /api/plan/v3; Anthropic Messages uses
+    /api/plan. Do not mix with the standard /api/v3 base URL or plan quota will not apply. See Volcengine official docs.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions
+        responses: https://ark.cn-beijing.volces.com/api/plan/v3/responses
+    anthropic:
+      base: https://ark.cn-beijing.volces.com/api/plan
+  links:
+    platform: https://console.volcengine.com/ark/
+    api_keys: https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey
+  i18n:
+    zh:
+      name: 火山方舟（Agent Plan）
+      description: 火山方舟 Agent Plan 专用端点，支持 OpenAI Chat、Responses 与 Anthropic Messages。
+    en:
+      name: Volcengine Ark (Agent Plan)
+      description: Agent Plan endpoints for OpenAI Chat, Responses, and Anthropic Messages.
+  source: octafuse
+- code: volcengine-4
+  vendorKey: volcengine
+  name: BytePlus ModelArk
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://ark.ap-southeast.bytepluses.com/api/v3
+  description: BytePlus ModelArk (Volcengine international, ap-southeast). OpenAI chat and responses stay on openai.endpoints
+    (no openai.base). Anthropic Messages uses https://ark.ap-southeast.bytepluses.com/api/compatible. Seedream uses volcengine.base
+    for native passthrough and the volcengine-image adapter. Do not mix with China-region ark.cn-beijing.volces.com.
+  capabilities:
+  - text
+  - tools
+  models:
+  - doubao-seed-2-0-mini-260428
+  - doubao-seed-2-0-lite-260428
+  - doubao-seed-2-1-turbo-260628
+  - doubao-seedream-5-5
+  - doubao-seedream-5-0-flash
+  - doubao-seedream-5-0-pro
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://ark.ap-southeast.bytepluses.com/api/v3/chat/completions
+        responses: https://ark.ap-southeast.bytepluses.com/api/v3/responses
+    anthropic:
+      base: https://ark.ap-southeast.bytepluses.com/api/compatible
+    volcengine:
+      base: https://ark.ap-southeast.bytepluses.com/api/v3
+  links:
+    platform: https://console.byteplus.com/ark/
+    api_keys: https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey
+  i18n:
+    zh:
+      name: BytePlus ModelArk
+      description: 火山方舟国际站（BytePlus）按量端点，提供 OpenAI Chat / Responses、Anthropic Messages，以及图片生成。
+    en:
+      name: BytePlus ModelArk
+      description: International Volcengine ModelArk endpoints for OpenAI Chat/Responses, Anthropic Messages, and image generation.
+  source: octafuse
+- code: volcengine-5
+  vendorKey: volcengine
+  name: BytePlus ModelArk (Coding Plan)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://ark.ap-southeast.bytepluses.com/api/coding/v3
+  description: BytePlus ModelArk Coding Plan–only endpoints (/api/coding…). OpenAI Chat and Responses share /api/coding/v3;
+    Anthropic Messages uses /api/coding. Do not mix with the standard /api/v3 path or plan quota will not apply.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://ark.ap-southeast.bytepluses.com/api/coding/v3/chat/completions
+        responses: https://ark.ap-southeast.bytepluses.com/api/coding/v3/responses
+    anthropic:
+      base: https://ark.ap-southeast.bytepluses.com/api/coding
+  links:
+    platform: https://console.byteplus.com/ark/
+    api_keys: https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey
+  i18n:
+    zh:
+      name: BytePlus ModelArk（Coding Plan）
+      description: BytePlus ModelArk Coding Plan 专用端点，支持 OpenAI Chat、Responses 与 Anthropic Messages。
+    en:
+      name: BytePlus ModelArk (Coding Plan)
+      description: Coding Plan endpoints for OpenAI Chat, Responses, and Anthropic Messages.
+  source: octafuse
+- code: volcengine-6
+  vendorKey: volcengine
+  name: BytePlus ModelArk (Agent Plan)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://ark.ap-southeast.bytepluses.com/api/plan/v3
+  description: BytePlus ModelArk Agent Plan–only endpoints (/api/plan…). OpenAI Chat and Responses share /api/plan/v3; Anthropic
+    Messages uses /api/plan. Use the Agent Plan key. Do not mix with /api/v3 or Coding Plan /api/coding.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://ark.ap-southeast.bytepluses.com/api/plan/v3/chat/completions
+        responses: https://ark.ap-southeast.bytepluses.com/api/plan/v3/responses
+    anthropic:
+      base: https://ark.ap-southeast.bytepluses.com/api/plan
+  links:
+    platform: https://console.byteplus.com/ark/
+    api_keys: https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey
+  i18n:
+    zh:
+      name: BytePlus ModelArk（Agent Plan）
+      description: BytePlus ModelArk Agent Plan 专用端点，支持 OpenAI Chat、Responses 与 Anthropic Messages。
+    en:
+      name: BytePlus ModelArk (Agent Plan)
+      description: Agent Plan endpoints for OpenAI Chat, Responses, and Anthropic Messages.
+  source: octafuse

@@ -1,0 +1,36 @@
+schemaVersion: '1.0'
+providers:
+- code: antling
+  vendorKey: antling
+  name: Ant Ling
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.ant-ling.com/v1
+  description: 'Ant Ling pay-as-you-go: OpenAI Chat Completions under https://api.ant-ling.com/v1, Anthropic Messages at https://api.ant-ling.com/anthropic/v1/messages.
+    Upstream model ids are case-sensitive, for example Ling-3.3-flash.'
+  capabilities:
+  - text
+  - tools
+  models:
+  - ling-3.3-flash
+  - ling-3.2-flash
+  - ling-3.2-air
+  - ling-3.1-flash
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.ant-ling.com/v1/chat/completions
+    anthropic:
+      base: https://api.ant-ling.com/anthropic
+  links:
+    platform: https://developer.ant-ling.com/
+  i18n:
+    zh:
+      name: 蚂蚁百灵
+      description: 蚂蚁百灵按量端点，支持 OpenAI Chat 与 Anthropic Messages。
+    en:
+      name: Ant Ling
+      description: Ant Ling pay-as-you-go endpoints for OpenAI Chat and Anthropic Messages.
+  source: octafuse

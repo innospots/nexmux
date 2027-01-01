@@ -1,0 +1,30 @@
+schemaVersion: '1.0'
+providers:
+- code: azure
+  vendorKey: azure
+  name: Azure OpenAI
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://YOUR_RESOURCE_NAME.openai.azure.com/openai/v1
+  description: Replace YOUR_RESOURCE_NAME. OpenAI v1 base is https://YOUR_RESOURCE_NAME.openai.azure.com/openai/v1. Foundry
+    may show the same path on https://YOUR_RESOURCE_NAME.services.ai.azure.com/openai/v1; either host is valid. Put the deployment
+    name in the model field. The v1 route does not use api-version.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      base: https://YOUR_RESOURCE_NAME.openai.azure.com/openai/v1
+  links:
+    platform: https://ai.azure.com/
+  i18n:
+    zh:
+      name: Azure OpenAI
+      description: Azure OpenAI 的 OpenAI v1 地址。导入后替换资源名。Foundry 控制台给出的 *.services.ai.azure.com/openai/v1 同样可用。
+    en:
+      name: Azure OpenAI
+      description: Azure OpenAI v1 base URL. Replace the resource name after import. The Foundry host *.services.ai.azure.com/openai/v1
+        is the same template.
+  source: octafuse

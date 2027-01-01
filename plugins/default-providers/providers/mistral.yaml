@@ -1,0 +1,36 @@
+schemaVersion: '1.0'
+providers:
+- code: mistral
+  vendorKey: mistral
+  name: Mistral AI
+  icon: wind
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.mistral.ai/v1
+  description: ''
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  models:
+  - mistral-5-flash
+  - mistral-5-flash
+  - mistral-5-nano
+  - mistral-5-nano
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.mistral.ai/v1/chat/completions
+        embeddings: https://api.mistral.ai/v1/embeddings
+  links:
+    platform: https://console.mistral.ai/
+    api_keys: https://console.mistral.ai/api-keys
+  i18n:
+    zh:
+      name: Mistral AI
+      description: Mistral 官方 OpenAI 兼容对话 API。
+    en:
+      name: Mistral AI
+      description: Mistral’s official OpenAI-compatible chat API.
+  source: octafuse

@@ -1,8 +1,8 @@
 import { Decimal } from 'decimal.js'
 import { InMemoryPolicyMetrics, type PolicyMetricsSink } from './types.js'
+import { quotaCounterKey } from '@nexmux/nm-core'
 import {
   QuotaService,
-  periodWindow,
   type QuotaDecision,
   type QuotaMetric,
   type QuotaRule,
@@ -19,15 +19,6 @@ export interface DistributedQuotaOptions {
   recoveryMs?: number
   now?: () => Date
 }
-
-const PERIOD_WINDOW_MS: Record<string, number> = {
-  minute: 60_000,
-  hour: 3_600_000,
-  day: 86_400_000,
-  week: 7 * 86_400_000,
-  month: 30 * 86_400_000
-}
-const TOTAL_WINDOW_MS = 10 * 365 * 86_400_000
 
 /** Multi-instance quota evaluator backed by nm_limit_counter with local fallback. */
 export class DistributedQuotaService {
@@ -146,12 +137,14 @@ export class DistributedQuotaService {
   }
 
   private counterKey(clientId: string, rule: QuotaRule, at: Date): { key: string; windowMs: number } {
-    const total = rule.quotaType === 'TOTAL'
-    const bucket = total ? 'total' : periodWindow(rule.cycle ?? 'day', at)
-    const windowMs = total ? TOTAL_WINDOW_MS : (PERIOD_WINDOW_MS[rule.cycle ?? 'day'] ?? PERIOD_WINDOW_MS.day!)
-    return {
-      key: `quota:${rule.quotaRuleId}:${clientId}:${rule.metric}:${bucket}`,
-      windowMs
-    }
+    const window = quotaCounterKey({
+      ruleId: rule.quotaRuleId,
+      clientId,
+      metric: rule.metric,
+      quotaType: rule.quotaType,
+      cycle: rule.cycle,
+      at
+    })
+    return { key: window.key, windowMs: window.windowMs }
   }
 }

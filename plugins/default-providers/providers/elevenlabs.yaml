@@ -1,0 +1,44 @@
+schemaVersion: '1.0'
+providers:
+- code: elevenlabs
+  vendorKey: elevenlabs
+  name: ElevenLabs
+  icon: audio-lines
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.elevenlabs.io/v1
+  description: 'ElevenLabs on api.elevenlabs.io: native file transcription (Scribe, POST /v1/speech-to-text) and text-to-speech
+    (POST /v1/text-to-speech/{voice_id}) on elevenlabs.base. No openai.base, so OpenAI Audio is served through the elevenlabs-tts
+    and elevenlabs-asr-file adapters. EU data residency uses api.eu.residency.elevenlabs.io.'
+  capabilities:
+  - text
+  models:
+  - elevenlabs-v4
+  - elevenlabs-v4-turbo
+  - elevenlabs-v3
+  - elevenlabs-v3-conversational
+  - elevenlabs-multilingual-v2
+  - elevenlabs-flash-v2.5
+  - elevenlabs-flash-v2
+  - elevenlabs-turbo-v2.5
+  - elevenlabs-scribe-v3
+  - elevenlabs-scribe-v2
+  - elevenlabs-scribe-v2-medical
+  - elevenlabs-scribe-v3-live
+  - elevenlabs-scribe-v2-realtime
+  endpoints:
+    elevenlabs:
+      base: https://api.elevenlabs.io/v1
+  links:
+    platform: https://elevenlabs.io/app
+    api_keys: https://elevenlabs.io/app/developers/api-keys
+  i18n:
+    zh:
+      name: ElevenLabs
+      description: ElevenLabs 官方 API，支持原生文件转写（Scribe）与文本转语音，并可通过适配器提供 OpenAI 兼容的 /v1/audio/* 入口。
+    en:
+      name: ElevenLabs
+      description: ElevenLabs official API with native file transcription (Scribe) and text-to-speech, plus OpenAI-compatible
+        /v1/audio/* through adapters.
+  source: octafuse

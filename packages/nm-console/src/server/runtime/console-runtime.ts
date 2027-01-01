@@ -47,6 +47,11 @@ export interface RuntimeProviderTemplateSeed {
   providerType?: string
   capabilities?: string[]
   models?: string[]
+  vendorKey?: string
+  endpoints?: Record<string, unknown>
+  links?: Record<string, unknown>
+  i18n?: Record<string, { name?: string; description?: string }>
+  source?: string
   pluginId?: string
 }
 

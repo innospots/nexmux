@@ -7,7 +7,7 @@
 | 关联 | [整体架构](./01-overall-architecture.md) · [模块与包结构](./03-module-and-package-structure.md) · [接口设计](./04-api-and-interface-design.md) · [数据模型](./02-data-model-and-entity-design.md) · [模型调用](./09-model-invocation-design.md) · [监控体系](./06-monitoring-design.md) · [开发规范](./12-development-standards.md) |
 
 
-> **实现状态（2027-01-01）**：函数式插件宿主 `PluginHost` 已落地于 `packages/nm-runtime/src/plugins/`：支持 `manifest.yaml`（id/name/version/kind/entry/capabilities/configSchema/setupSchema/auth）校验、标准 JSON Schema 子集校验与 secret 字段分离、`plugins/plugins.lock.yaml` 摘要校验、`setup` / `authorize`（API Key + OAuth2 token exchange）/ `diagnostics` 标准函数、工具注册/调用与供应商模板注册；官方插件 `plugins/default-providers`（8 个供应商模板）与 `plugins/tools`（`current_time` / `json_format` / `text_stats`）已通过 lock 校验加载；插件配置与密文持久化到 `nm_plugin_instance`。管理端点见 [04](./04-api-and-interface-design.md)，工具目录无插件时为空。
+> **实现状态（2027-01-01）**：函数式插件宿主 `PluginHost` 已落地于 `packages/nm-runtime/src/plugins/`：支持 `manifest.yaml`（id/name/version/kind/entry/capabilities/configSchema/setupSchema/auth）校验、标准 JSON Schema 子集校验与 secret 字段分离、`plugins/plugins.lock.yaml` 摘要校验、`setup` / `authorize`（API Key + OAuth2 token exchange）/ `diagnostics` 标准函数、工具注册/调用与供应商模板注册；官方插件 `plugins/default-providers`（8 个供应商模板）与 `plugins/tools`（`current_time` / `json_format` / `text_stats`）已通过 lock 校验加载；插件配置与密文持久化到 `nm_plugin_instance`。`plugins/default-providers` 的供应商模板改为独立外部 YAML 目录（`providers/*.yaml`，schemaVersion/providers 结构，47 文件 97 个供应商，含 endpoints/links/i18n/models 等字段），通过 manifest `data.providers` 由宿主 PluginHost 通用加载注入 `context.data`，插件代码仅做映射，新增/修改供应商无需改插件代码（更新 `pnpm plugins:lock` 即可）。管理端点见 [04](./04-api-and-interface-design.md)，工具目录无插件时为空。
 
 
 ## 1. 目标与分层原则

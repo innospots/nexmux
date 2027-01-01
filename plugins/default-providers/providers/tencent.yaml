@@ -1,0 +1,233 @@
+schemaVersion: '1.0'
+providers:
+- code: tencent
+  vendorKey: tencent
+  name: Tencent Hunyuan
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://tokenhub.tencentmaas.com/v1
+  description: 'TokenHub Guangzhou pay-as-you-go on tokenhub.tencentmaas.com: OpenAI chat, responses, and embeddings, plus
+    Anthropic Messages at /v1/messages. No openai.base, so images and audio are not derived. Do not mix with Token Plan sk-tp-*
+    keys on /plan, the Singapore host tokenhub-intl.tencentmaas.com, or legacy api.hunyuan.cloud.tencent.com.'
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  models:
+  - hy4.1-flash
+  - hy4
+  - hy3
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://tokenhub.tencentmaas.com/v1/chat/completions
+        responses: https://tokenhub.tencentmaas.com/v1/responses
+        embeddings: https://tokenhub.tencentmaas.com/v1/embeddings
+    anthropic:
+      base: https://tokenhub.tencentmaas.com
+  links:
+    platform: https://console.cloud.tencent.com/tokenhub
+    api_keys: https://console.cloud.tencent.com/tokenhub/apikey
+  i18n:
+    zh:
+      name: 腾讯云 TokenHub
+      description: 腾讯云 TokenHub 广州按量入口，支持 OpenAI Chat、Responses、Embeddings 与 Anthropic Messages。不要和 Token Plan 的 sk-tp- Key
+        或 /plan 地址混用。
+    en:
+      name: Tencent TokenHub
+      description: TokenHub Guangzhou pay-as-you-go endpoints for OpenAI Chat, Responses, Embeddings, and Anthropic Messages.
+  source: octafuse
+- code: tencent-2
+  vendorKey: tencent
+  name: Tencent TokenHub (Hy Token Plan)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://tokenhub.tencentmaas.com/plan/v3
+  description: Token Plan personal endpoints on tokenhub.tencentmaas.com. The general plan and Hy Token Plan share /plan/v3
+    (chat, responses), /plan/anthropic, and one sk-tp-* key. Hy plan models are hy4, hy4-preview, and hy3. Do not mix with
+    pay-as-you-go /v1 keys, the Singapore host tokenhub-intl.tencentmaas.com, or legacy api.lkeap.cloud.tencent.com.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://tokenhub.tencentmaas.com/plan/v3/chat/completions
+        responses: https://tokenhub.tencentmaas.com/plan/v3/responses
+    anthropic:
+      base: https://tokenhub.tencentmaas.com/plan/anthropic
+  links:
+    platform: https://console.cloud.tencent.com/tokenhub
+  i18n:
+    zh:
+      name: 腾讯云 TokenHub（Token Plan）
+      description: 腾讯云 TokenHub 个人版 Token Plan。通用套餐与 Hy 套餐共用 /plan 地址和一把 sk-tp- Key，支持 OpenAI Chat、Responses 与 Anthropic Messages。
+    en:
+      name: Tencent TokenHub (Token Plan)
+      description: TokenHub personal Token Plan. The general plan and Hy plan share the /plan endpoints and one sk-tp-* key.
+  source: octafuse
+- code: tencent-3
+  vendorKey: tencent
+  name: Tencent TokenHub (Singapore)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://tokenhub-intl.tencentmaas.com/v1
+  description: 'China-site TokenHub Singapore pay-as-you-go on tokenhub-intl.tencentmaas.com: OpenAI chat, responses, and
+    embeddings, plus Anthropic Messages at /v1/messages. The docs do not list /plan on this host. Do not call Guangzhou tokenhub.tencentmaas.com,
+    or the international-site hosts *.tencentcloudmaas.com, with this key. The .cn backup domain is not a separate preset.'
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://tokenhub-intl.tencentmaas.com/v1/chat/completions
+        responses: https://tokenhub-intl.tencentmaas.com/v1/responses
+        embeddings: https://tokenhub-intl.tencentmaas.com/v1/embeddings
+    anthropic:
+      base: https://tokenhub-intl.tencentmaas.com
+  links:
+    platform: https://console.cloud.tencent.com/tokenhub
+  i18n:
+    zh:
+      name: 腾讯云 TokenHub（新加坡）
+      description: 腾讯云中国站 TokenHub 新加坡按量入口，支持 OpenAI Chat、Responses、Embeddings 与 Anthropic Messages。
+    en:
+      name: Tencent TokenHub (Singapore)
+      description: China-site Singapore pay-as-you-go endpoints for OpenAI Chat, Responses, Embeddings, and Anthropic Messages.
+  source: octafuse
+- code: tencent-4
+  vendorKey: tencent
+  name: Tencent TokenHub (International Singapore)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://tokenhub-intl.tencentcloudmaas.com/v1
+  description: International-site TokenHub Singapore pay-as-you-go on tokenhub-intl.tencentcloudmaas.com. Same OpenAI and
+    Anthropic paths as the China-site presets. This host family (*.tencentcloudmaas.com) is separate from China-site tokenhub.tencentmaas.com.
+    Do not use a Token Plan key on these /v1 paths.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://tokenhub-intl.tencentcloudmaas.com/v1/chat/completions
+        responses: https://tokenhub-intl.tencentcloudmaas.com/v1/responses
+        embeddings: https://tokenhub-intl.tencentcloudmaas.com/v1/embeddings
+    anthropic:
+      base: https://tokenhub-intl.tencentcloudmaas.com
+  links:
+    platform: https://www.tencentcloud.com/document/product/1300/78941
+  i18n:
+    zh:
+      name: 腾讯云 TokenHub（国际·新加坡）
+      description: 腾讯云国际站 TokenHub 新加坡按量入口，支持 OpenAI Chat、Responses、Embeddings 与 Anthropic Messages。
+    en:
+      name: Tencent TokenHub (Intl · Singapore)
+      description: International-site Singapore pay-as-you-go endpoints for OpenAI Chat, Responses, Embeddings, and Anthropic
+        Messages.
+  source: octafuse
+- code: tencent-5
+  vendorKey: tencent
+  name: Tencent TokenHub (International Guangzhou)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://tokenhub.tencentcloudmaas.com/v1
+  description: International-site TokenHub Guangzhou pay-as-you-go on tokenhub.tencentcloudmaas.com. Same OpenAI and Anthropic
+    paths as the other international-site regions. Do not mix with the China-site Guangzhou host tokenhub.tencentmaas.com.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://tokenhub.tencentcloudmaas.com/v1/chat/completions
+        responses: https://tokenhub.tencentcloudmaas.com/v1/responses
+        embeddings: https://tokenhub.tencentcloudmaas.com/v1/embeddings
+    anthropic:
+      base: https://tokenhub.tencentcloudmaas.com
+  links:
+    platform: https://www.tencentcloud.com/document/product/1300/78941
+  i18n:
+    zh:
+      name: 腾讯云 TokenHub（国际·广州）
+      description: 腾讯云国际站 TokenHub 广州按量入口，支持 OpenAI Chat、Responses、Embeddings 与 Anthropic Messages。
+    en:
+      name: Tencent TokenHub (Intl · Guangzhou)
+      description: International-site Guangzhou pay-as-you-go endpoints for OpenAI Chat, Responses, Embeddings, and Anthropic
+        Messages.
+  source: octafuse
+- code: tencent-6
+  vendorKey: tencent
+  name: Tencent TokenHub (Silicon Valley)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://tokenhub-us.tencentcloudmaas.com/v1
+  description: International-site TokenHub Silicon Valley pay-as-you-go on tokenhub-us.tencentcloudmaas.com. Same OpenAI and
+    Anthropic paths as the other international-site regions. Keys do not cross regions or sites.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://tokenhub-us.tencentcloudmaas.com/v1/chat/completions
+        responses: https://tokenhub-us.tencentcloudmaas.com/v1/responses
+        embeddings: https://tokenhub-us.tencentcloudmaas.com/v1/embeddings
+    anthropic:
+      base: https://tokenhub-us.tencentcloudmaas.com
+  links:
+    platform: https://www.tencentcloud.com/document/product/1300/78941
+  i18n:
+    zh:
+      name: 腾讯云 TokenHub（硅谷）
+      description: 腾讯云国际站 TokenHub 硅谷按量入口，支持 OpenAI Chat、Responses、Embeddings 与 Anthropic Messages。
+    en:
+      name: Tencent TokenHub (Silicon Valley)
+      description: International-site Silicon Valley pay-as-you-go endpoints for OpenAI Chat, Responses, Embeddings, and Anthropic
+        Messages.
+  source: octafuse
+- code: tencent-7
+  vendorKey: tencent
+  name: Tencent TokenHub (Token Plan International)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: anthropic-messages
+  baseUrl: https://tokenhub-intl.tencentcloudmaas.com/plan/anthropic/v1
+  description: International Token Plan Claude Code base, documented as https://tokenhub-intl.tencentcloudmaas.com/plan/anthropic.
+    Current international docs do not list OpenAI /plan/v3, so this preset does not include it. Dedicated Token Plan key.
+    Do not mix with pay-as-you-go /v1 on the same host.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    anthropic:
+      base: https://tokenhub-intl.tencentcloudmaas.com/plan/anthropic
+  links:
+    platform: https://www.tencentcloud.com/document/product/1300/81037
+  i18n:
+    zh:
+      name: 腾讯云 TokenHub（Token Plan 国际）
+      description: 腾讯云国际站 Token Plan 的 Anthropic 地址，供 Claude Code 等工具使用。当前文档未列出 OpenAI 路径。
+    en:
+      name: Tencent TokenHub (Token Plan Intl)
+      description: International Token Plan Anthropic base for tools such as Claude Code. OpenAI paths are not in the current
+        docs.
+  source: octafuse

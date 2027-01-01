@@ -1,0 +1,28 @@
+schemaVersion: '1.0'
+providers:
+- code: baichuan
+  vendorKey: baichuan
+  name: Baichuan AI
+  icon: sparkles
+  category: vendor
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.baichuan-ai.com/v1
+  description: ''
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.baichuan-ai.com/v1/chat/completions
+  links:
+    platform: https://platform.baichuan-ai.com/
+  i18n:
+    zh:
+      name: 百川智能
+      description: 百川智能开放平台的 OpenAI 兼容对话 API。
+    en:
+      name: Baichuan AI
+      description: Baichuan AI’s OpenAI-compatible chat API.
+  source: octafuse

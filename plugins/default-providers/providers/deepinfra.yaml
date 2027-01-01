@@ -1,0 +1,31 @@
+schemaVersion: '1.0'
+providers:
+- code: deepinfra
+  vendorKey: deepinfra
+  name: DeepInfra
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.deepinfra.com/v1/openai
+  description: OpenAI-compatible Chat Completions only on this template (SDK base is /v1/openai). See docs.deepinfra.com.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.deepinfra.com/v1/openai/chat/completions
+        embeddings: https://api.deepinfra.com/v1/openai/embeddings
+  links:
+    platform: https://deepinfra.com/
+    api_keys: https://deepinfra.com/dash/api_keys
+  i18n:
+    zh:
+      name: DeepInfra
+      description: DeepInfra 开源模型推理的 OpenAI 兼容对话 API。
+    en:
+      name: DeepInfra
+      description: DeepInfra’s OpenAI-compatible chat API for hosted open-source models.
+  source: octafuse

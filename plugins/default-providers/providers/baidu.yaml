@@ -1,0 +1,185 @@
+schemaVersion: '1.0'
+providers:
+- code: baidu
+  vendorKey: baidu
+  name: Baidu Qianfan
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://qianfan.baidubce.com/v2
+  description: Qianfan V2 OpenAI chat + responses on qianfan.baidubce.com/v2, plus Anthropic Messages at /anthropic. Do not
+    set openai.base, so images and audio are not derived.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://qianfan.baidubce.com/v2/chat/completions
+        responses: https://qianfan.baidubce.com/v2/responses
+        embeddings: https://qianfan.baidubce.com/v2/embeddings
+    anthropic:
+      base: https://qianfan.baidubce.com/anthropic
+  links:
+    platform: https://console.bce.baidu.com/qianfan/
+  i18n:
+    zh:
+      name: 百度千帆
+      description: 百度千帆 V2，支持 OpenAI Chat / Responses 与 Anthropic Messages。
+    en:
+      name: Baidu Qianfan
+      description: Qianfan V2 endpoints for OpenAI Chat/Responses and Anthropic Messages.
+  source: octafuse
+- code: baidu-2
+  vendorKey: baidu
+  name: Baidu Cloud Model Service (Guangzhou)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://vod.gz.baidubce.com/v1
+  description: Baidu Cloud Model Service V2 Guangzhou host vod.gz.baidubce.com. OpenAI Chat and Responses, plus Anthropic
+    Messages at /v1/messages. Guangzhou API keys only; do not mix with Qianfan or the Singapore, California, or Frankfurt
+    keys. No openai.base, so image and audio are not derived. Qwen on this host is Chat and Responses only.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://vod.gz.baidubce.com/v1/chat/completions
+        responses: https://vod.gz.baidubce.com/v1/responses
+    anthropic:
+      base: https://vod.gz.baidubce.com
+  links:
+    platform: https://console.bce.baidu.com/vod-gz/
+  i18n:
+    zh:
+      name: 百度云（广州）
+      description: 百度云模型服务 V2 广州端点。支持 OpenAI Chat / Responses 与 Anthropic Messages。请使用广州地域 Key，不要与千帆或海外三地混用。不含生图和音频。该地域的通义千问只有
+        Chat / Responses。
+    en:
+      name: Baidu Cloud (Guangzhou)
+      description: Guangzhou endpoint for OpenAI Chat/Responses and Anthropic Messages. Use a Guangzhou key, separate from
+        Qianfan and the overseas regions. No image or audio. Qwen here is Chat and Responses only.
+  source: octafuse
+- code: baidu-3
+  vendorKey: baidu
+  name: Baidu Cloud Model Service (Singapore)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://eos-sg.aigc.exp.bcevod.com/v1
+  description: Baidu Cloud Model Service V2 Singapore host eos-sg.aigc.exp.bcevod.com. OpenAI Chat, Responses, image generations,
+    and image edits; Anthropic Messages at /v1/messages; Gemini generateContent at /v1beta/models/{model}:{action} with Bearer
+    auth. No gemini.base, so embeddings are not derived. No audio. Region keys are not interchangeable. RMB accounts create
+    the key on the domestic console region tab; USD accounts use the international console.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://eos-sg.aigc.exp.bcevod.com/v1/chat/completions
+        responses: https://eos-sg.aigc.exp.bcevod.com/v1/responses
+        images.generations: https://eos-sg.aigc.exp.bcevod.com/v1/images/generations
+        images.edits: https://eos-sg.aigc.exp.bcevod.com/v1/images/edits
+    anthropic:
+      base: https://eos-sg.aigc.exp.bcevod.com
+    gemini:
+      auth: bearer
+      endpoints:
+        models.generate: https://eos-sg.aigc.exp.bcevod.com/v1beta/models/{model}:{action}
+  links:
+    platform: https://console.bce.baidu.com/vod-overseas
+  i18n:
+    zh:
+      name: 百度云（新加坡）
+      description: 百度云模型服务 V2 新加坡端点。支持 OpenAI Chat / Responses、图片生成与编辑、Anthropic Messages，以及 Bearer 鉴权的 Gemini 文本和生图。不含向量和音频。Key
+        按地域隔离。人民币账户在国内控制台切换到该地域创建，美元账户使用国际站。
+    en:
+      name: Baidu Cloud (Singapore)
+      description: Singapore endpoint for OpenAI Chat/Responses, image generation and edits, Anthropic Messages, and Bearer-authenticated
+        Gemini text and image generation. No embeddings or audio. Keys are region-scoped.
+  source: octafuse
+- code: baidu-4
+  vendorKey: baidu
+  name: Baidu Cloud Model Service (California)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://eos-ca.aigc.exp.bcevod.com/v1
+  description: Baidu Cloud Model Service V2 California host eos-ca.aigc.exp.bcevod.com. Same LLM and image paths as Singapore.
+    OpenAI Chat, Responses, image generations, and image edits; Anthropic Messages; Gemini generateContent with Bearer auth.
+    No embeddings or audio. Do not reuse a Singapore or Frankfurt key.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://eos-ca.aigc.exp.bcevod.com/v1/chat/completions
+        responses: https://eos-ca.aigc.exp.bcevod.com/v1/responses
+        images.generations: https://eos-ca.aigc.exp.bcevod.com/v1/images/generations
+        images.edits: https://eos-ca.aigc.exp.bcevod.com/v1/images/edits
+    anthropic:
+      base: https://eos-ca.aigc.exp.bcevod.com
+    gemini:
+      auth: bearer
+      endpoints:
+        models.generate: https://eos-ca.aigc.exp.bcevod.com/v1beta/models/{model}:{action}
+  links:
+    platform: https://console.bce.baidu.com/vod-overseas
+  i18n:
+    zh:
+      name: 百度云（加州）
+      description: 百度云模型服务 V2 加利福尼亚端点，对话和生图路径与新加坡相同。支持 OpenAI Chat / Responses、图片生成与编辑、Anthropic Messages，以及 Bearer 鉴权的 Gemini。不含向量和音频。不要复用新加坡或法兰克福的
+        Key。
+    en:
+      name: Baidu Cloud (California)
+      description: California endpoint with the same chat and image paths as Singapore. No embeddings or audio. Do not reuse
+        a Singapore or Frankfurt key.
+  source: octafuse
+- code: baidu-5
+  vendorKey: baidu
+  name: Baidu Cloud Model Service (Frankfurt)
+  icon: cloud
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://eos-de.aigc.exp.bcevod.com/v1
+  description: Baidu Cloud Model Service V2 Frankfurt host eos-de.aigc.exp.bcevod.com. Same LLM and image paths as Singapore.
+    OpenAI Chat, Responses, image generations, and image edits; Anthropic Messages; Gemini generateContent with Bearer auth.
+    No embeddings or audio. Do not reuse a Singapore or California key.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://eos-de.aigc.exp.bcevod.com/v1/chat/completions
+        responses: https://eos-de.aigc.exp.bcevod.com/v1/responses
+        images.generations: https://eos-de.aigc.exp.bcevod.com/v1/images/generations
+        images.edits: https://eos-de.aigc.exp.bcevod.com/v1/images/edits
+    anthropic:
+      base: https://eos-de.aigc.exp.bcevod.com
+    gemini:
+      auth: bearer
+      endpoints:
+        models.generate: https://eos-de.aigc.exp.bcevod.com/v1beta/models/{model}:{action}
+  links:
+    platform: https://console.bce.baidu.com/vod-overseas
+  i18n:
+    zh:
+      name: 百度云（法兰克福）
+      description: 百度云模型服务 V2 法兰克福端点，对话和生图路径与新加坡相同。支持 OpenAI Chat / Responses、图片生成与编辑、Anthropic Messages，以及 Bearer 鉴权的 Gemini。不含向量和音频。不要复用新加坡或加利福尼亚的
+        Key。
+    en:
+      name: Baidu Cloud (Frankfurt)
+      description: Frankfurt endpoint with the same chat and image paths as Singapore. No embeddings or audio. Do not reuse
+        a Singapore or California key.
+  source: octafuse

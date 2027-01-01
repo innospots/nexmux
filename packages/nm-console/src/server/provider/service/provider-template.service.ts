@@ -65,7 +65,12 @@ export class ProviderTemplateService {
       models,
       modelsText: models.join(' · '),
       installed: installed !== undefined,
-      ...(installed !== undefined ? { installedProviderCode: installed.code, installedAvailable: installed.available } : {})
+      ...(installed !== undefined ? { installedProviderCode: installed.code, installedAvailable: installed.available } : {}),
+      ...(seed.vendorKey !== undefined ? { vendorKey: seed.vendorKey } : {}),
+      ...(seed.endpoints !== undefined ? { endpoints: seed.endpoints } : {}),
+      ...(seed.links !== undefined ? { links: seed.links } : {}),
+      ...(seed.i18n !== undefined ? { descriptionI18n: seed.i18n } : {}),
+      ...(seed.source !== undefined ? { source: seed.source } : {})
     }
   }
 

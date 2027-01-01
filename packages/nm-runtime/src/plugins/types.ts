@@ -48,6 +48,8 @@ export interface PluginManifest {
   setupSchema?: JsonSchema
   auth?: PluginAuthManifest
   functions?: string[]
+  /** Data files loaded from the plugin directory and exposed in `PluginContext.data[key]`. */
+  data?: Record<string, string>
 }
 
 export interface ProviderTemplateSeed {
@@ -61,6 +63,11 @@ export interface ProviderTemplateSeed {
   providerType?: string
   capabilities?: string[]
   models?: string[]
+  vendorKey?: string
+  endpoints?: Record<string, unknown>
+  links?: Record<string, unknown>
+  i18n?: Record<string, { name?: string; description?: string }>
+  source?: string
 }
 
 export interface PluginContext {
@@ -69,6 +76,8 @@ export interface PluginContext {
   instanceKey: string
   config: Record<string, unknown>
   secrets: Record<string, string>
+  /** Parsed YAML/JSON documents declared in manifest `data` patterns. */
+  data: Record<string, unknown[]>
   logger: {
     info(message: string, meta?: Record<string, unknown>): void
     warn(message: string, meta?: Record<string, unknown>): void

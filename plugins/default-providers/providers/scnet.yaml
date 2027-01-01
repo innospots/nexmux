@@ -1,0 +1,33 @@
+schemaVersion: '1.0'
+providers:
+- code: scnet
+  vendorKey: scnet
+  name: SCNet
+  icon: sparkles
+  category: cloud
+  providerType: COMMERCIAL
+  protocol: openai-chat
+  baseUrl: https://api.scnet.cn/api/llm/v1
+  description: SCNet (National Supercomputing Internet) OpenAI chat + Anthropic Messages. Pay-as-you-go (sk-), Token Plan
+    (sk-tp-), and Coding Plan (sk-sp-) share these endpoints—do not mix keys. Token Plan keys are intended for interactive
+    AI tools, not backend batch APIs. See scnet.cn OpenAPI docs.
+  capabilities:
+  - text
+  - tools
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.scnet.cn/api/llm/v1/chat/completions
+    anthropic:
+      base: https://api.scnet.cn/api/llm/anthropic
+  links:
+    platform: https://www.scnet.cn/ui/mall/
+    api_keys: https://www.scnet.cn/ui/llm/apikeys
+  i18n:
+    zh:
+      name: 超算互联网
+      description: 国家超算互联网模型 API，支持 OpenAI 与 Anthropic 兼容协议。
+    en:
+      name: SCNet
+      description: National Supercomputing Internet model API with OpenAI- and Anthropic-compatible endpoints.
+  source: octafuse

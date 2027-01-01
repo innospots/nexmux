@@ -1,0 +1,34 @@
+schemaVersion: '1.0'
+providers:
+- code: openrouter
+  vendorKey: openrouter
+  name: OpenRouter
+  icon: share
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://openrouter.ai/api/v1
+  description: 'OpenRouter explicit endpoints: chat/completions, responses, and POST /api/v1/images (not /images/generations).
+    No openai.base, so edits and audio are not implied. See openrouter.ai/docs for supported models.'
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://openrouter.ai/api/v1/chat/completions
+        responses: https://openrouter.ai/api/v1/responses
+        images.generations: https://openrouter.ai/api/v1/images
+        embeddings: https://openrouter.ai/api/v1/embeddings
+  links:
+    platform: https://openrouter.ai/
+    api_keys: https://openrouter.ai/settings/keys
+  i18n:
+    zh:
+      name: OpenRouter
+      description: OpenRouter 聚合平台，统一访问多家对话与图片模型。
+    en:
+      name: OpenRouter
+      description: A unified aggregation platform for chat and image models from many vendors.
+  source: octafuse

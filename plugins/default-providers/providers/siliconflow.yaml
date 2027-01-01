@@ -1,0 +1,73 @@
+schemaVersion: '1.0'
+providers:
+- code: siliconflow
+  vendorKey: siliconflow
+  name: SiliconFlow
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.siliconflow.cn/v1
+  description: China SiliconFlow explicit OpenAI chat, images/generations, audio/transcriptions, and audio/speech. No openai.base,
+    so responses and edits are not implied. Anthropic Messages is POST /v1/messages, so the Anthropic base is the host root,
+    not /v1. Do not mix with international api.siliconflow.com keys or cloud.siliconflow.com accounts.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.siliconflow.cn/v1/chat/completions
+        images.generations: https://api.siliconflow.cn/v1/images/generations
+        audio.transcriptions: https://api.siliconflow.cn/v1/audio/transcriptions
+        audio.speech: https://api.siliconflow.cn/v1/audio/speech
+        embeddings: https://api.siliconflow.cn/v1/embeddings
+    anthropic:
+      base: https://api.siliconflow.cn
+  links:
+    platform: https://cloud.siliconflow.cn/
+    api_keys: https://cloud.siliconflow.cn/account/ak
+    referral: https://cloud.siliconflow.cn/i/rA30k5VJ
+  i18n:
+    zh:
+      name: 硅基流动
+      description: 硅基流动国内站，支持 OpenAI 兼容接口与 Anthropic Messages。
+    en:
+      name: SiliconFlow
+      description: SiliconFlow China Model Cloud with OpenAI-compatible APIs and Anthropic Messages.
+  source: octafuse
+- code: siliconflow-2
+  vendorKey: siliconflow
+  name: SiliconFlow (International)
+  icon: sparkles
+  category: relay
+  providerType: RELAY
+  protocol: openai-chat
+  baseUrl: https://api.siliconflow.com/v1
+  description: International SiliconFlow explicit OpenAI chat, images/generations, audio/transcriptions, and audio/speech
+    on api.siliconflow.com. No openai.base, so responses and edits are not implied. Not for mainland China accounts; do not
+    mix with api.siliconflow.cn keys.
+  capabilities:
+  - text
+  - tools
+  - embeddings
+  endpoints:
+    openai:
+      endpoints:
+        chat: https://api.siliconflow.com/v1/chat/completions
+        images.generations: https://api.siliconflow.com/v1/images/generations
+        audio.transcriptions: https://api.siliconflow.com/v1/audio/transcriptions
+        audio.speech: https://api.siliconflow.com/v1/audio/speech
+        embeddings: https://api.siliconflow.com/v1/embeddings
+  links:
+    platform: https://cloud.siliconflow.com/
+    api_keys: https://cloud.siliconflow.com/account/ak
+  i18n:
+    zh:
+      name: 硅基流动（国际）
+      description: 硅基流动国际站的 OpenAI 兼容 API。
+    en:
+      name: SiliconFlow (Intl)
+      description: SiliconFlow’s international Model Cloud OpenAI-compatible API.
+  source: octafuse

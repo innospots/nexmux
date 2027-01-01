@@ -33,7 +33,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
    │      ├─ 内置 Observer：写库 Writer（`nm_request_log` 标量 + trace/cost/meta JSON + detailRef）
    │      ├─ 内置 Observer：本地明细 Writer（仅 `logContentPolicy=FULL`：写 Runtime 本地明细日志文件）
    │      ├─ 内置 Observer：日志 Pino 摘要（可选）
-   │      └─ 插件 Observer：导出/通知/第三方（异步、丢弃可计数）
+   │      └─ 插件 Observer：导出/第三方监控（异步、丢弃可计数）
    │
    ├─▶ Console / 管理查询（不阻塞请求，不使用 Redis）
    │      ├─ 实时监控：`liveMonitorMode=MEMORY_FIRST` 优先查 Runtime 内存快照（失败/无数据回退 DB）；`DATABASE_ONLY` 直接查询 `nm_request_log` 最近窗口聚合
@@ -174,7 +174,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
    - 按 `input_tokens` 落入 `UPTO` 档位（多档累计规则需与产品定价语义一致；当前产品定价表按 `UPTO` 分档、最后一行 ∞，实现按对应档位单价乘用量；若采用分段累计需在 formulaVersion 固定并测试）。
    - 成本：`input_cost = input_tokens / 1e6 * costTierPrice * costTimeMultiplier`（缓存读写同理）；`cost = 分项合计 * costRate`；
    - 售价：`input_billed = input_tokens / 1e6 * sellTierPrice * sellTimeMultiplier`（缓存读写同理）；`billed = 分项合计`；`margin = billed - cost`；
-   - 币种与精度：成本方案与售价方案第一版要求同币种（不一致拒绝或配置固定汇率，按部署策略）；按框架 Settings `nexmux.service`（currency/currencyDecimals）的展示与舍入规则，计算保留高精度 decimal，落库按 DECIMAL(20,8)；多币种换算仅在展示/聚合时按配置固定汇率或单一币种，不混算。
+   - 币种与精度：第一版要求成本方案与售价方案同币种，不同币种的价格方案在创建/激活时直接拒绝（不做隐式换汇）；按框架 Settings `nexmux.service`（currency/currencyDecimals）的展示与舍入规则，计算保留高精度 decimal，落库按 DECIMAL(20,8)；聚合不跨币种混算，展示层按 `currency` 分列。
 4. **快照固化**：`nm_request_log.cost_json.pricingSnapshot` 保存请求开始时的完整价格依据；后续改价不影响历史成本。
 5. **未定价**：`priced=false` 记录照常写入，成本/收入报表单列或剔除并告警（不能当成 $0）。
 
@@ -184,12 +184,12 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | --- | --- |
 | 标准成本（standard） | 使用成本方案原价（未乘 `costRate`）计算的成本；`cost` 为乘 `costRate` 后的实际成本；`billed` 为售价方案计算结果（产品用量页标准/成本/计费口径以 `nm_request_log.cost_json` 与定价快照为准） |
 | 计费成本（cost/billed） | 按实际生效价格/倍率计算的成本与对外计费金额；`margin = billed - cost` |
-| 请求数 | `nm_request_log` 记录数（是否含失败/取消需全局统一；建议“请求量”包含已处理请求，成功/失败/取消按状态分列；成功率为 success/requests） |
+| 请求数 | `nm_request_log` 记录数（请求量包含成功/失败/取消/未完成全部已处理请求，按状态分列；成功率 = SUCCESS 数 / 请求数） |
 | Token | 上游 usage 优先；估算标记；输入/输出/缓存分项；页面紧凑/完整显示仅格式化，聚合始终用原始整数 |
 | 成功率 | `success_count / total_requests * 100`（与 06 文档一致） |
 | 平均延迟 | 请求级 `latency_ms` 加权均值；实时 P95 由 `nm_request_log` 最近窗口样本聚合，历史来自 `nm_metric_aggregate` 预聚合分位数（或近似） |
 | Failover/重试 | `failover=true` 请求占比 / `attempts` 平均；失败重试由 attempt 记录统计 |
-| 缓存命中率 | `cache_read_tokens / (input_tokens + cache_read_tokens)`（按产品定义统一并文档化；或按 input 含 cache 口径） |
+| 缓存命中率 | `cache_read_tokens / (input_tokens + cache_read_tokens)`；约定 `input_tokens` 为不含 cache_read 的输入 token，适配器归一化时如上游把 cache 计入 prompt/input，则拆出 `input_tokens = prompt_tokens - cache_read_tokens`，三协议统一口径 |
 | 会话指标 | 从 `nm_request_log.session_id/agent/project` 聚合；会话数为 distinct session_id；平均会话时长按会话首末请求时间差均值；模型/Agent/项目分布按 Token/会话计数（与会话用量页面对应） |
 
 ### 5.3 聚合层级与查询路由
@@ -215,7 +215,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | `detail-log-cleanup` | 每日低峰（建议每日一次，可选按小时分批） | **独立的本地明细日志清理任务**：扫描 Runtime 本地明细目录，按 `nexmux.service.detailLogRetentionDays`（最大归档清理天数）删除过期日期分区/文件；过期判定优先按日期分区/文件名（UTC 日期），辅以 mtime 兜底；同时检查磁盘配额/水位；只删本地明细文件，不删除/不改写 `nm_request_log`（数据库仍保留来源记录、摘要、成本与聚合）；分批、可重跑、幂等，拒绝删除根目录/非明细目录；记录清理文件数/字节/失败数/最老文件年龄指标 | 各 Gateway 节点只清理自己的本地目录（无需跨节点 leader/锁）；幂等；失败只影响明细清理不影响核心链路 |
 | `quota-counter-reconcile` | 每 1~5 分钟/每日 | 从 `nm_request_log`（按规则窗口与维度）重算核对配额用量，用于校验/重建单实例内存或 `nm_limit_counter` 多实例计数或报表；不落独立窗口快照表 | 只读重算/按需修复计数器；幂等 |
 | `provider-health-probe` | 每 30~60s | 对启用供应商做轻量连接/健康探测/Key 有效检查（可配置；失败更新 health/last_checked） | 每 provider 单飞；超时/熔断 |
-| `alert-evaluate` | 每 30s/1m | 读取指标（Prometheus/内存）评估 `nm_alert_rule` → `nm_alert_event` + Notifier | 规则指纹去重/幂等 upsert，可多实例重复执行 |
+| `alert-evaluate` | 每 30s | 读取指标（Prometheus/内存）评估 `nm_alert_rule` → `nm_alert_event` + 宿主内置 Notifier | 规则指纹去重/幂等 upsert，可多实例重复执行 |
 | `snapshot-sync`（Gateway） | 每 2s | 条件请求 `GET /api/internal/config/snapshot`（`internal` access + service 身份；ETag=`snapshotHash`；也可由事件唤醒；内嵌 runtime 用进程内快照源抽象） | hash 未变 304 保持；变化则校验后原子切换，失败保留旧快照 |
 | `journal/cleanup plugins` | 按需 | 清理临时缓存/过期诊断（可选） | — |
 
@@ -230,13 +230,13 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 - 每日对账：`sum(nm_request_log.cost)` vs `nm_metric_aggregate` 成本汇总，差异阈值告警；缺失/重复 request_id 检查；`usage_json.usageSource=ESTIMATED` 占比监控；未定价（`priced=false`）请求计数告警。
 - 采集丢失检测：请求总计数（网关完成事件） vs `nm_request_log` 写入数（通过内部计数器/对账任务），丢失率指标告警；Writer 写入失败重试/补偿。
-- 时区/日界：聚合桶统一 UTC；页面按框架 Settings `nexmux.service.timezone` 展示与按本地日聚合时，在查询/展示层做时区转换（或按配置时区生成日桶；需在实现中固定并测试，避免日界错位）；日期范围参数 `start/end` 按配置时区还是 UTC 需统一约定——建议**按服务设置时区解释日期范围**，聚合桶保存 UTC 起始时间并按查询时区聚合，文档与测试明确）。
+- 时区/日界：聚合桶 `bucket_start` 统一存 UTC 时间；`DAY` 桶按框架 Settings `nexmux.service.timezone` 的日界切分（跨时区/夏令时按 IANA 时区规则计算，不按固定 UTC 偏移）；日期范围参数 `start/end`（`YYYY-MM-DD`，含起止日）按 `nexmux.service.timezone` 解释为自然日并换算为 UTC `[start, end+1day)` 查询区间；页面只展示不重算日界；跨日界/时区切换/夏令时必须有测试覆盖。
 
 ## 7. 存储、明细日志与容量设计
 
 ### 7.1 数据库存储（权威数据）
 
-- **`nm_request_log`**：请求级一行，保留来源记录与摘要：标量（时间/状态/延迟/TTFT/Token/成本/计费/维度）+ `subject_json`/`usage_json`/`cost_json`/`trace_json`/`meta_json` + `detail_ref_json`（明细来源引用，仅 FULL 时非空）。不保存 Prompt/Response 正文大字段；估算约 1.5KB/请求，100 QPS ≈ 13GB/天，需按月分区/归档并按 `logRetentionDays` 清理；`trace_json` 建议大小上限（如 32KB）并截断标记。
+- **`nm_request_log`**：请求级一行，保留来源记录与摘要：标量（时间/状态/延迟/TTFT/Token/成本/计费/维度）+ `subject_json`/`usage_json`/`cost_json`/`trace_json`/`meta_json` + `detail_ref_json`（明细来源引用，仅 FULL 时非空）。不保存 Prompt/Response 正文大字段；估算约 1.5KB/请求，100 QPS ≈ 13GB/天，需按月分区/归档并按 `logRetentionDays` 清理；`trace_json` 大小上限 32KB，超限截断并标记 `truncated=true`。
 - **`nm_metric_aggregate`**：指标预聚合（指标本身），数据量小（维度 × 时间桶），保留长期（分钟桶如 7~30 天，小时桶 90~180 天，日桶长期），由 `retention-cleanup` 按策略清理。
 - **不再保留 `nm_request_payload` 表**：Prompt/Response 明细正文不落 MySQL；数据库只保留来源记录（`detail_ref_json`）、聚合与摘要信息，明细过期/节点不可用后数据库记录仍可查询摘要与成本。
 - 实时监控使用 Runtime 内存快照（`MEMORY_FIRST`，容量固定、按时间清理）或 `nm_request_log` 最近窗口聚合（回退/`DATABASE_ONLY`）；不使用 Redis；Console 进程内短 TTL 缓存有上限、不长期存储。
@@ -244,7 +244,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 ### 7.2 Runtime 本地明细日志（非权威、可清理）
 
-- **开关与策略**：`nexmux.service.logContentPolicy` 为 `METADATA_ONLY`（默认，不写正文）或 `FULL`（写本地明细日志文件）；`FULL` 切换需二次确认并写框架审计。`nexmux.service.detailLogRetentionDays` 为**最大归档清理天数**（建议默认 7 天，可配置范围 1~90，可按部署合规调整）。
+- **开关与策略**：`nexmux.service.logContentPolicy` 为 `METADATA_ONLY`（默认，不写正文）或 `FULL`（写本地明细日志文件）；`FULL` 切换需二次确认并写框架审计。`nexmux.service.detailLogRetentionDays` 为**最大归档清理天数**（默认 7 天，可配置范围 1~90，可按部署合规调整）。
 - **目录与格式**（每个 Gateway/Runtime 节点本地数据目录）：
   ```text
   <runtimeDataDir>/request-details/

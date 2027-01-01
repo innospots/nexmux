@@ -117,7 +117,7 @@
 
 - 框架 Settings 键 `nexmux.service.logContentPolicy`（对应产品设置「调用日志内容留存策略」）：`METADATA_ONLY`（默认，不存正文）/ `FULL`（正文写 Runtime 本地明细日志文件，数据库只存摘要与来源引用；切换需二次确认并在框架审计中记录）。
 - 框架 Settings 键 `nexmux.service.logRetentionDays`（默认 30，≥1）：Croner 任务 `retention-cleanup` 每日清理过期 `nm_request_log`（及其 JSON 内数据）与过期聚合桶；不触碰本地明细文件。详情页显示留存天数与到期时间。财务/审计要求的更长留存可按合规配置单独处理（`nm_request_log` 元数据/成本可延长）。
-- 框架 Settings 键 `nexmux.service.detailLogRetentionDays`（**本地明细日志最大归档清理天数**，建议默认 7，范围 1~90）：由**独立定时任务 `detail-log-cleanup`** 每日低峰清理 Runtime 本地明细日志文件（按日期分区/文件名判定过期，分批、幂等、可重跑）；只删除本地明细文件，不删除 `nm_request_log` 来源记录/摘要/聚合；详情查询据 `detail_ref_json.expiresAt` 与文件存在性返回是否可用。
+- 框架 Settings 键 `nexmux.service.detailLogRetentionDays`（**本地明细日志最大归档清理天数**，默认 7，范围 1~90）：由**独立定时任务 `detail-log-cleanup`** 每日低峰清理 Runtime 本地明细日志文件（按日期分区/文件名判定过期，分批、幂等、可重跑）；只删除本地明细文件，不删除 `nm_request_log` 来源记录/摘要/聚合；详情查询据 `detail_ref_json.expiresAt` 与文件存在性返回是否可用。
 - 清理任务分批 + 指标/日志记录；大表按时间分区/归档（见 02/08）；本地明细由各 Gateway 节点各自清理自有目录。
 
 ### 3.5 脱敏与权限

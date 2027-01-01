@@ -100,7 +100,7 @@ type StreamEventIR =
 
 ### 4.1 模型解析与校验
 
-- `model` 字段解析顺序：`alias` 精确匹配 → `nm_route.code` 精确匹配 → 不匹配返回 404（开放错误格式）。大小写/空白规则：trim，区分大小写（与 OpenAI 一致或按下发规范）。
+- `model` 字段解析顺序：去除首尾空白后按 `alias` 精确匹配 → `nm_route.code` 精确匹配 → 不匹配返回 404（开放错误格式）；区分大小写。
 - `model` 映射到 RouteSnapshot 后（路由成员直接引用 `providerModelId`，不经过逻辑模型/ModelCatalog 选路）：
   - 状态必须 `ENABLED`（草稿/停用不可用于网关）；
   - 客户端 `route_grants` 必须包含该 route 且启用；
@@ -110,7 +110,7 @@ type StreamEventIR =
 ### 4.2 规则匹配（RouteRule）
 
 - 输入：`GatewayRequestIR` + 请求元数据（agent、时间、headers 中的 session/agent、请求体 JSON、消息列表）。
-- 规则顺序：`enabled=true` 按 `priority`/`order_index` 升序评估；每条规则内条件逻辑：同一规则多条件 **AND**；多规则 **首个命中优先**（或按配置）；未命中任何规则则使用路由的默认成员集合与策略。
+- 规则顺序：`enabled=true` 按 `priority`/`order_index` 升序评估；同一规则内多条件 **AND**；多规则按排序 **首个命中优先**，命中后不再评估后续规则；未命中任何规则则使用路由的默认成员集合与策略。
 - 条件类型（与编辑器一致）：
   - `body_field`：请求体指定 JSON 字段（路径/值比较：eq/ne/in/contains/regex/gt/lt/exists）；
   - `system_prompt`：系统提示词内容匹配（contains/regex 等）；
@@ -137,7 +137,7 @@ type StreamEventIR =
    - 配额/限流：该候选/供应商/凭证有可用额度（若规则按该维度）；模型可用（Provider key 已配置/有效）；
    - 动态匹配模式：`route.dynamic_match_pattern` 可动态纳入匹配的 provider model（按快照中 `providerModels` 的 `modelFamily/upstreamModelId`，正则/通配符，限制结果上限避免爆炸）。
 3. **策略排序**（内置，snapshot 中确定；插件策略扩展）：
-   - `FIXED`：仅/优先首个主成员（固定模型）；后续失败可回退（按实现）；
+   - `FIXED`：仅使用首个主成员（`memberRole=PRIMARY` 且 order 最小），主成员失败不自动切换其它成员；需要故障切换需改用 `PRIORITY`/`FAILOVER` 策略；
    - `PRIORITY`：按 `nm_route.config_json.members[]` 的 `order/priority` 升序；
    - `WEIGHTED` / `BALANCED`：按权重加权选择（会话粘性开启时按会话哈希保持同一成员）；失败按权重/优先级回退；
    - `FAILOVER`：主备顺序（primary → fallback），主不可用/失败切换；
@@ -242,7 +242,7 @@ type StreamEventIR =
 | 模型不存在/未授权/停用 | 404/403 | `NMX_MODEL_NOT_FOUND` / `NMX_ROUTE_FORBIDDEN` / `NMX_ROUTE_DISABLED` | `invalid_request_error` / `permission_error` |
 | 请求体校验失败 | 400 | `NMX_INVALID_REQUEST`（附 param） | `invalid_request_error` |
 | 限流 | 429 | `NMX_RATE_LIMITED` | `rate_limit_error` |
-| 配额超限 | 402/429（按产品/协议约定，建议 429 + `NMX_QUOTA_EXCEEDED`） | `NMX_QUOTA_EXCEEDED` | `insufficient_quota` |
+| 配额超限 | 429 | `NMX_QUOTA_EXCEEDED` | `insufficient_quota` |
 | 无可用候选/全部失败 | 503 | `NMX_NO_AVAILABLE_MEMBER` / `NMX_UPSTREAM_UNAVAILABLE` | `upstream_error` / `server_error` |
 | 上游超时 | 504 | `NMX_UPSTREAM_TIMEOUT` | `timeout_error` |
 | 上游 4xx（除 429/401） | 透传或 502（按适配器映射） | `NMX_UPSTREAM_ERROR` / 上游错误码 | `invalid_request_error` / `upstream_error` |

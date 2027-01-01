@@ -198,7 +198,7 @@
 | POST | `/api/d/plugins/:id/instances/:instanceKey/revoke` | 断开授权/吊销 | 调用插件 `revoke`（尽力）、清除/失效 Token、状态回 `NEEDS_AUTH`；写框架审计；资源 `nexmux.console.plugin:manage` |
 | GET | `/api/d/plugins/:id/diagnostics` | 插件诊断 | 注册能力摘要、target/版本/digest 与节点一致性、hook/工具/供应商订阅/监控调用统计、超时/失败/熔断/丢弃、最近错误（脱敏）；不返回配置密钥/Token；资源 `nexmux.console.plugin:view` |
 | GET | `/api/d/tools` | 工具与 Prompt 技能目录 | 工具 id、名称、描述、输入/输出 schema 摘要、类别（tool/promptSkill）、所需资源、所属插件/目标；数据全部来自已启用插件注册表（核心不内置具体工具/技能/提示词/MCP 实现），无插件时为空；只读；资源 `nexmux.console.tool:view` |
-| POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/模型调试） | 按插件函数契约的 `inputSchema`/`outputSchema`（标准 Schema）校验、资源 `nexmux.console.tool:invoke`、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（source=DEBUG/PLUGIN 或按工具定义）与框架审计（敏感操作） |
+| POST | `/api/d/tools/:toolId/invoke` | 调用工具（控制台/模型调试） | 按插件函数契约的 `inputSchema`/`outputSchema`（标准 Schema）校验、资源 `nexmux.console.tool:invoke`、超时/取消、权限/配额、输出大小限制；错误统一映射；不泄露内部凭据；记录 `nm_request_log`（模型调试 source=DEBUG；控制台工具调用 source=PLUGIN）与框架审计（敏感操作） |
 | GET | `/api/sitemap`、`/api/pages/:id` | 页面与导航 | Console 壳合并内置页面（v1 无插件页面贡献）；按访问权限/资源裁剪菜单；DSL 页面服务端存储；`/api/pages/:id` 独立重新授权（401/403/404） |
 | — | 插件页面/插槽（**v2 规划，不在 v1 契约**） | 宿主 + 插件前端模块 | 后续版本再定义静态资源托管、页面/插槽注册、权限与错误边界；v1 manifest 不接受 `ui` 字段 |
 

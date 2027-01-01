@@ -51,7 +51,7 @@ flowchart TB
     DOM["领域模型 · 值对象 · 状态码 · 契约"]
     REPO["Repository 接口（MikroORM 实现）"]
     SNAP["Config Snapshot Builder / Snapshot Service"]
-    PLUGC["插件契约（Provider / Tool / PromptSkill / Monitor / Middleware / Strategy / Pricing / Observer / Notifier / Page&Slot）"]
+    PLUGC["外部插件契约（Provider / Tool / PromptSkill / Monitor / Middleware）；宿主内部扩展点（Strategy / Pricing / Observer / Notifier，内置实现）"]
     BILL["计费 / 用量 / 价格核算（decimal.js）"]
   end
 

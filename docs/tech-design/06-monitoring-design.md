@@ -195,8 +195,8 @@ interface LiveSnapshot {
 
 | 指标 | 口径 |
 | --- | --- |
-| 请求量 | 所选周期内 `nm_request_log`（成功+失败+取消/未完成，或按产品定义全部请求）计数；当前 mock 与模型用量汇总一致（如 7 天 1,284） |
-| 成功率 | `1 - failures / requests`（或聚合加权）；页面展示 1 位小数 |
+| 请求量 | 所选周期内 `nm_request_log` 全部已记录请求计数（含成功/失败/取消/未完成，与 08 文档口径一致）；当前 mock 与模型用量汇总一致（如 7 天 1,284） |
+| 成功率 | `success / requests * 100%`（requests 为全部已记录请求，含 SUCCESS/ERROR/CANCELLED/UNFINISHED；与 08 文档口径一致）；页面展示 1 位小数 |
 | 错误率 | `failures / requests * 100%`（2 位小数） |
 | 平均延迟 | 请求 `latency_ms` 的加权均值（按请求数加权）；P95 从直方图/聚合 |
 | 计费金额 | `sum(nm_request_log.billed)`（仅 `priced=true`）；默认展示 `currency` 对应的金额，跨币种需换算策略（第一版单一币种） |
@@ -219,7 +219,7 @@ interface LiveSnapshot {
 
 ### 6.1 告警
 
-- 规则来源：`nm_alert_rule`（或配置中心）；评估由 Croner 周期任务（如每 30s/1m）执行；按 fingerprint 幂等 upsert 告警事件，多实例可重复执行，不需要分布式锁/leader。
+- 规则来源：`nm_alert_rule`（由告警配置页面/端点直接管理，不另设配置中心表）；评估由 Croner 周期任务（每 30s）执行；按 fingerprint 幂等 upsert 告警事件，多实例可重复执行，不需要分布式锁/leader。
 - 典型规则：
   - 路由错误率 5 分钟 > 5%（severity critical）；
   - 网关 P95 5 分钟 > 5000ms（warning）；
@@ -228,7 +228,7 @@ interface LiveSnapshot {
   - 配置快照过期/刷新失败：`nexmux_config_snapshot_generated_timestamp_seconds` 长时间未更新、`nexmux_config_snapshot_refresh_failures_total` 增长；或 `/api/d/monitor/health` 显示 Gateway 已加载 `snapshotHash` 与 Console 当前构建 hash 不一致；
   - Observer 丢弃率 > 阈值；
   - Provider 健康探测失败/未知密钥。
-- 事件去重：`fingerprint = hash(alert_rule_id + dimension_json)`；触发写 `nm_alert_event`（FIRING），恢复写 `RESOLVED`；通知通过 `Notifier` 插件（Webhook/IM/邮件）异步发送，带超时/重试/脱敏。
+- 事件去重：`fingerprint = hash(alert_rule_id + dimension_json)`；触发写 `nm_alert_event`（FIRING），恢复写 `RESOLVED`；通知由宿主内置 `Notifier`（按规则 `notify_channels_json` 的 Webhook/IM/邮件配置，异步入有界队列，带超时/重试/脱敏）发送；通知通道不是插件类型，v1 不接受 Notifier 插件。
 - 当前阶段：告警仅设计，页面「可用性监控」已有近期错误列表；后续增加告警页面/通知配置。
 
 ### 6.2 健康检查

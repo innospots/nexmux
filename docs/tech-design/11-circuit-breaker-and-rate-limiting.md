@@ -89,7 +89,7 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 
 ### 4.3 半开探测与恢复
 
-- 探测请求：低并发（如仅 1 个在途）、短超时；成功判定为收到有效 HTTP 状态（2xx/合法业务响应）并完成必要解析（不必等完整长流？对长流建议以响应头/首 token 成功作为 provider 恢复信号，流后续失败按正常处理）；
+- 探测请求：仅允许 1 个在途、短超时；成功判定为收到有效 HTTP 状态（2xx/合法业务响应）或首个有效 token（流式请求以响应头/首 token 成功作为 provider 恢复信号；长流后续失败按正常失败计数处理，不追回已关闭的熔断判定）；
 - 连续 N 次（默认 1~2）成功关闭；探测失败重新 OPEN 并增加退避时长；
 - 管理员可通过触发供应商/模型健康测试（手动连接测试）或等待半开恢复；重置熔断状态可提供内部运维接口（受控/审计，可选）。
 
@@ -133,12 +133,12 @@ HALF_OPEN ──(探测失败 / 超时)──▶ OPEN（退避/冷却时间递�
 ### 6.2 配额规则（总配额 / 周期配额）
 
 - 数据来源：`nm_client.config_json.quotaRules[]`（每条规则：`id/name/status`、`quotaType=TOTAL|PERIOD`、`metric`、`limitValue`、`cycle`、`cycleConfig`、`mode=SOFT|HARD`）。
-- 计量维度：`TOTAL_TOKEN`（input+output+cache? 按定义：建议 total=input+output，cache 是否计入需在文档固定；当前按总 token 计）、`REQUEST`、`INPUT_TOKEN`、`OUTPUT_TOKEN` 等；单位与用量字段对应；Decimal.js 处理小数/大数（token 用 BigInt/整数）。
+- 计量维度：`TOTAL_TOKEN` 统一等于 `input_tokens + output_tokens`（与 06 文档 Token 口径一致；`cache_read_tokens`/`cache_write_tokens` 单列不重复计入）、`REQUEST`（每次请求 1 次，无论成功/失败）、`INPUT_TOKEN`、`OUTPUT_TOKEN` 等；单位与 `nm_request_log` 字段一一对应；Decimal.js 处理小数/大数（token 用 BigInt/整数）。
 - 窗口：
   - TOTAL：客户生命周期累计（从初始化起）；可由管理员重置（操作审计）；
   - PERIOD：按 `cycle`（日/周/月/自定义自然周期，含时区按框架 Settings `nexmux.service.timezone` 或显式配置）计算窗口 [start,end)；窗口标识用于 key/快照。每月 1 日 00:00 重置等规则在 `cycleConfig` 定义。
 - 执行流程：
-  1. 请求前（鉴权/路由后）快读配额状态（单实例读内存缓存；多实例读/缓存 `nm_limit_counter`）：若已用 ≥ limit 且 HARD 拒绝（`NMX_QUOTA_EXCEEDED`，429/402 按接口约定；页面/日志标注配额超限）；SOFT 仅记录告警事件并放行；
+  1. 请求前（鉴权/路由后）快读配额状态（单实例读内存缓存；多实例读/缓存 `nm_limit_counter`）：若已用 ≥ limit 且 HARD 拒绝（HTTP 429 + `NMX_QUOTA_EXCEEDED`；页面/日志标注配额超限）；SOFT 仅记录告警事件并放行；
   2. 请求结束后按实际 usage 累加已用量（token/请求数）；对 HARD 若允许并发超额（在途请求未结算）需在请求前预留估算/或在并发控制下接受少量超限；要求严格不超限时可预扣估算输入+输出 token max，结束后按实际差量调整（需综合 TPM/配额一致策略）；
   3. 周期滚动：新窗口自动从 0 开始；单实例窗口计数用进程内内存（重启丢失，可由 `nm_request_log` 重建近似）；多实例共享计数写 `nm_limit_counter`（`counter_key` 含规则+维度+窗口起点，`expires_at` 到期由清理任务删除）；历史用量/对账从 `nm_request_log`/`nm_metric_aggregate` 重算；Croner 定期从日志重算核对/重建计数；
   4. 禁用/删除规则后不再参与新请求判定；在途请求按开始快照规则结算。

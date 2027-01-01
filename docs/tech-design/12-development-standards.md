@@ -48,7 +48,7 @@ pnpm exec comlino extension validate packages/nm-console
 pnpm exec comlino extension explain packages/nm-console
 ```
 
-目标阶段新增命令（建议）：`pnpm --filter @nexmux/nm-core test`、`pnpm --filter @nexmux/nm-runtime test`、`pnpm --filter @nexmux/nm-core migrate:validate`、`pnpm test:e2e`、`pnpm test:load`。
+目标阶段门禁命令（第二阶段接入）：`pnpm --filter @nexmux/nm-core test`、`pnpm --filter @nexmux/nm-runtime test`、`pnpm --filter @nexmux/nm-core migrate:validate`、`pnpm schema:test`（或等价三方言迁移/catalog 测试）、`pnpm test:e2e`、`pnpm test:load`。
 
 ## 3. 仓库与目录规范
 

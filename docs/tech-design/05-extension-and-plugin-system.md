@@ -316,7 +316,7 @@ capabilities:
   - `api_key`：宿主保存密文；插件可导出 `verifyHandler({ secret, config }, ctx): Promise<{ ok: boolean; message?; account? }>` 做连通性校验；宿主写审计。
   - `oauth2`（授权码+PKCE）/ `device_code`：宿主负责授权 URL/state/PKCE/回调/Token 换取与刷新调度（插件导出可选 `exchangeHandler`/`refreshHandler` 处理非标准端点差异）；Token 加密存框架 SecretStore/加密列；`auth_json` 只存状态/账号/过期时间/scope 及 `pendingAuth`（一次性签名 state 摘要、nonce、加密 PKCE verifier、`expiresAt`，TTL 10 分钟，每实例仅一个进行中流程，新授权覆盖旧流程）；回调校验 state/绑定 operator+实例/未过期，事务性消费 `pendingAuth`（清除）后再换取 Token；防 CSRF/重定向白名单；多实例共享 DB；过期 pendingAuth 由 `retention-cleanup` 清理。
   - `custom`：插件声明自定义授权流程编码；宿主提供通用回调端点与存储封装（v1 仅宿主内置表单/回调；插件自定义页面组件承载交互为 v2，组件不触达宿主内部）。
-- **状态机**：`INSTALLED → NEEDS_CONFIG → NEEDS_AUTH → AUTHORIZING → READY / ERROR`；未 `READY` 的插件不注册运行时就绪能力（或按插件配置允许降级并显式标注）。
+- **状态机**：`INSTALLED → NEEDS_CONFIG → NEEDS_AUTH → AUTHORIZING → READY / ERROR`；未 `READY` 的插件不注册运行时能力（不按插件配置降级）。
 - **插件中心页面（平台内置宿主页面）** `/console/plugins`：已安装插件列表/状态/版本/来源、配置与授权入口、设置表单、诊断（导出函数/调用统计/错误）、官方/第三方标签、按类型筛选（供应商/工具技能/监控/中间件）；插件中心本身是核心页面，不依赖任何插件。
 - **API**（见 04）：插件列表/详情、实例配置读写、测试、授权发起/回调/轮询/刷新/断开、诊断；状态落 `nm_plugin_instance`，不新增插件私有配置/授权表。
 

@@ -7,6 +7,20 @@
 | 参考 | [`docs/reports/2027-01-02-phase3-acceptance.md`](./docs/reports/2027-01-02-phase3-acceptance.md) · [`docs/operations/release-and-runbook.md`](./docs/operations/release-and-runbook.md) · [`docs/superpowers/plans/2027-01-01-nexmux-phase3-production-plan.md`](./docs/superpowers/plans/2027-01-01-nexmux-phase3-production-plan.md) |
 | 说明 | MySQL/PostgreSQL live 核心迁移与集成测试已通过（2 passed）；默认无 live URL 时显示 skipped 属于预期，不在本 TODO 中 |
 
+## 页面端 E2E 验证发现缺陷（2027-01-02）
+
+> 详细证据与复现步骤见 [`docs/reports/2027-01-02-phase3-page-e2e-verification.md`](./docs/reports/2027-01-02-phase3-page-e2e-verification.md)。
+
+- [ ] **D-01（P0）**：扩展客户端 `csrfFetch` 读取默认 `comlino_csrf`，而 Console 服务端使用 `nexmux_admin_csrf`，导致插件中心启停、供应商快捷接入/目录刷新、路由编辑/智能创建/成员测试、网关新建/编辑/AppKey、网关/供应商对话流式等扩展组件写请求 403；修复扩展侧加载/同步运行时 Cookie 名并补 E2E 回归。
+- [ ] **D-02（P0）**：供应商详情「模型测试」发送模型选项值 `prv_<id>:<model>` 无法被 `DebugService.resolveModel` 解析，流式调用返回 404；统一模型标识格式并验证真实 Mock 上游流式回复。
+- [ ] **D-03（P0）**：路由列表卡片启停/发布确认动作丢失 `parent.row` 上下文，调用错误端点且缺少 `code` 返回 `nexmux.route.notFound`；修复确认弹窗动作并验证停用/发布/启用。
+- [ ] **D-04（P0）**：账户菜单「退出登录」仅前端跳转 `/login`，未撤销服务端会话/清理 Cookie，重新访问仍保持登录；接入登出接口并验证匿名重定向与 401。
+- [ ] **D-05（P1）**：角色管理列表「详情」跳转 `/iam/detail?roleId=...` 404，应跳转 `/console/roles/detail?...`（或统一 basePath 路由）。
+- [ ] **D-06（P1）**：网关「另存为模板」后再从模板新建，仅显示“已应用模板”，路由授权/配额/限流未预填；修复模板保存/加载 DTO 与 `clientTemplate.prepare`。
+- [ ] **D-07（P1）**：供应商协议检测/模型发现/自验证/连接测试/模型列表刷新/测试接口为按 host 固定目录与固定延迟的启发式实现，未真实请求上游；替换为真实 HTTP 探测（SSRF/超时/错误映射）并补测试。
+- [ ] **D-08（P1）**：插件中心补齐安装/升级/卸载/重载、setup 配置表单、API Key/OAuth 授权、刷新/吊销/轮换与工具/Prompt 调试入口；网关详情补齐 AppKey 删除/吊销。
+- [ ] **D-09（P1）**：补充告警管理、成本对账、Price Book 版本管理与调用日志导出按钮/操作入口（对应后端 API 已存在）。
+
 ## P0：上线前必须完成
 
 ### 1. Console 全栈在真实 MySQL / PostgreSQL 上验证

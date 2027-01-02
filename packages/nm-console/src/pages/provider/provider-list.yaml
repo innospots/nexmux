@@ -18,6 +18,12 @@ dataSources:
         keyword: ${state.keyword}
         page: ${state.page}
         pageSize: 12
+  diagnostics:
+    type: http
+    autoLoad: true
+    request:
+      method: GET
+      url: /api/d/provider-diagnostics
 body:
   type: Page
   children:
@@ -112,6 +118,13 @@ body:
                       - action: navigate
                         params:
                           to: /providers/new
+  - type: Alert
+    when: ${data.diagnostics != null && data.diagnostics.unavailable > 0}
+    props:
+      showIcon: true
+      variant: warning
+      className: mb-4
+      message: '检测到 ${data.diagnostics.unavailable} 个供应商使用的插件适配器当前不可用，请检查对应插件是否被停用或卸载。'
   - type: Flex
     props:
       justify: space-between

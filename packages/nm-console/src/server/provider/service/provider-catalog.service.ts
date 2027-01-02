@@ -18,7 +18,7 @@ import type {
   PullProviderModelsResult,
   PullModelRowVo
 } from '../domain/vo/provider.vo.js'
-import { catalogForUrl } from './provider-probe.js'
+import { probeProviderModels } from './provider-probe.js'
 import { ProviderViewService } from './provider-view.service.js'
 
 const TTL_SECONDS = 300
@@ -40,6 +40,18 @@ export class ProviderCatalogService {
     this.views = new ProviderViewService(runtime, services)
   }
 
+  private async probeProvider(code: string) {
+    const provider = await this.services.providerQuery.getByCode(code)
+    const credentials = await this.services.providerCredential.list(code)
+    const credential = credentials.find((item) => item.status === 'ENABLED')
+    if (credential === undefined) {
+      throw new ValidationError([{ field: 'apiKey', code: 'REQUIRED', message: '未配置可用 API Key，无法连接上游' }])
+    }
+    const apiKey = await this.services.providerCredential.resolveSecret(credential.credentialId)
+    const result = await probeProviderModels({ baseUrl: provider.baseUrl, protocol: provider.protocol, apiKey })
+    return { provider, result }
+  }
+
   async pull(code: string, options: { refresh?: boolean } = {}): Promise<PullProviderModelsResult> {
     const provider = await this.services.providerQuery.getByCode(code)
     const cached = this.runtime.providerCatalogCache.get(code)
@@ -49,14 +61,17 @@ export class ProviderCatalogService {
     if (entry !== undefined && entry.expiresAtMs > now && options.refresh !== true) {
       cacheHit = true
     } else {
+      const { result } = await this.probeProvider(code)
+      if (!result.ok) {
+        throw new ValidationError([{ field: 'baseUrl', code: 'UPSTREAM_ERROR', message: result.detail }])
+      }
       const existing = await this.services.providerModel.listByProvider(code)
       const existingIds = new Set(existing.map((item) => item.upstreamModelId))
-      const catalog = catalogForUrl(provider.baseUrl, provider.protocol)
-      const items: PullModelRowVo[] = catalog.map((id) => ({
-        id,
-        name: id,
-        local: existingIds.has(id) ? '已存在' : '新增',
-        enabled: existing.some((item) => item.upstreamModelId === id && item.enabled)
+      const items: PullModelRowVo[] = result.models.map((model) => ({
+        id: model.id,
+        name: model.name,
+        local: existingIds.has(model.id) ? '已存在' : '新增',
+        enabled: existing.some((item) => item.upstreamModelId === model.id && item.enabled)
       }))
       entry = {
         items,
@@ -210,21 +225,30 @@ export class ProviderCatalogService {
 
   async testModels(code: string, rawBody: unknown): Promise<ProviderModelTestResultVo> {
     const body = asRecord(rawBody)
-    const provider = await this.services.providerQuery.getByCode(code)
     const models = await this.services.providerModel.listByProvider(code)
     const requested = Array.isArray(body.modelIds) ? body.modelIds.map(String) : []
     const selected = requested.length > 0
       ? models.filter((model) => requested.includes(model.upstreamModelId))
       : models.filter((model) => model.enabled)
-    const configured = provider.keyStatus === 'configured' && provider.status === 'ENABLED'
-    const results = selected.map((model, index) => {
-      const ok = configured && model.enabled
-      const detail = !configured
-        ? '未配置或未启用密钥'
+    let result: Awaited<ReturnType<typeof probeProviderModels>>
+    try {
+      result = (await this.probeProvider(code)).result
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : '无法连接上游'
+      const results = selected.map((model) => ({ id: model.upstreamModelId, ok: false, latencyMs: 0, detail }))
+      return { tested: results.length, passed: 0, failed: results.length, results }
+    }
+    const remoteIds = new Set(result.models.map((model) => model.id))
+    const results = selected.map((model) => {
+      const ok = result.ok && model.enabled && remoteIds.has(model.upstreamModelId)
+      const detail = !result.ok
+        ? result.detail
         : !model.enabled
           ? '模型未启用（未选中）'
-          : '调用测试通过'
-      return { id: model.upstreamModelId, ok, latencyMs: ok ? 240 + index * 37 : 0, detail }
+          : !remoteIds.has(model.upstreamModelId)
+            ? '上游模型列表中不存在该模型'
+            : '上游模型列表校验通过'
+      return { id: model.upstreamModelId, ok, latencyMs: result.latencyMs, detail }
     })
     return {
       tested: results.length,
@@ -236,29 +260,33 @@ export class ProviderCatalogService {
 
   async checkModel(code: string, rawBody: unknown): Promise<{ id: string; ok: boolean; latencyMs: number; detail: string }> {
     const modelId = requireString(asRecord(rawBody), 'modelId')
-    const provider = await this.services.providerQuery.getByCode(code)
-    const configured = provider.keyStatus === 'configured'
-    const ok = configured && provider.status === 'ENABLED' && !modelId.toLowerCase().includes('invalid')
-    const detail = !configured
-      ? '未配置或未启用密钥'
-      : provider.status !== 'ENABLED'
-        ? '供应商已停用'
+    try {
+      const { result } = await this.probeProvider(code)
+      const ok = result.ok && result.models.some((item) => item.id === modelId)
+      const detail = !result.ok
+        ? result.detail
         : ok
-          ? `模型「${modelId}」测试通过`
-          : `模型「${modelId}」不可用`
-    return { id: modelId, ok, latencyMs: ok ? 236 + (modelId.length % 7) * 23 : 0, detail }
+          ? `模型「${modelId}」在上游可用`
+          : `模型「${modelId}」不在上游模型列表中`
+      return { id: modelId, ok, latencyMs: result.latencyMs, detail }
+    } catch (error) {
+      return { id: modelId, ok: false, latencyMs: 0, detail: error instanceof Error ? error.message : '无法连接上游' }
+    }
   }
 
   async testConnection(code: string): Promise<{ ok: boolean; latencyMs: number; detail: string }> {
     const provider = await this.services.providerQuery.getByCode(code)
-    const ok = provider.keyStatus === 'configured' && provider.status === 'ENABLED'
-    const result = ok
-      ? { ok: true, latencyMs: 286, detail: '连接正常' }
-      : {
-          ok: false,
-          latencyMs: 0,
-          detail: provider.keyStatus !== 'configured' ? '未配置 API Key' : 'Provider 已停用'
-        }
+    let result: { ok: boolean; latencyMs: number; detail: string }
+    if (provider.status !== 'ENABLED') {
+      result = { ok: false, latencyMs: 0, detail: 'Provider 已停用' }
+    } else {
+      try {
+        const probe = (await this.probeProvider(code)).result
+        result = { ok: probe.ok, latencyMs: probe.latencyMs, detail: probe.detail }
+      } catch (error) {
+        result = { ok: false, latencyMs: 0, detail: error instanceof Error ? error.message : '未配置可用 API Key' }
+      }
+    }
     const advanced = providerAdvancedOf(provider)
     await this.services.providerLifecycle.update(code, {
       advanced: { ...advanced, lastTest: { ...result, time: new Date().toISOString() } }

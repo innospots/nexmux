@@ -75,7 +75,8 @@ export class ClientTemplateCompatService {
           tags: [],
           sourceClientCode: source.code,
           gatewayTypeLabel: source.gatewayTypeLabel ?? 'OpenAI Chat',
-          description: source.description ?? ''
+          description: source.description ?? '',
+          authRoutes: grantsToRows(source.config.routeGrants, routes)
         }
       }
     } else {

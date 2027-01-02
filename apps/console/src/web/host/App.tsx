@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentProps } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { SitemapApp } from '@pactor-app/app'
 import { CatalogTree, Login, PermissionGrantPanel } from '@pactor-app/blocks'
 import { registerChartComponents } from '@pactor-app/chart'
@@ -76,6 +76,21 @@ export function App() {
     [merged.components]
   )
   const [locale, setLocale] = useState<string>(() => readStoredLocale())
+  const navigate = useCallback((to: string): void => {
+    const queryIndex = to.indexOf('?')
+    const path = queryIndex >= 0 ? to.slice(0, queryIndex) : to
+    const query = queryIndex >= 0 ? to.slice(queryIndex) : ''
+    // Comlino's framework IAM pages navigate to their canonical `/iam*`
+    // paths; Nexmux mounts the same pages under `/console/*`.
+    const target =
+      path === '/iam/detail'
+        ? `/console/roles/detail${query}`
+        : path === '/iam'
+          ? `/console/roles${query}`
+          : to
+    window.history.pushState(null, '', target)
+    window.dispatchEvent(new Event('pactor:sitemap-navigate'))
+  }, [])
 
   useEffect(() => {
     document.documentElement.lang = locale
@@ -122,6 +137,7 @@ export function App() {
     <NexmuxAppearanceProvider>
       <SitemapApp
         sources={['/api/sitemap']}
+        navigate={navigate}
         pageEndpoint={(pageId: string) => `/api/pages/${pageId}`}
         httpAdapter={httpAdapter}
         locale={locale}

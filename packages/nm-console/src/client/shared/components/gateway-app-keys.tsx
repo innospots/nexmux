@@ -84,6 +84,7 @@ export function GatewayAppKeys({ code }: { code?: string }) {
   const [createOpen, setCreateOpen] = useState(false)
   const [newName, setNewName] = useState('')
   const [rotateTarget, setRotateTarget] = useState<ClientAppKey | null>(null)
+  const [revokeTarget, setRevokeTarget] = useState<ClientAppKey | null>(null)
   const [secret, setSecret] = useState<{ mode: 'created' | 'rotated'; keyId: string; name: string; plaintext: string } | null>(null)
   const [modalError, setModalError] = useState('')
   const nameInputRef = useRef<HTMLInputElement>(null)
@@ -156,6 +157,25 @@ export function GatewayAppKeys({ code }: { code?: string }) {
           name: result.appKey.name,
           plaintext: result.appKeyPlaintext
         })
+      })
+      .catch((e) => {
+        setModalError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => setBusy(''))
+  }
+
+  const submitRevoke = (): void => {
+    if (!code || revokeTarget === null || busy !== '') return
+    const target = revokeTarget
+    setBusy('revoke')
+    setModalError('')
+    void requestJson<{ keyId: string }>(
+      `/api/d/clients/${encodeURIComponent(code)}/app-keys/${encodeURIComponent(target.id)}/revoke`,
+      { method: 'POST', body: '{}' }
+    )
+      .then(async () => {
+        setRevokeTarget(null)
+        await load()
       })
       .catch((e) => {
         setModalError(e instanceof Error ? e.message : String(e))
@@ -252,6 +272,19 @@ export function GatewayAppKeys({ code }: { code?: string }) {
                 >
                   轮换 Secret
                 </button>
+                {key.status === 'active' ? (
+                  <button
+                    type="button"
+                    className="rg-btn gw-btn-sm gw-danger-btn"
+                    disabled={busy !== ''}
+                    onClick={() => {
+                      setModalError('')
+                      setRevokeTarget(key)
+                    }}
+                  >
+                    吊销
+                  </button>
+                ) : null}
               </div>
             </div>
           ))}
@@ -363,6 +396,55 @@ export function GatewayAppKeys({ code }: { code?: string }) {
               </button>
               <button type="button" className="rg-btn rg-btn-primary gw-danger-btn" disabled={busy !== ''} onClick={submitRotate}>
                 {busy === 'rotate' ? '轮换中…' : '确认轮换'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {revokeTarget !== null ? (
+        <div
+          className="gw-modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && busy === '') {
+              setRevokeTarget(null)
+              setModalError('')
+            }
+          }}
+        >
+          <div className="gw-modal gw-modal-sm" role="dialog" aria-modal="true" aria-labelledby="gw-revoke-key-title">
+            <div className="gw-modal-head">
+              <div>
+                <h4 id="gw-revoke-key-title">吊销 AppKey</h4>
+                <p>吊销后该 AppKey 立即失效，且不可恢复。</p>
+              </div>
+              <button
+                type="button"
+                className="gw-modal-close"
+                aria-label="关闭"
+                disabled={busy !== ''}
+                onClick={() => {
+                  setRevokeTarget(null)
+                  setModalError('')
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <div className="gw-modal-body">
+              <div className="gw-rotate-target">
+                <span className="gw-appkey-name">{revokeTarget.name}</span>
+                <code className="gw-appkey-id">{revokeTarget.id}</code>
+              </div>
+              {modalError !== '' ? <div className="rg-banner is-error">{modalError}</div> : null}
+            </div>
+            <div className="gw-modal-foot">
+              <button type="button" className="rg-btn" disabled={busy !== ''} onClick={() => setRevokeTarget(null)}>
+                取消
+              </button>
+              <button type="button" className="rg-btn rg-btn-primary gw-danger-btn" disabled={busy !== ''} onClick={submitRevoke}>
+                {busy === 'revoke' ? '吊销中…' : '确认吊销'}
               </button>
             </div>
           </div>

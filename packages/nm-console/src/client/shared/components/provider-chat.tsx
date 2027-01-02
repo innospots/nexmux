@@ -77,7 +77,7 @@ export function ProviderChat({ code }: { code?: string }) {
         setLoadError('')
         const models = record.models ?? []
         const preferred = models.find((item) => item.status !== 'OFFLINE') ?? models[0]
-        setModelCode(preferred?.code ?? '')
+        setModelCode(preferred?.providerModelId ?? preferred?.code ?? '')
       })
       .catch((error: unknown) => {
         if (!cancelled) setLoadError(error instanceof Error ? error.message : '加载供应商信息失败')
@@ -114,7 +114,7 @@ export function ProviderChat({ code }: { code?: string }) {
     const online = models.filter((item) => item.status !== 'OFFLINE')
     const list = online.length > 0 ? online : models
     return list.map((item) => ({
-      value: item.code,
+      value: item.providerModelId ?? item.code,
       label: item.providerModelId && item.providerModelId !== item.name ? `${item.name} · ${item.providerModelId}` : item.name
     }))
   }, [detail])

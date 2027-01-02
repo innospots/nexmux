@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks'
 import { ValidationError } from '@comlino/base'
 import { asRecord, str } from '../../shared/query.js'
 import { assertSafeOutboundUrl, privateOutboundAllowed } from '@nexmux/nm-core'
@@ -9,6 +10,23 @@ export const PROTOCOL_LABELS: Record<string, string> = {
   'anthropic-messages': 'Anthropic 兼容',
   'google-generative-ai': 'Gemini 兼容',
   'typesafe-system-one': 'System One'
+}
+
+const PROBE_TIMEOUT_MS = 5_000
+
+export interface ProviderModelOption {
+  id: string
+  name: string
+}
+
+export interface ProviderModelsProbeResult {
+  ok: boolean
+  protocolOk: boolean
+  keyOk: boolean
+  models: ProviderModelOption[]
+  latencyMs: number
+  status?: number
+  detail: string
 }
 
 export function hostOf(baseUrl: string): string {
@@ -28,22 +46,134 @@ export function detectProtocolForUrl(baseUrl: string): string {
   return 'openai-chat'
 }
 
-export function catalogForUrl(baseUrl: string, protocol: string): string[] {
-  const host = hostOf(baseUrl)
-  if (host.includes('anthropic')) return ['claude-sonnet-4', 'claude-haiku-4', 'claude-opus-4']
-  if (host.includes('generativelanguage') || host.includes('gemini')) return ['gemini-2.5-pro', 'gemini-2.5-flash']
-  if (host.includes('deepseek')) return ['deepseek-chat', 'deepseek-reasoner', 'deepseek-r1']
-  if (host.includes('openai')) return ['gpt-4o', 'gpt-4.1', 'o4-mini', 'gpt-4o-mini', 'o3-mini']
-  if (host.includes('moonshot') || host.includes('kimi')) return ['kimi-k2-turbo-preview', 'kimi-k2-0711-preview']
-  if (host.includes('bigmodel') || host.includes('zhipu')) return ['glm-4.5', 'glm-4.5-air']
-  if (host.includes('x.ai')) return ['grok-4', 'grok-3-mini']
-  if (host.includes('mistral')) return ['mistral-large-latest', 'codestral-latest']
-  if (host.includes('openrouter')) return ['openai/gpt-4o', 'anthropic/claude-sonnet-4', 'deepseek/deepseek-r1']
-  if (host.includes('siliconflow')) return ['deepseek-ai/DeepSeek-V3', 'Qwen/Qwen3-235B']
-  if (host.includes('localhost') || host.includes('127.0.0.1')) return ['llama3.3', 'qwen2.5-coder']
-  if (protocol === 'anthropic-messages') return ['claude-sonnet-4', 'claude-haiku-4']
-  if (protocol === 'google-generative-ai') return ['gemini-2.5-pro', 'gemini-2.5-flash']
-  return ['model-a', 'model-b']
+function sanitizeProbeError(error: unknown, apiKey: string): string {
+  let message = error instanceof Error ? error.message : String(error)
+  if (apiKey !== '') message = message.split(apiKey).join('***')
+  message = message.replace(/\s+/g, ' ').trim()
+  if (message === '') return '无法连接上游服务'
+  return message.length > 180 ? `${message.slice(0, 177)}...` : message
+}
+
+function parseModels(payload: unknown): ProviderModelOption[] {
+  const record = asRecord(payload)
+  const rawList: unknown[] = Array.isArray(payload)
+    ? payload
+    : Array.isArray(record.data)
+      ? record.data
+      : Array.isArray(record.models)
+        ? record.models
+        : []
+  const seen = new Set<string>()
+  const result: ProviderModelOption[] = []
+  for (const item of rawList) {
+    let rawId = ''
+    let rawName = ''
+    if (typeof item === 'string') {
+      rawId = item.trim()
+      rawName = rawId
+    } else if (item !== null && typeof item === 'object') {
+      const row = item as Record<string, unknown>
+      rawId = str(row.id) || str(row.model) || str(row.modelId) || str(row.name)
+      rawName = str(row.displayName) || str(row.name) || rawId
+    }
+    const id = rawId.replace(/^models\//i, '').trim()
+    if (id === '' || seen.has(id)) continue
+    seen.add(id)
+    result.push({ id, name: rawName.replace(/^models\//i, '').trim() || id })
+  }
+  return result
+}
+
+function authHeadersOf(protocol: string, apiKey: string): Record<string, string> {
+  if (protocol === 'anthropic-messages') {
+    return {
+      ...(apiKey !== '' ? { 'x-api-key': apiKey } : {}),
+      'anthropic-version': '2023-06-01'
+    }
+  }
+  if (protocol === 'google-generative-ai') {
+    return apiKey !== '' ? { 'x-goog-api-key': apiKey } : {}
+  }
+  return apiKey !== '' ? { authorization: `Bearer ${apiKey}` } : {}
+}
+
+/**
+ * Probe an upstream provider's model catalog through its real HTTP API.
+ * Outbound URLs are SSRF-checked, redirects are rejected, and errors never
+ * echo the credential.
+ */
+export async function probeProviderModels(input: {
+  baseUrl: string
+  protocol: string
+  apiKey: string
+  timeoutMs?: number
+  fetcher?: typeof fetch
+}): Promise<ProviderModelsProbeResult> {
+  const baseUrl = input.baseUrl.trim()
+  const protocol = input.protocol.trim()
+  const apiKey = input.apiKey.trim()
+  const timeoutMs = Math.max(500, input.timeoutMs ?? PROBE_TIMEOUT_MS)
+  if (PROTOCOL_LABELS[protocol] === undefined) {
+    return { ok: false, protocolOk: false, keyOk: false, models: [], latencyMs: 0, detail: '不支持的协议类型' }
+  }
+  let endpoint: URL
+  try {
+    const safe = assertSafeOutboundUrl(baseUrl, { allowPrivate: privateOutboundAllowed(), purpose: 'provider' })
+    endpoint = new URL(`${safe.toString().replace(/\/+$/, '')}/models`)
+  } catch (error) {
+    const message = error instanceof Error && error.name === 'OutboundUrlError'
+      ? `Base URL 被安全策略拒绝：${sanitizeProbeError(error, apiKey)}`
+      : sanitizeProbeError(error, apiKey)
+    return { ok: false, protocolOk: false, keyOk: false, models: [], latencyMs: 0, detail: message }
+  }
+  const fetcher = input.fetcher ?? fetch
+  const started = performance.now()
+  try {
+    const response = await fetcher(endpoint, {
+      method: 'GET',
+      headers: { accept: 'application/json', ...authHeadersOf(protocol, apiKey) },
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs)
+    })
+    const latencyMs = Math.round(performance.now() - started)
+    const protocolOk = response.status !== 404
+    const keyOk = response.status !== 401 && response.status !== 403
+    if (!response.ok) {
+      return {
+        ok: false,
+        protocolOk,
+        keyOk,
+        models: [],
+        latencyMs,
+        status: response.status,
+        detail: `上游返回 HTTP ${response.status}${keyOk ? '' : '（鉴权失败，请检查 API Key）'}`
+      }
+    }
+    const payload = (await response.json().catch(() => null)) as unknown
+    if (payload === null) {
+      return { ok: false, protocolOk: true, keyOk: true, models: [], latencyMs, status: response.status, detail: '上游响应不是有效 JSON' }
+    }
+    const models = parseModels(payload)
+    return {
+      ok: true,
+      protocolOk: true,
+      keyOk: true,
+      models,
+      latencyMs,
+      status: response.status,
+      detail: models.length > 0 ? `已从上游获取 ${models.length} 个模型` : '上游响应成功，但未返回模型列表'
+    }
+  } catch (error) {
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+    return {
+      ok: false,
+      protocolOk: false,
+      keyOk: false,
+      models: [],
+      latencyMs: Math.round(performance.now() - started),
+      detail: timedOut ? `请求上游超时（${timeoutMs}ms）` : `无法连接上游：${sanitizeProbeError(error, apiKey)}`
+    }
+  }
 }
 
 export function detectProviderProtocol(rawBody: unknown): {
@@ -60,11 +190,11 @@ export function detectProviderProtocol(rawBody: unknown): {
     protocol,
     label: PROTOCOL_LABELS[protocol] ?? protocol,
     host: hostOf(baseUrl),
-    detail: `已根据 ${hostOf(baseUrl)} 识别为「${PROTOCOL_LABELS[protocol] ?? protocol}」`
+    detail: `已根据地址特征识别为「${PROTOCOL_LABELS[protocol] ?? protocol}」`
   }
 }
 
-export function quickTestProvider(rawBody: unknown): {
+export async function quickTestProvider(rawBody: unknown): Promise<{
   ok: boolean
   protocolOk: boolean
   keyOk: boolean
@@ -74,70 +204,58 @@ export function quickTestProvider(rawBody: unknown): {
   model: string
   latencyMs: number
   detail: string
-} {
+}> {
   const body = asRecord(rawBody)
   const baseUrl = str(body.baseUrl).trim()
   const protocol = str(body.protocol) || detectProtocolForUrl(baseUrl)
   const apiKey = str(body.apiKey).trim()
-  let model = str(body.model).trim()
-  let urlValid = false
-  try {
-    const parsed = assertSafeOutboundUrl(baseUrl, { allowPrivate: privateOutboundAllowed() })
-    urlValid = parsed.protocol === 'http:' || parsed.protocol === 'https:'
-  } catch {
-    urlValid = false
-  }
-  const protocolOk = urlValid && PROTOCOL_LABELS[protocol] !== undefined
-  const keyOk = apiKey !== '' && !apiKey.toLowerCase().includes('invalid')
-  const candidates = catalogForUrl(baseUrl, protocol)
-  if (model === '') model = candidates[0] ?? 'model-a'
-  const modelOk = protocolOk && keyOk && !model.toLowerCase().includes('invalid')
-  const ok = protocolOk && keyOk && modelOk
-  const detail = !protocolOk
-    ? 'Base URL 或协议无效，无法连接上游服务'
-    : !keyOk
-      ? 'API Key 无效或未填写'
-      : !modelOk
-        ? `模型「${model}」不可用`
-        : `协议、API Key 与模型「${model}」验证通过`
+  const model = str(body.model).trim()
+  const result = await probeProviderModels({ baseUrl, protocol, apiKey })
+  const modelOk = result.ok && model !== '' && result.models.some((item) => item.id === model)
+  const modelDetail = !result.ok
+    ? result.detail
+    : model === ''
+      ? '未指定模型'
+      : modelOk
+        ? `模型「${model}」在上游可用`
+        : `模型「${model}」不在上游模型列表中`
+  const ok = result.ok && modelOk
   return {
     ok,
-    protocolOk,
-    keyOk,
+    protocolOk: result.protocolOk,
+    keyOk: result.keyOk,
     modelOk,
     protocol,
     protocolLabel: PROTOCOL_LABELS[protocol] ?? protocol,
     model,
-    latencyMs: ok ? 268 : 0,
-    detail
+    latencyMs: result.latencyMs,
+    detail: modelDetail
   }
 }
 
-export function discoverProviderModels(rawBody: unknown): {
+export async function discoverProviderModels(rawBody: unknown): Promise<{
   items: Array<{ id: string; name: string }>
   protocol: string
   protocolLabel: string
   detail: string
-} {
+}> {
   const body = asRecord(rawBody)
   const baseUrl = str(body.baseUrl).trim()
   if (baseUrl === '') throw new ValidationError([{ field: 'baseUrl', code: 'REQUIRED', message: 'Base URL is required' }])
-  try {
-    assertSafeOutboundUrl(baseUrl, { allowPrivate: privateOutboundAllowed() })
-  } catch (error) {
-    throw new ValidationError([{ field: 'baseUrl', code: 'SSRF_BLOCKED', message: error instanceof Error ? error.message : 'Base URL is blocked' }])
-  }
   const protocol = str(body.protocol) || detectProtocolForUrl(baseUrl)
   const apiKey = str(body.apiKey).trim()
-  if (apiKey !== '' && apiKey.toLowerCase().includes('invalid')) {
-    throw new ValidationError([{ field: 'apiKey', code: 'INVALID', message: 'API Key 无效，无法获取模型列表' }])
+  const result = await probeProviderModels({ baseUrl, protocol, apiKey })
+  if (!result.ok) {
+    throw new ValidationError([{ field: 'baseUrl', code: 'UPSTREAM_ERROR', message: result.detail }])
   }
-  const items = catalogForUrl(baseUrl, protocol).map((id) => ({ id, name: id }))
+  if (result.models.length === 0) {
+    throw new ValidationError([{ field: 'baseUrl', code: 'UPSTREAM_ERROR', message: '上游未返回任何模型' }])
+  }
   return {
-    items,
+    items: result.models,
     protocol,
     protocolLabel: PROTOCOL_LABELS[protocol] ?? protocol,
-    detail: `已从 ${hostOf(baseUrl)} 获取 ${items.length} 个模型`
+    detail: result.detail
   }
 }
 
@@ -167,5 +285,5 @@ export function fetchProviderIcon(rawBody: unknown): { icon: string; label: stri
                 : host.includes('localhost') || host.includes('127.0.0.1')
                   ? 'terminal'
                   : 'sparkles'
-  return { icon, label: host, host, detail: `已从 ${host} 获取图标` }
+  return { icon, label: host, host, detail: `已根据上游域名 ${host} 推荐图标` }
 }

@@ -242,8 +242,8 @@ body:
                       action: util.request
                       params:
                         method: POST
-                        url: '${parent.row.status == ''enabled'' ? ''/api/d/ops/route-disable'' : parent.row.status == ''draft''
-                          ? ''/api/d/ops/route-publish'' : ''/api/d/ops/route-enable''}?code=${parent.row.code}'
+                        url: '${row.status == ''enabled'' ? ''/api/d/ops/route-disable'' : row.status == ''draft''
+                          ? ''/api/d/ops/route-publish'' : ''/api/d/ops/route-enable''}?code=${row.code}'
                     - action: if
                       params:
                         condition: ${actions.toggleResult == null || actions.toggleResult.ok == false}
@@ -260,7 +260,7 @@ body:
                         - action: message
                           params:
                             messageType: success
-                            text: '${parent.row.status == ''enabled'' ? ''已停用'' : parent.row.status == ''draft'' ? ''已发布'' : ''已启用''}'
+                            text: '${row.status == ''enabled'' ? ''已停用'' : row.status == ''draft'' ? ''已发布'' : ''已启用''}'
                         - action: reload
                           params:
                             dataSource: routes

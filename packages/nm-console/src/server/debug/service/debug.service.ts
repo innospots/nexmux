@@ -119,6 +119,8 @@ export class DebugService {
         item.upstreamModelId === rawCode ||
         item.upstreamModelId === normalized ||
         `${provider.code}~${item.upstreamModelId}` === normalized ||
+        `${provider.code}:${item.upstreamModelId}` === rawCode ||
+        `${provider.providerId}:${item.upstreamModelId}` === rawCode ||
         item.modelFamily === rawCode ||
         item.modelFamily === normalized ||
         item.providerModelId === rawCode

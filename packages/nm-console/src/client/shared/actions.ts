@@ -1364,6 +1364,50 @@ function createUtilActions(): Record<string, DebugAction> {
      * 导出 CSV（params.filename / params.rows 对象数组，表头取首行键序；
      * params.headers 可指定 [{key,label}] 与列序）。DSL 无 Blob/下载能力，在此桥接。
      */
+    "util.downloadCallLogs": async (action) => {
+      try {
+        const p = action.params ?? {};
+        const query = new URLSearchParams();
+        for (const key of ["start", "end", "status", "gateway", "model", "provider", "route"]) {
+          const value = str(p[key]);
+          if (value !== "" && value !== "all") query.set(key, value);
+        }
+        const suffix = query.toString() === "" ? "" : `?${query.toString()}`;
+        const response = await csrfFetch(`/api/d/call-logs-export${suffix}`, {
+          credentials: "include",
+          headers: { accept: "application/json" },
+        });
+        const payload = (await response.json().catch(() => ({}))) as {
+          success?: boolean;
+          message?: string;
+          data?: Record<string, unknown>;
+          content?: string;
+          filename?: string;
+          mimeType?: string;
+          rowCount?: number;
+        };
+        if (!response.ok || payload.success === false) {
+          throw new Error(payload.message || `HTTP ${response.status}`);
+        }
+        const data = payload.data ?? payload;
+        const content = str(data.content);
+        const mimeType = str(data.mimeType) || "text/csv;charset=utf-8";
+        const filename = str(data.filename) || "nexmux-call-logs.csv";
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(url);
+        return {
+          ok: true,
+          data: { rowCount: Number(data.rowCount) || 0, filename },
+        };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e : new Error(String(e)) };
+      }
+    },
     "util.exportCsv": (action) => {
       try {
         const p = action.params ?? {};

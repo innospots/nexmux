@@ -274,6 +274,11 @@ describe('real access endpoints', () => {
       }
     })
     expect(template.result).toMatchObject({ code: 'tpl-basic', name: '基础模板' })
+    const templateDetail = await h.call({ method: 'GET', path: '/api/d/client-templates/tpl-basic' })
+    expect(templateDetail.result).toMatchObject({
+      routeCount: 1,
+      authRoutes: [expect.objectContaining({ code: 'general', alias: 'general', name: '通用' })]
+    })
 
     const fromTemplate = await h.call({
       method: 'POST',
@@ -529,6 +534,9 @@ describe('settings, snapshot and observability', () => {
     expect(ok.result).toMatchObject({ reply: 'pong', status: 200, tokensIn: 3, tokensOut: 1 })
     expect(captured).toMatchObject({ kind: 'model', providerCode: 'openai', upstreamModelId: 'gpt-4o-mini', text: 'ping' })
     expect(JSON.stringify(ok.result)).not.toContain('sk-super-secret-123456')
+
+    const colonCode = await h.call({ method: 'POST', path: '/api/d/debug/model-invoke', body: { modelCode: 'openai:gpt-4o-mini', text: 'ping' } })
+    expect(colonCode.result).toMatchObject({ reply: 'pong', status: 200 })
 
     const failed = await h.call({ method: 'POST', path: '/api/d/debug/model-invoke', body: { modelCode: 'openai~missing', text: 'ping' } })
     expect(failed.result).toMatchObject({ status: 404 })

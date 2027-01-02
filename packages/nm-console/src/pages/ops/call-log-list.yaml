@@ -104,6 +104,40 @@ body:
           params:
             messageType: success
             text: 调用日志已刷新
+    - type: Button
+      props:
+        text: 导出 CSV
+        icon: download
+        size: small
+      events:
+        onClick:
+        - id: exportResult
+          action: util.downloadCallLogs
+          params:
+            start: ${state.range.start}
+            end: ${state.range.end}
+            status: ${state.status}
+            gateway: ${state.gateway}
+            model: ${state.model}
+            provider: ${state.provider}
+            route: ${state.route}
+        - action: if
+          params:
+            condition: ${actions.exportResult == null || actions.exportResult.ok == false}
+            then:
+            - action: message
+              params:
+                messageType: error
+                text: '${actions.exportResult != null && actions.exportResult.error != null ? actions.exportResult.error.message
+                  : ''导出失败''}'
+        - action: if
+          params:
+            condition: ${actions.exportResult != null && actions.exportResult.ok != false}
+            then:
+            - action: message
+              params:
+                messageType: success
+                text: 已导出调用日志 CSV（脱敏）
   - type: Grid
     props:
       columns: 5

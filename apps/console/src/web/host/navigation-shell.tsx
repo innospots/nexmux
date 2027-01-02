@@ -1,4 +1,5 @@
 import { Icon, UserMenu } from '@pactor-app/ui'
+import { withCsrfHeader } from '@comlino/ui-modules'
 import {
   NavigationProvider,
   NavigationShell,
@@ -130,7 +131,16 @@ export function NexmuxAppShell({ menus, user, onNavigate, children }: NexmuxAppS
           window.dispatchEvent(new CustomEvent('comlino:locale-change', { detail: language }))
         }}
         onSignOut={() => {
-          navigateTo('/login')
+          const request: { method: string; credentials: RequestCredentials; headers: Record<string, string> } = {
+            method: 'POST',
+            credentials: 'include',
+            headers: { accept: 'application/json' }
+          }
+          void fetch('/api/auth/logout', withCsrfHeader(request))
+            .catch(() => undefined)
+            .finally(() => {
+              window.location.assign('/login')
+            })
         }}
         className="nexmux-shell-usermenu"
       />

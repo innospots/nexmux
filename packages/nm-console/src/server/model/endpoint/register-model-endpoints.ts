@@ -10,6 +10,9 @@ import { registerDeleteModelEndpoint } from './delete-model.endpoint.js'
 import { registerEnableModelEndpoint } from './enable-model.endpoint.js'
 import { registerDisableModelEndpoint } from './disable-model.endpoint.js'
 import { registerInvokeTestModelEndpoint } from './invoke-test-model.endpoint.js'
+import { registerAddModelSupplierEndpoint } from './add-model-supplier.endpoint.js'
+import { registerUpdateModelSupplierEndpoint } from './update-model-supplier.endpoint.js'
+import { registerDeleteModelSupplierEndpoint } from './delete-model-supplier.endpoint.js'
 
 /** Register all model catalog compatibility endpoints (one route per endpoint file). */
 export function registerModelEndpoints(context: Context, runtime: ConsoleRuntime): void {
@@ -23,4 +26,7 @@ export function registerModelEndpoints(context: Context, runtime: ConsoleRuntime
   registerEnableModelEndpoint(context, runtime)
   registerDisableModelEndpoint(context, runtime)
   registerInvokeTestModelEndpoint(context, runtime)
+  registerAddModelSupplierEndpoint(context, runtime)
+  registerUpdateModelSupplierEndpoint(context, runtime)
+  registerDeleteModelSupplierEndpoint(context, runtime)
 }

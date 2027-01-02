@@ -109,6 +109,7 @@ export interface CostRecord {
   providerName: string
   providerCode?: string
   currency: string
+  billingUnit?: string
   priceVersion: string
   priceEffective: string
   tierUpto: number | null

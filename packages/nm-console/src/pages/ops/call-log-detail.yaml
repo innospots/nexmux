@@ -149,7 +149,7 @@ body:
           children:
           - type: Text
             props:
-              text: 计费 (USD)
+              text: 计费
               type: secondary
               className: cl-metric-label
           - type: Text
@@ -833,7 +833,7 @@ body:
                     children:
                     - type: Text
                       props:
-                        text: 计费 (USD)
+                        text: 计费
                         type: secondary
                         className: cl-kv-label
                     - type: Text

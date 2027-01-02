@@ -175,14 +175,14 @@ export class RouteCompatService {
     if (first === undefined) {
       throw new BusinessError(RouteCodes.INVALID_CONFIG, { reason: 'no candidate model' })
     }
-    const reply = `路由 ${simulation.routeCode} 模拟调用成功：命中模型 ${modelCode}`
+    const reply = `已按路由 ${simulation.routeCode} 选中候选模型 ${modelCode}（仅模拟选路，不调用上游）`
     return {
       requestId: `sim_${Date.now().toString(36)}`,
       reply,
-      tokensIn: 12,
-      tokensOut: Math.ceil(reply.length / 4),
-      ttftMs: 120,
-      latencyMs: 268,
+      tokensIn: 0,
+      tokensOut: 0,
+      ttftMs: 0,
+      latencyMs: 0,
       status: 200,
       routeCode: simulation.routeCode,
       modelCode,

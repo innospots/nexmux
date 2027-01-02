@@ -109,9 +109,9 @@
 | POST | `/api/d/providers/:code/connection-test` | 连接测试/校验密钥 | 不返回密钥；超时/错误脱敏摘要 |
 | GET | `/api/d/model-catalog` | 模型目录（只读聚合） | 按 `model_family` 聚合 `nm_provider_model`；`keyword,typeChip,provChips,pageNo,pageSize`；返回分页+筛选项（型号、供应商实例数、能力、路由引用摘要） |
 | GET | `/api/d/model-catalog/:family` | 型号目录详情（只读） | 列出各供应商的 `nm_provider_model` 实例、默认参数/能力、成本方案引用、被哪些路由/成员引用；不提供写操作 |
-| GET/POST | `/api/d/price-books` | 价格方案列表/新建 | 按 `priceDomain`（当前 `MODEL_GATEWAY`，预留 `TOOL_INVOKE`/`PLUGIN_SERVICE`）+ `purpose=COST|SELL` 筛选；新建必须指定 `priceDomain/purpose/code` 并生成初始 DRAFT 版本；`code` 全局唯一；资源 `pricing:view` / `pricing:manage` |
+| GET/POST | `/api/d/price-books` | 价格方案列表/新建 | 按 `priceDomain`（当前 `MODEL_GATEWAY`，预留 `TOOL_INVOKE`/`PLUGIN_SERVICE`）+ `purpose=COST|SELL` 筛选；新建必须指定 `priceDomain/purpose/code` 并生成初始 DRAFT 版本；支持 `pricingUnit=CURRENCY|CREDIT`（缺省 `CURRENCY`；`CREDIT` 仅 `SELL` 允许，档位值为每 1 积分可兑换的 Token 数且必须 > 0）；`code` 全局唯一；资源 `pricing:view` / `pricing:manage` |
 | GET | `/api/d/price-books/:code` | 价格方案详情/版本历史 | 返回 `priceDomain`、`purpose`、各版本档位/时段/状态/生效时间与当前 ACTIVE 版本 |
-| POST | `/api/d/price-books/:code/versions` | 新建价格版本 | 已发布版本不可修改；创建 DRAFT；提交审计 |
+| POST | `/api/d/price-books/:code/versions` | 新建价格版本 | 已发布版本不可修改；创建 DRAFT；可传 `pricingUnit`（缺省沿用上一版本）与 `tiers`；提交审计 |
 | POST | `/api/d/price-books/:code/versions/:version/activate` | 激活价格版本 | 校验 `priceDomain + purpose` 与引用方兼容（nm_provider_model 仅 `MODEL_GATEWAY/COST`、路由/成员仅 `MODEL_GATEWAY/SELL`）；旧 ACTIVE → ARCHIVED；写框架审计并触发配置快照刷新；`pricing:manage` |
 | POST | `/api/d/price-books/:code/versions/:version/archive` | 归档版本 | 不可归档唯一 ACTIVE（需先激活新版本）；写审计 |
 | GET | `/api/d/provider-options`、`/api/d/route-member-options` | 选项数据源 | `route-member-options` 直接返回供应商模型实例（`providerModelId`、provider、`modelFamily`、`upstreamModelId`、启用状态、可选售价方案），不经过逻辑模型 |
@@ -141,9 +141,9 @@
 | 方法 | 路径 | 说明 | 关键点 |
 | --- | --- | --- | --- |
 | GET | `/api/d/clients` | 网关列表（卡片） | `keyword,pageNo,pageSize`；返回状态/协议/授权路由数/有效期/AppKey 摘要 |
-| POST | `/api/d/clients` | 新建网关 | 基础/对外访问/路由授权/配额/限流；返回一次性 AppKey Secret（仅创建响应） |
-| GET | `/api/d/clients/:code` | 网关详情 | 含 AppKeys 摘要、授权路由、配额/限流规则、接入信息（不返回 Secret） |
-| PUT | `/api/d/clients/:code` | 编辑网关 | 基础配置+规则数组更新（或拆子资源接口）；提交框架审计并触发快照刷新 |
+| POST | `/api/d/clients` | 新建网关 | 基础/对外访问/路由授权/配额/限流/`billingPolicy`（`sellPriceBookCode`+`billingMultiplier`，可选）；`sellPriceBookCode` 必须指向存在的 `SELL` 方案，`billingMultiplier` 必须 > 0；返回一次性 AppKey Secret（仅创建响应） |
+| GET | `/api/d/clients/:code` | 网关详情 | 含 AppKeys 摘要、授权路由、配额/限流规则、`billingPolicy`（`sellPriceBookCode`/`billingMultiplier`）、接入信息（不返回 Secret） |
+| PUT | `/api/d/clients/:code` | 编辑网关 | 基础配置+规则数组+`billingPolicy` 更新（部分字段更新保留未提交字段）；提交框架审计并触发快照刷新 |
 | DELETE | `/api/d/clients/:code` | 删除网关 | 确认后删除；提交框架审计并触发快照刷新 |
 | POST | `/api/d/clients/:code/enable` / `disable` | 启停网关 | 停用后 AppKey 调用被拒绝；提交框架审计并触发快照刷新 |
 | POST | `/api/d/clients/:code/app-keys` | 新建 AppKey | 返回 AppKey ID + Secret（仅一次）；提交框架审计并触发快照刷新 |
@@ -151,6 +151,7 @@
 | PATCH/DELETE | `/api/d/clients/:code/app-keys/:appKeyId` | 更新/吊销 AppKey | 吊销后不可用 |
 | PUT（或子资源快捷操作） | `/api/d/clients/:code` 的 `config_json.routeGrants` | 路由授权增删 | 路由授权作为网关配置的一部分随网关保存；校验路由存在；提交框架审计并触发快照刷新 |
 | PUT（或子资源快捷操作） | `/api/d/clients/:code` 的 `config_json.quotaRules` / `rateLimitRules` | 配额/限流规则增删改/启停 | 规则带内部 id/status 存在网关 `config_json`；整体保存或薄子资源操作改写同一 JSON；提交框架审计并触发快照刷新 |
+| PUT（或子资源快捷操作） | `/api/d/clients/:code` 的 `billingPolicy` | 网关级定价与计费策略 | `{ sellPriceBookCode, billingMultiplier }` 存入 `config_json.billingPolicy`；`sellPriceBookCode` 为空串=继承路由/成员售价方案，非空必须为存在的 `SELL` 价格方案；`billingMultiplier` 正数（默认 `1`）；优先级：网关 `sellPriceBookCode` > 路由成员 `sellPriceBookCode` > 路由 `pricing.sellPriceBookCode`；提交框架审计并触发快照刷新 |
 | GET/POST/DELETE | `/api/d/client-templates[/:code]` | 网关模板 | 另存为模板/从模板创建/删除模板；模板不含密钥明文 |
 | GET | `/api/d/clients/:code/access-guide` | 接入信息（Base URL、协议示例、AppKey ID 提示） | 不返回 Secret；可供页面 GatewayAccess 组件消费 |
 | POST | `/api/d/clients/:code/chat`（或 WebSocket/SSE 经网关） | 网关对话测试（目标） | 真实阶段可走 `/v1/**` 携带测试 AppKey；Mock 阶段由客户端 actions 模拟流式 |

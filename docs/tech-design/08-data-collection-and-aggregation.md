@@ -169,13 +169,14 @@ Gateway 请求完成（成功/失败/取消/流中断）
 
 ### 5.1 定价快照与计算流程
 
-1. **请求开始**：按命中的 `providerModelId` 解析成本方案（`nm_provider_model.cost_price_book_code` 在 `price_domain=MODEL_GATEWAY`、`purpose=COST` 下的 ACTIVE 版本 + `cost_rate`），按路由 `pricing.sellPriceBookCode`/成员覆盖解析售价方案（`price_domain=MODEL_GATEWAY`、`purpose=SELL` 的 ACTIVE 版本）；分别固化 `priceDomain`、code、版本、币种、档位表、时段倍率（当前星期/时间）为 `PricingSnapshot`。领域/用途不匹配或成本/售价缺失则 `priced=false`（不按 0 计费）。
+1. **请求开始**：按命中的 `providerModelId` 解析成本方案（`nm_provider_model.cost_price_book_code` 在 `price_domain=MODEL_GATEWAY`、`purpose=COST` 下的 ACTIVE 版本 + `cost_rate`）；售价方案按优先级解析 `nm_client.config_json.billingPolicy.sellPriceBookCode`（网关级覆盖）> 命中路由成员的 `sellPriceBookCode` > 路由 `config_json.pricing.sellPriceBookCode`（均为 `price_domain=MODEL_GATEWAY`、`purpose=SELL` 的 ACTIVE 版本），并读取网关 `billingPolicy.billingMultiplier`（默认 `1`）；固化 `priceDomain`、code、版本、来源 `sellPriceBookSource`、计费单位 `pricingUnit/billingUnit`、`billingMultiplier`、币种、档位表、时段倍率（当前星期/时间）为 `PricingSnapshot`。领域/用途不匹配、成本/售价缺失、金额模式币种不一致或换算比例非法则 `priced=false`（不按 0 计费）。
 2. **请求完成**：采集 usage tokens（优先上游 `usage` 字段；缺失时按估算器估算并标记 `usage_source=ESTIMATED`；流式从最终 chunk/累计事件提取，取消/中断时按已产生 usage 或估算）。
 3. **计费计算**（Decimal.js，禁止浮点直接算金额）：
    - 按 `input_tokens` 落入 `UPTO` 档位（多档累计规则需与产品定价语义一致；当前产品定价表按 `UPTO` 分档、最后一行 ∞，实现按对应档位单价乘用量；若采用分段累计需在 formulaVersion 固定并测试）。
-   - 成本：`input_cost = input_tokens / 1e6 * costTierPrice * costTimeMultiplier`（缓存读写同理）；`cost = 分项合计 * costRate`；
-   - 售价：`input_billed = input_tokens / 1e6 * sellTierPrice * sellTimeMultiplier`（缓存读写同理）；`billed = 分项合计`；`margin = billed - cost`；
-   - 币种与精度：第一版要求成本方案与售价方案同币种，不同币种的价格方案在创建/激活时直接拒绝（不做隐式换汇）；按框架 Settings `nexmux.service`（currency/currencyDecimals）的展示与舍入规则，计算保留高精度 decimal，落库按 DECIMAL(20,8)；聚合不跨币种混算，展示层按 `currency` 分列。
+   - 成本（始终按 `COST` 金额方案）：`input_cost = input_tokens / 1e6 * costTierPrice * costTimeMultiplier`（输出/缓存读写同理）；`standardCost = 分项合计`；`cost = standardCost * costRate`；
+   - 售价-金额模式（`SELL` 方案 `pricing_unit=CURRENCY`）：`input_sell = input_tokens / 1e6 * sellTierPrice * sellTimeMultiplier`（输出/缓存读写同理）；`billed = 分项合计 * billingMultiplier`；`margin = billed - cost`；
+   - 售价-积分模式（`SELL` 方案 `pricing_unit=CREDIT`，档位值 = 每 1 积分可兑换的 Token 数 `tokensPerCredit`）：`input_credits = input_tokens / tokensPerCredit.input`（输出/缓存读写同理，按各自兑换比例）；`credits = Σ 分项积分 * sellTimeMultiplier`；`billed = credits * billingMultiplier`（单位：积分），同时写入 `billedCredits`；`tokensPerCredit` 与各分项积分写入 `cost_json`；此时 `margin = null`（成本为币种、对外计费为积分，不做跨单位相减）；`formulaVersion = v2-credit`（金额模式为 `v2`）；
+   - 币种与精度：金额模式要求成本方案与售价方案同币种，不同币种则 `priced=false`（`unpricedReason=currency_mismatch`，不做隐式换汇）；积分模式成本仍按 `COST` 方案的币种核算，`billed` 为积分数值；按框架 Settings `nexmux.service`（currency/currencyDecimals）的展示与舍入规则，计算保留高精度 decimal，落库按 DECIMAL(20,8)（金额与积分均 8 位小数）；聚合不跨币种混算，展示层按 `currency` 分列，积分请求在调用日志/成本明细按 `billingUnit=CREDIT` 显示“积分”。
 4. **快照固化**：`nm_request_log.cost_json.pricingSnapshot` 保存请求开始时的完整价格依据；后续改价不影响历史成本。
 5. **未定价**：`priced=false` 记录照常写入，成本/收入报表单列或剔除并告警（不能当成 $0）。
 
@@ -184,7 +185,7 @@ Gateway 请求完成（成功/失败/取消/流中断）
 | 指标 | 定义/来源 |
 | --- | --- |
 | 标准成本（standard） | 使用成本方案原价（未乘 `costRate`）计算的成本；`cost` 为乘 `costRate` 后的实际成本；`billed` 为售价方案计算结果（产品用量页标准/成本/计费口径以 `nm_request_log.cost_json` 与定价快照为准） |
-| 计费成本（cost/billed） | 按实际生效价格/倍率计算的成本与对外计费金额；`margin = billed - cost` |
+| 计费成本（cost/billed） | 按实际生效价格/倍率计算的成本与对外计费：金额模式 `billed = 售价 × billingMultiplier`、`margin = billed - cost`；积分模式 `billed` 为积分数量（`cost_json.billingUnit=CREDIT`，`margin=null`），成本仍为 `COST` 方案币种金额 |
 | 请求数 | `nm_request_log` 记录数（请求量包含成功/失败/取消/未完成全部已处理请求，按状态分列；成功率 = SUCCESS 数 / 请求数） |
 | Token | 上游 usage 优先；估算标记；输入/输出/缓存分项；页面紧凑/完整显示仅格式化，聚合始终用原始整数 |
 | 成功率 | `success_count / total_requests * 100`（与 06 文档一致） |

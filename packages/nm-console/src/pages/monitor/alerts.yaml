@@ -1,0 +1,17 @@
+dsl: '1.0'
+page:
+  id: alerts
+  title: 告警中心
+  name: alertCenter
+  description: 观测监控 / 告警中心：告警规则管理、即时评估与告警事件通知状态
+body:
+  type: Page
+  children:
+  - type: PageHeader
+    props:
+      title: 告警中心
+      description: 管理告警规则并基于真实请求日志窗口评估，查看 FIRING/RESOLVED 事件与通知投递状态；写入受 nexmux.console.settings:manage 控制。
+  - type: AlertCenter
+access:
+  type: resource
+  resource: nexmux.console.monitor:view

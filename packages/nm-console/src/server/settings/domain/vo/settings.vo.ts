@@ -16,6 +16,7 @@ export interface ServiceSettingsVo {
   liveMonitorMode: 'MEMORY_FIRST' | 'DATABASE_ONLY'
   requestTimeoutMs: number
   upstreamConnectTimeoutMs: number
+  publicBaseUrl: string
 }
 
 export type ServiceSettingsUpdateRequest = Partial<ServiceSettingsVo>

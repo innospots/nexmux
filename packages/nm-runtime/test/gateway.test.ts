@@ -1057,4 +1057,126 @@ describe('snapshots and debug channel', () => {
       return err.statusCode === 401 && !err.message.includes('sk-debug-secret-0001')
     })
   })
+
+  it('streams real upstream SSE deltas through the runtime debug channel', async () => {
+    const transport = new MockTransport(async () => ({
+      headers: { 'content-type': 'text/event-stream' },
+      body: streamFrom([
+        'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    }))
+    const channel = new RuntimeDebugChannel(transport)
+    const chunks: Array<{ delta?: string; meta?: { reply: string; tokensIn: number; tokensOut: number; status: number; requestJson?: string; target?: string } }> = []
+    for await (const chunk of channel.stream({
+      kind: 'model',
+      requestId: 'dbg-stream-1',
+      modelCode: 'mock~mock-model',
+      modelName: 'Mock Model',
+      providerCode: 'mock',
+      providerName: 'Mock Provider',
+      protocol: 'openai-chat',
+      baseUrl: HTTPS,
+      upstreamModelId: 'mock-model',
+      apiKey: 'sk-debug-secret-0001',
+      text: 'ping',
+      stream: true
+    })) {
+      chunks.push(chunk)
+    }
+    expect(transport.calls[0]!.body).toContain('"stream":true')
+    expect(chunks.filter((chunk) => chunk.delta !== undefined).map((chunk) => chunk.delta)).toEqual(['Hel', 'lo'])
+    const meta = chunks.find((chunk) => chunk.meta !== undefined)?.meta
+    expect(meta).toMatchObject({
+      reply: 'Hello',
+      tokensIn: 3,
+      tokensOut: 2,
+      status: 200,
+      target: 'Mock Model · Mock Provider'
+    })
+    expect(meta?.requestJson).toContain('"stream":true')
+
+    const failing = new MockTransport(async () => ({
+      statusCode: 401,
+      body: JSON.stringify({ error: { message: 'bad key sk-debug-secret-0001' } })
+    }))
+    await expect(async () => {
+      for await (const _chunk of new RuntimeDebugChannel(failing).stream({
+        kind: 'model',
+        requestId: 'dbg-stream-2',
+        modelCode: 'mock~mock-model',
+        modelName: 'Mock Model',
+        providerCode: 'mock',
+        providerName: 'Mock Provider',
+        protocol: 'openai-chat',
+        baseUrl: HTTPS,
+        upstreamModelId: 'mock-model',
+        apiKey: 'sk-debug-secret-0001',
+        text: 'ping',
+        stream: true
+      })) {
+        void _chunk
+      }
+    }).rejects.toSatisfy((error: unknown) => {
+      const err = error as Error & { statusCode?: number }
+      return err.statusCode === 401 && !err.message.includes('sk-debug-secret-0001')
+    })
+  })
+
+  it('applies gateway-level credit pricing policy overrides and multiplier', async () => {
+    const snapshot = makeSnapshot((snap) => {
+      const client = snap.clients.clt_1 as Record<string, unknown>
+      const config = (client.config ?? {}) as Record<string, unknown>
+      client.config = {
+        ...config,
+        billingPolicy: { sellPriceBookCode: 'sell-credit', billingMultiplier: '1.5' }
+      }
+      snap.priceBooks.pbr_credit = {
+        priceBookId: 'pbr_credit',
+        code: 'sell-credit',
+        purpose: 'SELL',
+        pricingUnit: 'CREDIT',
+        version: 3,
+        currency: 'USD',
+        effectiveAt: null,
+        tiers: [{ upto: null, input: '1000', output: '200', cacheRead: null, cacheWrite: null }],
+        timeRules: []
+      }
+    })
+    const { service, logs } = await setup({ snapshot })
+    const response = await service.handleChat({
+      headers: authHeaders,
+      body: { model: 'general', messages: [{ role: 'user', content: 'hi' }] },
+      requestId: 'req-credit'
+    })
+    expect(response.statusCode).toBe(200)
+    expect(logs).toHaveLength(1)
+    const log = logs[0] as Record<string, unknown>
+    expect(log).toMatchObject({
+      requestId: 'req-credit',
+      status: 'SUCCESS',
+      priced: true,
+      currency: 'USD',
+      cost: '0.00060000',
+      billed: '0.52500000'
+    })
+    const detail = log.costJson as Record<string, unknown>
+    expect(detail).toMatchObject({
+      pricingUnit: 'CREDIT',
+      billingUnit: 'CREDIT',
+      billingMultiplier: '1.5',
+      sellPriceBookCode: 'sell-credit',
+      sellPriceVersion: 3,
+      sellPriceBookSource: 'GATEWAY_POLICY',
+      billed: '0.52500000',
+      billedCredits: '0.52500000',
+      margin: null,
+      tokensPerCredit: { input: '1000', output: '200', cacheRead: null, cacheWrite: null }
+    })
+    const snapshotInfo = detail.pricingSnapshot as {
+      sellBook: { pricingUnit: string; code: string }
+    }
+    expect(snapshotInfo.sellBook).toMatchObject({ pricingUnit: 'CREDIT', code: 'sell-credit' })
+  })
 })

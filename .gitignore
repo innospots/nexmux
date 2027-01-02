@@ -46,3 +46,12 @@ data/
 .module-pack-*
 .plan.json
 dist-module/
+
+# Environment configs: only env.example is tracked; every other env file stays local
+/env.*
+!/env.example
+/env
+/.env
+/.env.*
+*.env
+*.env.*

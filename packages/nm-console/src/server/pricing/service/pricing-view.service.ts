@@ -43,6 +43,7 @@ export class PricingViewService {
       code: requireString(body, 'code'),
       name: body.name !== undefined ? str(body.name) : null,
       purpose: requireString(body, 'purpose'),
+      ...(body.pricingUnit !== undefined ? { pricingUnit: str(body.pricingUnit) } : {}),
       ...(body.priceDomain !== undefined ? { priceDomain: str(body.priceDomain) } : {}),
       ...(body.currency !== undefined ? { currency: str(body.currency) } : {}),
       effectiveAt: parseEffectiveAt(body.effectiveAt),
@@ -58,6 +59,7 @@ export class PricingViewService {
     const body = asRecord(rawBody)
     const created = await this.services.pricing.createVersion(code, {
       ...(body.name !== undefined ? { name: str(body.name) } : {}),
+      ...(body.pricingUnit !== undefined ? { pricingUnit: str(body.pricingUnit) } : {}),
       ...(body.currency !== undefined ? { currency: str(body.currency) } : {}),
       effectiveAt: parseEffectiveAt(body.effectiveAt),
       tiers: parseTiers(body.tiers),

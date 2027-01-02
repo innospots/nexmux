@@ -32,6 +32,9 @@ export class PriceBookEntity extends BaseEntity {
   status: string = 'DRAFT'
 
   @Property({ type: 'string', length: FIELD_LENGTH.tiny })
+  pricingUnit: string = 'CURRENCY'
+
+  @Property({ type: 'string', length: FIELD_LENGTH.tiny })
   currency!: string
 
   @Property({ type: 'datetime', nullable: true })

@@ -3,7 +3,7 @@ page:
   id: client-detail
   title: 网关详情
   name: clientDetail
-  description: 模型与路由 / 网关详情：基本信息、对外访问配置、AppKey、路由授权、配额与限流策略
+  description: 模型与路由 / 网关详情：基本信息、对外访问配置、AppKey、路由授权、定价与计费策略、配额与限流策略
 state:
   pendingRouteId: ''
   routeOptions: []
@@ -42,7 +42,7 @@ body:
   - type: PageHeader
     props:
       title: 网关详情
-      description: 查看网关基本信息、对外访问配置、AppKey、授权路由、配额与限流策略。
+      description: 查看网关基本信息、对外访问配置、AppKey、授权路由、定价与计费策略、配额与限流策略。
     children:
     - type: Button
       props:
@@ -684,6 +684,13 @@ body:
           props:
             text: 尚未授权路由。
             type: secondary
+      - type: Card
+        props:
+          className: gw-card
+        children:
+        - type: GatewayBillingPolicy
+          props:
+            code: ${route.params.code}
       - type: Card
         props:
           className: gw-card

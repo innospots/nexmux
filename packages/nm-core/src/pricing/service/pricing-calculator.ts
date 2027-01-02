@@ -98,3 +98,68 @@ function inWindow(time: string, start: string, end: string): boolean {
   if (start < end) return time >= start && time < end
   return time >= start || time < end
 }
+
+export interface CreditChargeResult {
+  credits: string
+  tierIndex: number
+  timeMultiplier: string
+  breakdown: {
+    input: string
+    output: string
+    cacheRead: string
+    cacheWrite: string
+  }
+  tokensPerCredit: {
+    input: string
+    output: string
+    cacheRead: string | null
+    cacheWrite: string | null
+  }
+}
+
+/**
+ * Credit-mode charge: tier `input` / `output` / cache fields represent
+ * "tokens per 1 credit" (积分与 token 的换算比例). Credits consumed are
+ * `tokens / tokensPerCredit`, summed across categories, then multiplied by the
+ * matched time rule multiplier.
+ */
+export function calculateCreditCharge(input: PriceCalculationInput): CreditChargeResult | null {
+  if (input.tiers.length === 0) return null
+  const tierIndex = resolveTierIndex(input.tiers, input.inputTokens)
+  const tier = input.tiers[tierIndex]!
+  const tokensPerInput = new Decimal(tier.input)
+  const tokensPerOutput = new Decimal(tier.output)
+  if (tokensPerInput.lte(0) || tokensPerOutput.lte(0)) return null
+  const inputCredits = perCredit(input.inputTokens, tokensPerInput)
+  const outputCredits = perCredit(input.outputTokens, tokensPerOutput)
+  const cacheReadCredits = tier.cacheRead === null
+    ? new Decimal(0)
+    : perCredit(input.cacheReadTokens ?? 0, new Decimal(tier.cacheRead))
+  const cacheWriteCredits = tier.cacheWrite === null
+    ? new Decimal(0)
+    : perCredit(input.cacheWriteTokens ?? 0, new Decimal(tier.cacheWrite))
+  const timeMultiplier = resolveTimeMultiplier(input.timeRules ?? [], input.at ?? new Date(), input.timezone ?? 'UTC')
+  const subtotal = inputCredits.plus(outputCredits).plus(cacheReadCredits).plus(cacheWriteCredits)
+  return {
+    credits: subtotal.mul(timeMultiplier).toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toFixed(8),
+    tierIndex,
+    timeMultiplier: timeMultiplier.toString(),
+    breakdown: {
+      input: inputCredits.toFixed(8),
+      output: outputCredits.toFixed(8),
+      cacheRead: cacheReadCredits.toFixed(8),
+      cacheWrite: cacheWriteCredits.toFixed(8)
+    },
+    tokensPerCredit: {
+      input: tier.input,
+      output: tier.output,
+      cacheRead: tier.cacheRead,
+      cacheWrite: tier.cacheWrite
+    }
+  }
+}
+
+function perCredit(tokens: number, tokensPerCredit: Decimal): Decimal {
+  if (tokens <= 0) return new Decimal(0)
+  return new Decimal(tokens).div(tokensPerCredit)
+}

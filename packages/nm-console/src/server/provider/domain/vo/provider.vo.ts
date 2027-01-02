@@ -38,7 +38,7 @@ export interface ProviderRecord {
   availableModelCount: number
   description: string
   capabilityExtension: string
-  /** Optional advanced provider settings collected by the custom onboarding form (mock only). */
+  /** Optional advanced provider settings collected by the provider onboarding/edit forms. */
   advanced?: Record<string, unknown>
   /** Human-readable summary of advanced.timeMultipliers for detail views. */
   timeMultipliersText?: string

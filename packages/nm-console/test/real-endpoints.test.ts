@@ -95,7 +95,10 @@ describe('real provider and pricing endpoints', () => {
     const version = await h.call({
       method: 'POST',
       path: '/api/d/price-books/cost-openai/versions',
-      body: { tiers: [{ upto: null, input: '1.5', output: '6', cacheRead: null, cacheWrite: null }] }
+      body: {
+        tiers: [{ upto: null, input: '1.5', output: '6', cacheRead: null, cacheWrite: null }],
+        timeRules: [{ days: ['MON'], start: '22:00', end: '06:00', multiplier: '0.8' }]
+      }
     })
     const versionVo = version.result as { version: number; status: string }
     expect(versionVo.version).toBe(2)
@@ -115,6 +118,96 @@ describe('real provider and pricing endpoints', () => {
 
     const archived = await h.call({ method: 'POST', path: '/api/d/price-books/cost-openai/versions/1/archive' })
     expect((archived.result as { status: string }).status).toBe('ARCHIVED')
+
+    const modelSaved = await h.call({
+      method: 'POST',
+      path: '/api/d/ops/model-save',
+      query: { code: 'openai~gpt-4o-mini' },
+      body: { costPriceBookCode: 'cost-openai', costRate: '1.25' }
+    })
+    expect(modelSaved.result).toMatchObject({
+      costPriceBookCode: 'cost-openai',
+      costRate: '1.25',
+      currency: 'USD',
+      priceVersion: '2'
+    })
+    const modelRecord = modelSaved.result as {
+      pricingSummary: string
+      tiers: Array<{ input: number; output: number }>
+      timeMultipliers: Array<{ days: string; start: string; end: string; rate: number }>
+      priceVersions: Array<{ version: string; current: boolean; summary: string }>
+      suppliers: Array<{ providerModelId: string; costPriceBookCode: string | null; costRateValue: number }>
+    }
+    expect(modelRecord.pricingSummary).toContain('cost-openai')
+    expect(modelRecord.pricingSummary).toContain('1.5/6')
+    expect(modelRecord.tiers).toEqual([{ upto: null, input: 1.5, output: 6, cacheRead: null, cacheWrite: null }])
+    expect(modelRecord.timeMultipliers).toMatchObject([{ days: '周一', start: '22:00', end: '06:00', rate: 0.8 }])
+    expect(modelRecord.priceVersions.map((item) => item.version)).toEqual(['2', '1'])
+    expect(modelRecord.priceVersions[0]).toMatchObject({ current: true })
+    expect(modelRecord.suppliers[0]).toMatchObject({ costPriceBookCode: 'cost-openai', costRateValue: 1.25 })
+  })
+
+  it('adds, updates and removes provider model bindings on a model family', async () => {
+    await seedProviderAndModel()
+    await h.call({
+      method: 'POST',
+      path: '/api/d/ops/provider-create',
+      body: {
+        displayName: 'Anthropic',
+        providerCode: 'anthropic',
+        baseUrl: 'https://api.anthropic.com/v1',
+        defaultProtocol: 'anthropic-messages',
+        apiKey: 'sk-ant-secret-123456'
+      }
+    })
+    await h.call({
+      method: 'POST',
+      path: '/api/d/price-books',
+      body: { code: 'cost-alt', purpose: 'COST', currency: 'USD', tiers: tier }
+    })
+    const added = await h.call({
+      method: 'POST',
+      path: '/api/d/models/openai~gpt-4o-mini/suppliers',
+      body: {
+        providerCode: 'anthropic',
+        upstreamModelId: 'claude-sonnet',
+        displayName: 'Claude Sonnet',
+        contextWindow: 200000,
+        maxOutput: 8192,
+        enabled: true,
+        costPriceBookCode: 'cost-alt',
+        costRate: '0.9'
+      }
+    })
+    const addedRecord = added.result as {
+      suppliers: Array<{ providerModelId: string; providerCode: string; upstreamModelId: string; costPriceBookCode: string | null; costRateValue: number; contextWindow: number | null }>
+    }
+    expect(addedRecord.suppliers).toHaveLength(2)
+    const supplier = addedRecord.suppliers.find((item) => item.providerCode === 'anthropic')!
+    expect(supplier).toMatchObject({
+      upstreamModelId: 'claude-sonnet',
+      costPriceBookCode: 'cost-alt',
+      costRateValue: 0.9,
+      contextWindow: 200000
+    })
+
+    const updated = await h.call({
+      method: 'PUT',
+      path: `/api/d/models/openai~gpt-4o-mini/suppliers/${supplier.providerModelId}`,
+      body: { displayName: 'Claude Sonnet 4', contextWindow: 256000, costRate: '1.1', enabled: false }
+    })
+    const updatedSupplier = (updated.result as { suppliers: Array<Record<string, unknown>> }).suppliers.find(
+      (item) => item.providerModelId === supplier.providerModelId
+    )!
+    expect(updatedSupplier).toMatchObject({ displayName: 'Claude Sonnet 4', contextWindow: 256000, costRateValue: 1.1, status: 'disabled' })
+
+    const removed = await h.call({
+      method: 'DELETE',
+      path: `/api/d/models/openai~gpt-4o-mini/suppliers/${supplier.providerModelId}`
+    })
+    expect(removed.result).toEqual({ ok: true })
+    const after = await h.call({ method: 'GET', path: '/api/d/models/openai~gpt-4o-mini' })
+    expect((after.result as { suppliers: unknown[] }).suppliers).toHaveLength(1)
   })
 })
 
@@ -207,6 +300,43 @@ describe('real access endpoints', () => {
     expect(createBody.client.authRoutes.map((route) => route.code)).toContain('general')
     const firstSecret = createBody.appKeyPlaintext
     expect(firstSecret.length).toBeGreaterThan(16)
+    const clientDetail = await h.call({
+      method: 'GET',
+      path: '/api/d/clients/gw-main',
+      headers: { host: '127.0.0.1:8082' }
+    })
+    expect((clientDetail.result as { entryUrl: string }).entryUrl).toBe('http://127.0.0.1:8082/gw/gw-main/v1')
+    await h.settings.set({ key: 'nexmux.service.publicBaseUrl', value: 'https://api.example.com/' })
+    const configuredDetail = await h.call({ method: 'GET', path: '/api/d/clients/gw-main' })
+    expect((configuredDetail.result as { entryUrl: string }).entryUrl).toBe('https://api.example.com/gw/gw-main/v1')
+    await h.settings.set({ key: 'nexmux.service.publicBaseUrl', value: '' })
+    await h.call({
+      method: 'POST',
+      path: '/api/d/price-books',
+      body: { code: 'sell-credit-gw', purpose: 'SELL', pricingUnit: 'CREDIT', tiers: [{ upto: null, input: '1000', output: '200', cacheRead: null, cacheWrite: null }] }
+    })
+    const policySaved = await h.call({
+      method: 'PUT',
+      path: '/api/d/clients/gw-main',
+      body: { billingPolicy: { sellPriceBookCode: 'sell-credit-gw', billingMultiplier: '0.8' } }
+    })
+    expect(policySaved.result).toMatchObject({
+      billingPolicy: { sellPriceBookCode: 'sell-credit-gw', billingMultiplier: '0.8' }
+    })
+    await expect(
+      h.call({
+        method: 'PUT',
+        path: '/api/d/clients/gw-main',
+        body: { billingPolicy: { sellPriceBookCode: 'sell-credit-gw', billingMultiplier: '0' } }
+      })
+    ).rejects.toBeTruthy()
+    await expect(
+      h.call({
+        method: 'PUT',
+        path: '/api/d/clients/gw-main',
+        body: { billingPolicy: { sellPriceBookCode: 'missing-book', billingMultiplier: '1' } }
+      })
+    ).rejects.toBeTruthy()
 
     const list = await h.call({ method: 'GET', path: '/api/d/clients' })
     expect(JSON.stringify(list.result)).not.toContain(firstSecret)
@@ -534,6 +664,73 @@ describe('settings, snapshot and observability', () => {
     expect(ok.result).toMatchObject({ reply: 'pong', status: 200, tokensIn: 3, tokensOut: 1 })
     expect(captured).toMatchObject({ kind: 'model', providerCode: 'openai', upstreamModelId: 'gpt-4o-mini', text: 'ping' })
     expect(JSON.stringify(ok.result)).not.toContain('sk-super-secret-123456')
+
+    const tested = await h.call({
+      method: 'POST',
+      path: '/api/d/ops/model-invoke-test',
+      query: { code: 'openai~gpt-4o-mini' },
+      body: { prompt: 'real test prompt' }
+    })
+    expect(tested.result).toMatchObject({
+      ok: true,
+      message: 'pong',
+      status: 200,
+      tokensIn: 3,
+      tokensOut: 1
+    })
+    expect(captured).toMatchObject({ kind: 'model', text: 'real test prompt' })
+
+    h.hooks.debug = {
+      invoke: async () => ({ reply: 'unused', tokensIn: 0, tokensOut: 0, ttftMs: 0, latencyMs: 0, status: 200 }),
+      stream: async function* (request: unknown) {
+        captured = request as Record<string, unknown>
+        yield { delta: 'he' }
+        yield { delta: 'llo' }
+        yield {
+          meta: {
+            reply: 'hello',
+            tokensIn: 6,
+            tokensOut: 2,
+            ttftMs: 12,
+            latencyMs: 25,
+            status: 200,
+            requestJson: '{"stream":true}',
+            responseJson: '{"choices":[]}',
+            target: 'GPT-4o mini · OpenAI',
+            routeGroup: 'default'
+          }
+        }
+      }
+    }
+    const streamed = await h.call({
+      method: 'POST',
+      path: '/api/d/debug/model-invoke/stream',
+      body: { modelCode: 'openai~gpt-4o-mini', text: 'stream please' }
+    })
+    const chunks: Array<{ event?: string; data: unknown }> = []
+    for await (const chunk of streamed.result as AsyncIterable<{ event?: string; data: unknown }>) chunks.push(chunk)
+    expect(captured).toMatchObject({ kind: 'model', text: 'stream please', stream: true })
+    const deltas = chunks
+      .filter((chunk) => chunk.event === undefined && chunk.data !== '[DONE]')
+      .map((chunk) => (JSON.parse(String(chunk.data)) as { choices: Array<{ delta: { content: string } }> }).choices[0]!.delta.content)
+    expect(deltas).toEqual(['he', 'llo'])
+    const metaChunk = chunks.find((chunk) => chunk.event === 'debug-meta')
+    expect(metaChunk).toBeTruthy()
+    expect(JSON.parse(String(metaChunk!.data))).toMatchObject({
+      status: 200,
+      tokensIn: 6,
+      tokensOut: 2,
+      ttftMs: 12,
+      latencyMs: 25,
+      requestJson: '{"stream":true}'
+    })
+    expect(chunks.at(-1)?.data).toBe('[DONE]')
+    h.hooks.debug = {
+      invoke: async (request: unknown) => {
+        captured = request as Record<string, unknown>
+        return { reply: 'pong', tokensIn: 3, tokensOut: 1, ttftMs: 5, latencyMs: 9, status: 200 }
+      }
+    }
 
     const colonCode = await h.call({ method: 'POST', path: '/api/d/debug/model-invoke', body: { modelCode: 'openai:gpt-4o-mini', text: 'ping' } })
     expect(colonCode.result).toMatchObject({ reply: 'pong', status: 200 })

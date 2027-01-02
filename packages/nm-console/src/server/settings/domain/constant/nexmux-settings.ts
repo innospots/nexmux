@@ -45,6 +45,7 @@ export const NEXMUX_SETTINGS: ReadonlyArray<SettingDefinition> = [
   }),
   serviceSetting('requestTimeoutMs', 'number', 30000, { type: 'integer', minimum: 1000 }),
   serviceSetting('upstreamConnectTimeoutMs', 'number', 10000, { type: 'integer', minimum: 1000 }),
+  serviceSetting('publicBaseUrl', 'string', '', { type: 'string' }),
   {
     namespace: 'nexmux',
     key: 'appearance',

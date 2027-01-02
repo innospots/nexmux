@@ -102,6 +102,13 @@ export function toCallLogRecord(log: RequestLogModel, retentionDays: number, now
   const attempts = attemptsOf(log)
   const lastAttempt = attempts.at(-1)
   const trace = asRecord(log.trace)
+  const costMeta = asRecord(log.costDetail)
+  const billingUnit = str(costMeta.billingUnit) || 'CURRENCY'
+  const billingText = log.billed === null || log.billed === undefined
+    ? '—'
+    : billingUnit === 'CREDIT'
+      ? `${log.billed} 积分`
+      : log.billed
   const errorCode = log.errorCode ?? null
   const error: CallLogErrorVo | null = errorCode
     ? {
@@ -150,7 +157,7 @@ export function toCallLogRecord(log: RequestLogModel, retentionDays: number, now
     usageText: `${compactTokens(inputTokens)} 输入 / ${compactTokens(outputTokens)} 输出`,
     totalTokensText: compactTokens(log.totalTokens),
     costText: log.cost ?? '—',
-    billingText: log.billed ?? '—',
+    billingText,
     httpStatusText: log.httpStatus === null ? '—' : String(log.httpStatus),
     authResult: error?.type === 'auth' ? '拒绝' : '通过（AppKey 有效）',
     strategyText: text(decision.strategyLabel) || text(decision.strategy) || text(decision.ruleName) || '—',
@@ -248,6 +255,7 @@ export function toCostRecord(log: RequestLogModel): CostRecord {
     providerName: logProviderName(log),
     providerCode: logProviderCode(log),
     currency: log.currency ?? (str(cd.currency) || 'USD'),
+    billingUnit: str(cd.billingUnit) || 'CURRENCY',
     priceVersion: priceVersion || '—',
     priceEffective: str(cd.effectiveAt) || log.requestedAt.slice(0, 10),
     tierUpto: upto,

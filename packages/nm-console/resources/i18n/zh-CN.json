@@ -44,5 +44,6 @@
   "nexmux.console.setting.appearance": "外观与导航配置",
   "nexmux.console.mock.notFound": "记录不存在",
   "nexmux.console.mock.conflict": "业务键已存在",
-  "nexmux.console.mock.validation": "参数校验失败"
+  "nexmux.console.mock.validation": "参数校验失败",
+  "nexmux.console.setting.service.publicBaseUrl": "公共访问地址"
 }

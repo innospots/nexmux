@@ -369,24 +369,26 @@ requestId / route alias / 入口协议
   - 支持币种（USD/CNY 等，内部汇总按基准币种与汇率快照）；
   - token 维度：输入、输出、缓存读、缓存写（每百万 token 单价）；支持固定请求费、图片/音频等用量单位（后续扩展）；
   - 分档定价：按输入 token 区间（如 ≤128K、>128K）或分阶段计费；
+  - 计费单位（`pricingUnit`）：`CURRENCY`（金额/1M tokens）或 `CREDIT`（积分：档位值为每 1 积分可兑换的 Token 数，仅 `SELL` 方案支持；输入/输出/缓存读写可分别设置兑换比例）；
   - 时段倍率：高峰/低谷时段价格系数（按星期/小时）；
-  - 计费倍率：Route 级或 Client 级加价系数/折扣；
+  - 计费倍率：网关级 `billingPolicy.billingMultiplier` 加价系数/折扣（默认 1）；
+  - 定价挂载层级：**成本**挂在 `nm_provider_model`（COST 方案 + `costRate`）；**售价**挂在路由成员/路由默认 SELL 方案，并可在**每个网关** `nm_client.config_json.billingPolicy` 挂载独立 SELL 方案与计费倍率（优先级：网关策略 > 路由成员 > 路由默认），支撑每个网关不同的定价与计费策略；
   - 生效时间与版本：`priceVersion` / `effectiveFrom`；已发生请求使用下单时快照，不追溯改变历史金额。
-- **价格来源优先级**（借鉴 Magpie）：
-  1. 手工覆盖价格（容器：Route/Client/Provider 模型自定义）；
-  2. Provider 模型目录/供应商目录价格；
-  3. 全局默认/兜底价格（可选）；
-  4. 无价格 → 标记 `unpriced`，**不能按 0 免费计算**；报表单独显示未定价请求数与涉及模型，提示补价。
-- **定价管理页**：模型价格列表、未定价模型提示（一键补价）、分档/时段/倍率编辑、币种汇率、版本历史与生效时间。
+- **价格来源优先级**：
+  - 成本侧固定取实际命中的供应商模型：`nm_provider_model.cost_price_book_code`（COST 方案）× `costRate`；
+  - 售价侧（SELL 方案）：1) 网关 `billingPolicy.sellPriceBookCode`；2) 命中路由成员 `sellPriceBookCode`；3) 路由 `config_json.pricing.sellPriceBookCode`；再乘网关 `billingPolicy.billingMultiplier`（默认 1）；
+  - 无价格/方案缺失/金额模式币种不一致 → 标记 `unpriced`（`cost_json.unpricedReason`），**不能按 0 免费计算**；报表单独显示未定价请求数与涉及模型，提示补价。
+- **定价管理页**：价格方案列表（`/console/price-books`，支持金额/积分单位与版本激活）、未定价模型提示、分档/时段/倍率编辑、版本历史与生效时间；网关详情页新增「定价与计费策略」面板（`billingPolicy`）；模型详情/编辑页可配置成本方案与 `costRate`。
 
 #### 4.5.2 单次请求计费计算
 
 - 统一输入：usage 数据（上游返回优先，缺失时按 tokenizer 估算并标记 `estimated`）、价格快照、route/client 倍率/币种、时间戳。
-- 输出：
-  - `cost`（标准/供应商成本）、`billed`（客户计费）、`margin = billed - cost`；
-  - 明细：各 token 类别数量 × 单价 × 分档系数 × 时段系数（+ 固定费），保留计算文本/快照供详情展示；
-  - 舍入规则按币种小数位（设置项 `currencyDecimals`）；
-  - 计算失败或无价格时保留 request 用量与 `unpriced` 标记，不阻塞请求。
+- 输出与公式：
+  - 成本：`standardCost = Σ(input/output/cacheRead/cacheWrite tokens ÷ 1e6 × COST 档位单价) × 时段倍率`；`cost = standardCost × costRate`；
+  - 金额售价：`billed = Σ(tokens ÷ 1e6 × SELL 档位单价) × 时段倍率 × billingMultiplier`；`margin = billed - cost`；
+  - 积分售价：`billed（积分）= Σ(tokens ÷ tokensPerCredit[类别]) × 时段倍率 × billingMultiplier`；`margin = null`（成本为币种、计费为积分，不做跨单位相减）；`cost_json` 记录 `billingUnit=CREDIT`、`tokensPerCredit`、各分项积分与 `billedCredits`；
+  - 精度/舍入：Decimal 计算、8 位小数落库；金额展示按 `currency`，积分展示后缀“积分”；
+  - 计算失败或无价格时保留 request 用量与 `unpriced` 标记（`cost_price_book_missing`/`sell_price_book_missing`/`price_calculation_failed`/`currency_mismatch`），不阻塞请求。
 - 账单视图：
   - 成本明细列表/详情（保留现有页面，增加 `requestId` 关联请求日志）；
   - 客户账单/对账：按 Client + 账期聚合请求数、tokens、成本、计费、折扣、应收金额；支持按模型/路由/日期筛选与 CSV 导出；
@@ -584,11 +586,12 @@ export interface PricingRule {
 ### 5.6 插件配置、诊断与审计
 
 - **配置**：扩展 `extension.yaml.configuration.schema/defaults` 校验；实际实例配置在 `config/extensions.admin.yaml` 的扩展 `config` 块（按环境覆盖，密钥/敏感值通过环境 secret 引用，不写入明文配置）；Nexmux 扩展宿主在装配插件前校验并注入；配置变更随扩展重启生效（不做热更新）。
-- **插件中心页面**：
-  - 已安装/启用插件列表：名称、版本、发布者、kind 标签、启用的 target、lock digest、状态（loaded / error / disabled）；
-  - 每个插件展示：注册的 Provider 类型、策略名、Middleware 顺序、Observer、Pricing Rule、Notifier，配置是否有效；
-  - 诊断：hook 调用次数 / 超时 / 失败 / 熔断统计、最近错误（不含敏感正文）、耗时分布；扩展启动失败原因；
-  - 操作：只读查看为主；启停/升级通过 Comlino 扩展生命周期执行（页面展示 CLI/操作指引与 lock 状态），不绕过扩展机制写运行时状态。
+- **插件中心页面（v2 信息架构）**：
+  - 顶部概览指标（已安装插件数/可用数、工具与 Prompt 技能数、Lock 校验状态与条目数）+ 全局动作（重载插件、安装插件、刷新）；
+  - 三个主标签页：**已安装插件**（搜索、插件卡片：名称/ID/版本/类型/状态/描述/能力计数/授权状态/密钥数，以及配置与授权抽屉、启停、诊断、升级、卸载）；**工具与 Prompt 技能**（搜索、分类卡片、JSON 参数弹窗内联调用 `/api/d/tools/:name/invoke` 或渲染 `/api/d/prompt-skills/:name/render`）；**Lock 与安装**（lock 条目/漂移明细、重载与重新校验、安装/升级来源说明）；
+  - 配置与授权改为侧边抽屉（配置 / 授权两个子标签，按 `setupSchemas` 动态渲染字段、secret 不回显；支持 API Key 授权/轮换、OAuth2 授权码与设备码 start/callback/poll、刷新/吊销；销毁确认与调试均使用弹窗，避免卡片内联长表单）；
+  - 安装/升级弹窗支持本地目录（白名单）、NPM 精确版本、Git 固定 commit/tag；写操作全部 CSRF 保护并由 `nexmux.console.plugin:manage` 控制；
+  - 诊断页 `/console/plugins/:id`：版本/digest、lock 校验、能力/Hook 统计与脱敏实例状态。
 - **权限/信任**：
   - 插件为受信任进程内代码，安装需管理员权限/审核；生产要求签名或 lock 校验（沿用 Comlino `verifyLock`/allowUnsigned 策略）；
   - `package.json.nexmux` 仅用于展示，不能作为安全声明；任何插件都不能绕过核心鉴权/计费/日志；

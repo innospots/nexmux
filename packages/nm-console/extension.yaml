@@ -2,7 +2,7 @@ schemaVersion: '1.0'
 id: nexmux.console
 name: Nexmux Console
 version: 0.1.0
-description: Nexmux Model Console pages, client components and full mock /api/d APIs
+description: Nexmux Model Console pages, client components and DB-backed /api/d APIs
 publisher: nexmux
 license: Apache-2.0
 category: fullstack

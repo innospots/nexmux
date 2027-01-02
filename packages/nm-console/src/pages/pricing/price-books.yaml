@@ -1,0 +1,17 @@
+dsl: '1.0'
+page:
+  id: price-books
+  title: 价格方案
+  name: priceBooks
+  description: 模型与路由 / 价格方案：COST/SELL 价格簿、分档价格、时段倍率、币种与版本激活归档
+body:
+  type: Page
+  children:
+  - type: PageHeader
+    props:
+      title: 价格方案
+      description: 维护模型网关的成本（COST）与售价（SELL）价格方案：分档单价、时段倍率、版本历史与激活归档；写入受 nexmux.console.pricing:manage 控制。
+  - type: PriceBookManager
+access:
+  type: resource
+  resource: nexmux.console.pricing:view

@@ -10,6 +10,9 @@ export interface ModelTierVo {
 
 export interface ModelTimeMultiplierVo {
   name: string
+  days: string
+  start: string
+  end: string
   rate: number
 }
 
@@ -18,6 +21,13 @@ export interface ModelSupplierVo {
   providerName: string
   providerIcon: string
   providerModelId: string
+  upstreamModelId: string
+  displayName: string
+  contextWindow: number | null
+  maxOutput: number | null
+  costPriceBookCode: string | null
+  costRateValue: number
+  routeCount: number
   weight: number
   costRate: number
   billingRate: number
@@ -72,13 +82,22 @@ export interface ModelRecord {
   tagsText: string
   specSummary: string
   pricingSummary: string
+  costPriceBookCode: string
+  costRate: string
   tierLabel: string
   tiers: ModelTierVo[]
   timeMultipliers: ModelTimeMultiplierVo[]
   currency: string
   priceVersion: string
   priceEffective: string
-  priceVersions: Array<{ version: string; effective: string; current: boolean }>
+  priceVersions: Array<{
+    version: string
+    effective: string
+    current: boolean
+    status: string
+    summary: string
+    note: string
+  }>
   suppliers: ModelSupplierVo[]
   providerSummary: string
   primaryUpstreamId: string

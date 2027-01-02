@@ -1,0 +1,51 @@
+schemaVersion: '1.0'
+providers:
+- code: cloudflare-workers-ai
+  vendorKey: cloudflare
+  name: Cloudflare Workers AI
+  icon: cloud
+  category: cloud
+  providerType: CLOUD
+  protocol: openai-chat
+  baseUrl: https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1
+  description: Cloudflare Workers AI provides serverless inference through an OpenAI-compatible endpoint; replace the account
+    placeholder with your Cloudflare account ID.
+  capabilities:
+  - text
+  - tools
+  - reasoning
+  - vision
+  models:
+  - '@cf/cloudflare/clef'
+  - '@cf/cloudflare/clef-flash'
+  - typesafe/jev
+  - '@cf/deepseek-ai/deepseek-v4-flash-0731'
+  - '@cf/deepseek-ai/deepseek-v4-pro-0813'
+  - '@cf/google/gemma-4-26b-a4b-it'
+  - '@cf/ibm-granite/granite-4.0-h-micro'
+  - '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+  - '@cf/meta/llama-4-scout-17b-16e-instruct'
+  - '@cf/mistralai/mistral-small-3.1-24b-instruct'
+  - '@cf/moonshotai/kimi-k2.6'
+  - '@cf/moonshotai/kimi-k2.7-code'
+  - '@cf/nvidia/nemotron-3-120b-a12b'
+  - '@cf/openai/gpt-oss-120b'
+  - '@cf/openai/gpt-oss-20b'
+  - '@cf/qwen/qwen3-30b-a3b-fp8'
+  - '@cf/qwen/qwen3.8-27b'
+  - '@cf/zai-org/glm-4.7-flash'
+  - '@cf/zai-org/glm-5.2'
+  - '@cf/zai-org/glm-5.3'
+  - '@cf/zai-org/glm-5.3-flash'
+  links:
+    platform: https://developers.cloudflare.com/workers-ai/
+    api_keys: https://dash.cloudflare.com/profile/api-tokens
+  i18n:
+    zh:
+      name: Cloudflare Workers AI
+      description: Cloudflare Workers AI 通过 OpenAI 兼容端点提供无服务器推理；请将账号占位符替换为你的 Cloudflare Account ID。
+    en:
+      name: Cloudflare Workers AI
+      description: Cloudflare Workers AI provides serverless inference through an OpenAI-compatible endpoint; replace the
+        account placeholder with your Cloudflare account ID.
+  source: pi-ai-catalog

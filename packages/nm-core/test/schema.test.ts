@@ -59,12 +59,13 @@ describe('nm-core migrations', () => {
       catalog.scan('postgresql')
     ])
     const ids = files.map((list) => list.map((file) => file.id))
-    expect(ids[0]).toEqual(['20270101_01_init_nm_schema'])
+    expect(ids[0]).toEqual(['20270101_01_init_nm_schema', '20270102_02_price_book_pricing_unit'])
     expect(ids[1]).toEqual(ids[0])
     expect(ids[2]).toEqual(ids[0])
     for (const list of files) {
       expect(list[0]!.checksum).toMatch(/^sha256:[0-9a-f]{64}$/)
       expect(splitSqlStatements(list[0]!.sql).length).toBeGreaterThanOrEqual(15)
+      expect(list[1]!.sql).toContain('pricing_unit')
     }
   })
 

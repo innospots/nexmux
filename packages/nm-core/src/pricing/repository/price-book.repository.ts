@@ -8,6 +8,7 @@ const CREATABLE = [
   'purpose',
   'versionNo',
   'status',
+  'pricingUnit',
   'currency',
   'effectiveAt',
   'tiersJson',
@@ -15,7 +16,7 @@ const CREATABLE = [
   'note'
 ] as const
 
-const UPDATABLE = ['name', 'status', 'currency', 'effectiveAt', 'tiersJson', 'timeRulesJson', 'note'] as const
+const UPDATABLE = ['name', 'status', 'pricingUnit', 'currency', 'effectiveAt', 'tiersJson', 'timeRulesJson', 'note'] as const
 
 /** Persistence gateway for versioned price books. */
 export class PriceBookRepository {

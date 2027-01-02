@@ -138,7 +138,7 @@ describe('page and API contract', () => {
   const pages = pageFiles.map((file) => ({ file, data: readYaml<Record<string, unknown>>(file) }))
 
   it('declares every module page in sitemap and migrates all legacy pages', () => {
-    expect(sitemap.pages.length).toBe(34)
+    expect(sitemap.pages.length).toBe(37)
     const pageIds = new Set(pages.map(({ data }) => (data.page as { id: string }).id))
     for (const entry of sitemap.pages) {
       expect(pageIds.has(entry.id)).toBe(true)
@@ -160,6 +160,9 @@ describe('page and API contract', () => {
     expect(pageIds.has('model-debug')).toBe(false)
     expect(pageIds.has('plugin-center')).toBe(true)
     expect(pageIds.has('plugin-diagnostics')).toBe(true)
+    expect(pageIds.has('price-books')).toBe(true)
+    expect(pageIds.has('alerts')).toBe(true)
+    expect(pageIds.has('cost-reconciliation')).toBe(true)
   })
 
   it('uses resource access, PageHeader-first layout and no page-level Breadcrumb', () => {

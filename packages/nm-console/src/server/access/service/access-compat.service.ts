@@ -29,6 +29,7 @@ import type {
   ClientRotateResultVo
 } from '../domain/vo/access.vo.js'
 import { ClientTemplateCompatService } from './client-template-compat.service.js'
+import { resolvePublicBaseUrl } from '../../shared/public-url.js'
 
 interface TemplateSnapshot {
   validityType?: 'days' | 'fixed' | 'never'
@@ -49,18 +50,20 @@ export class AccessCompatService {
 
   constructor(
     private readonly runtime: ConsoleRuntime,
-    private readonly services: ConsoleServices
+    private readonly services: ConsoleServices,
+    private readonly requestOrigin?: string
   ) {
-    this.templates = new ClientTemplateCompatService(runtime, services)
+    this.templates = new ClientTemplateCompatService(runtime, services, requestOrigin)
   }
 
   async list(query: Record<string, unknown>): Promise<ClientListResult & { page: number; pageSize: number }> {
     const routes = await this.services.route.list()
     const clients = await this.allClients()
+    const entryBaseUrl = await resolvePublicBaseUrl(this.runtime, this.requestOrigin)
     const records: ClientRecord[] = []
     for (const client of clients) {
       const keys = await this.services.clientAppKey.list(client.code)
-      records.push(toClientRecord(client, keys, routes))
+      records.push(toClientRecord(client, keys, routes, new Date(), entryBaseUrl))
     }
     return toClientListResult(records, query)
   }
@@ -80,6 +83,7 @@ export class AccessCompatService {
     const template = templateCode === '' ? undefined : await this.templates.requireByKey(templateCode)
     const snapshot = (template?.snapshot ?? {}) as TemplateSnapshot
     const routeIds = template !== undefined ? (snapshot.routeGrants ?? []).map((grant) => grant.routeId) : body.routeIds
+    const billingPolicy = body.billingPolicy !== undefined ? await this.resolveBillingPolicy(body.billingPolicy) : undefined
     const config: ClientConfig = {
       routeGrants: routeIds === undefined ? [] : resolveGrants(routeIds, routes),
       quotaRules:
@@ -94,6 +98,7 @@ export class AccessCompatService {
           : body.rateLimitSpec !== undefined
             ? rateLimitRulesFromSpec(body.rateLimitSpec)
             : [],
+      ...(billingPolicy !== undefined ? { billingPolicy } : {}),
       legacy: buildLegacy(
         {},
         body,
@@ -150,6 +155,9 @@ export class AccessCompatService {
     }
     if (body.rateLimitSpec !== undefined) {
       config.rateLimitRules = rateLimitRulesFromSpec(body.rateLimitSpec, existing.config.rateLimitRules)
+    }
+    if (body.billingPolicy !== undefined) {
+      config.billingPolicy = await this.resolveBillingPolicy(body.billingPolicy)
     }
     const patch: Record<string, unknown> = { config }
     if (body.displayName !== undefined || body.name !== undefined) {
@@ -249,11 +257,52 @@ export class AccessCompatService {
   async recordOf(model: ClientModel): Promise<ClientRecord> {
     const routes = await this.services.route.list()
     const keys = await this.services.clientAppKey.list(model.code)
-    return toClientRecord(model, keys, routes)
+    const entryBaseUrl = await resolvePublicBaseUrl(this.runtime, this.requestOrigin)
+    return toClientRecord(model, keys, routes, new Date(), entryBaseUrl)
   }
 
   private async allClients(): Promise<ClientModel[]> {
     return (await this.services.client.list({ page: 1, pageSize: 200 })).items
+  }
+
+  private async resolveBillingPolicy(raw: unknown): Promise<ClientConfig['billingPolicy']> {
+    const body = asRecord(raw)
+    const code = str(body.sellPriceBookCode).trim()
+    const multiplierRaw = str(body.billingMultiplier).trim() || '1'
+    const multiplier = Number(multiplierRaw)
+    if (!Number.isFinite(multiplier) || multiplier <= 0) {
+      throw new ValidationError([
+        {
+          field: 'billingPolicy.billingMultiplier',
+          code: 'INVALID',
+          message: 'billingMultiplier must be a positive number'
+        }
+      ])
+    }
+    if (code !== '') {
+      let versions: Awaited<ReturnType<ConsoleServices['pricing']['getByCode']>>
+      try {
+        versions = await this.services.pricing.getByCode(code)
+      } catch {
+        throw new ValidationError([
+          {
+            field: 'billingPolicy.sellPriceBookCode',
+            code: 'NOT_FOUND',
+            message: `price book ${code} not found`
+          }
+        ])
+      }
+      if (!versions.some((version) => version.purpose === 'SELL')) {
+        throw new ValidationError([
+          {
+            field: 'billingPolicy.sellPriceBookCode',
+            code: 'INVALID',
+            message: `price book ${code} is not a SELL price book`
+          }
+        ])
+      }
+    }
+    return { sellPriceBookCode: code, billingMultiplier: multiplierRaw }
   }
 
   private async requireClient(key: string): Promise<ClientModel> {

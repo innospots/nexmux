@@ -44,5 +44,6 @@
   "nexmux.console.setting.appearance": "Appearance and navigation",
   "nexmux.console.mock.notFound": "Record not found",
   "nexmux.console.mock.conflict": "Business key already exists",
-  "nexmux.console.mock.validation": "Request validation failed"
+  "nexmux.console.mock.validation": "Request validation failed",
+  "nexmux.console.setting.service.publicBaseUrl": "Public base URL"
 }

@@ -1,7 +1,8 @@
 import { NotFoundError, ValidationError } from '@comlino/base'
-import { ProviderCodes, type ProviderModelView, type RouteModel } from '@nexmux/nm-core'
+import { ProviderCodes, type PriceBookModel, type ProviderModelView, type RouteModel } from '@nexmux/nm-core'
 import type { ConsoleRuntime, ConsoleServices } from '../../runtime/console-runtime.js'
 import type { ProviderRecord } from '../../provider/domain/vo/provider.vo.js'
+import { DebugService } from '../../debug/service/debug.service.js'
 import { ProviderViewService } from '../../provider/service/provider-view.service.js'
 import { asRecord, includesText, requireString, splitList, str } from '../../shared/query.js'
 import type {
@@ -10,6 +11,7 @@ import type {
   ModelRecord,
   ModelRouteRefVo,
   ModelSupplierVo,
+  ModelTimeMultiplierVo,
   ModelTierVo
 } from '../domain/vo/model.vo.js'
 import type { SelectOption } from '../../shared/domain/vo/common.vo.js'
@@ -21,11 +23,62 @@ const TYPE_LABELS: Record<string, string> = {
   Audio: '语音模型 (Audio)'
 }
 
+interface FamilyPricing {
+  code: string | null
+  versions: PriceBookModel[]
+  active: PriceBookModel | null
+  display: PriceBookModel | null
+  baseCurrency: string
+}
+
 interface FamilyData {
   family: string
   records: Array<{ provider: ProviderRecord; view: ProviderModelView }>
   primary: { provider: ProviderRecord; view: ProviderModelView }
   routes: RouteModel[]
+  pricing: FamilyPricing
+}
+
+const DAY_LABELS: Record<string, string> = {
+  SUN: '周日',
+  MON: '周一',
+  TUE: '周二',
+  WED: '周三',
+  THU: '周四',
+  FRI: '周五',
+  SAT: '周六'
+}
+const DAY_ORDER = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
+
+function normalizeDays(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((day) => String(day).trim().toUpperCase())
+    .filter((day, index, list) => day !== '' && list.indexOf(day) === index)
+}
+
+function daysText(raw: unknown): string {
+  const days = normalizeDays(raw)
+  if (days.length === 0 || days.length === 7) return '每天'
+  return DAY_ORDER.filter((day) => days.includes(day))
+    .map((day) => DAY_LABELS[day] ?? day)
+    .join('、')
+}
+
+function parseTimeRates(raw: unknown): ModelTimeMultiplierVo[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null
+  return raw
+    .filter((item): item is Record<string, unknown> => item !== null && typeof item === 'object')
+    .map((item) => {
+      const rateValue = item.multiplier ?? item.rate ?? '1'
+      return {
+        name: `${daysText(item.days)} ${str(item.start) || '00:00'}-${str(item.end) || '00:00'} ×${str(rateValue) || '1'}`,
+        days: daysText(item.days),
+        start: str(item.start) || '00:00',
+        end: str(item.end) || '00:00',
+        rate: Number(rateValue) || 1
+      }
+    })
 }
 
 function configOf(view: ProviderModelView): Record<string, unknown> {
@@ -53,9 +106,9 @@ function routeRefsOf(models: ProviderModelView[], routes: RouteModel[]): ModelRo
         name: route.name,
         alias: route.alias,
         type: route.type === 'pool' ? '多模型池' : '单模型',
-        weight: member.weight ?? 100,
+        weight: member.weight ?? 0,
         status: route.status === 'ENABLED' ? '启用' : route.status === 'DISABLED' ? '停用' : '草稿',
-        health: route.status === 'DISABLED' ? 'DEGRADED' : 'HEALTHY'
+        health: route.status === 'ENABLED' ? 'HEALTHY' : route.status === 'DISABLED' ? 'DEGRADED' : 'DRAFT'
       })
     }
   }
@@ -84,7 +137,7 @@ function paramsOf(config: Record<string, unknown>): ModelParamsVo {
 }
 
 function toRecord(data: FamilyData): ModelRecord {
-  const { primary, records, routes, family } = data
+  const { primary, records, routes, family, pricing } = data
   const config = configOf(primary.view)
   const provider = primary.provider
   const type = str(config.modelType) || 'LLM'
@@ -100,21 +153,79 @@ function toRecord(data: FamilyData): ModelRecord {
   const enabled = records.some((item) => item.view.enabled && item.provider.status === 'enabled')
   const refs = routeRefsOf(records.map((item) => item.view), routes)
   const active = routes.filter((route) => route.status === 'ENABLED' && refs.some((ref) => ref.alias === route.alias)).length
-  const code = `${provider.code}~${primary.view.upstreamModelId}`
-  const suppliers: ModelSupplierVo[] = records.map((item) => ({
-    providerCode: item.provider.code,
-    providerName: item.provider.name,
-    providerIcon: item.provider.icon ?? 'sparkles',
-    providerModelId: item.view.providerModelId,
-    weight: 100,
-    costRate: Number(item.view.costRate ?? 1),
-    billingRate: 1,
-    status: item.view.enabled && item.provider.status === 'enabled' ? 'enabled' : 'disabled',
-    timeRates: null,
-    keyConfigured: item.provider.keyStatus === 'configured',
-    lastProbe: item.provider.lastTest
+  const code = family.includes(':') ? family.replace(/:/g, '~') : normalizeFamily(family)
+  const routesByModel = new Map<string, Array<NonNullable<RouteModel['config']>['members'][number]>>()
+  for (const route of routes) {
+    for (const member of route.config?.members ?? []) {
+      const list = routesByModel.get(member.providerModelId) ?? []
+      list.push(member)
+      routesByModel.set(member.providerModelId, list)
+    }
+  }
+  const suppliers: ModelSupplierVo[] = records.map((item) => {
+    const memberRefs = routesByModel.get(item.view.providerModelId) ?? []
+    const member = memberRefs[0]
+    const override = asRecord(member?.override)
+    const costRateValue = Number(item.view.costRate ?? 1)
+    return {
+      providerCode: item.provider.code,
+      providerName: item.provider.name,
+      providerIcon: item.provider.icon ?? 'sparkles',
+      providerModelId: item.view.providerModelId,
+      upstreamModelId: item.view.upstreamModelId,
+      displayName: item.view.displayName ?? item.view.upstreamModelId,
+      contextWindow: item.view.contextWindow ?? null,
+      maxOutput: item.view.maxOutput ?? null,
+      costPriceBookCode: item.view.costPriceBookCode ?? null,
+      costRateValue,
+      routeCount: memberRefs.length,
+      weight: typeof member?.weight === 'number' ? member.weight : 0,
+      costRate: costRateValue,
+      billingRate: typeof override.billingRate === 'number' ? override.billingRate : 1,
+      status: item.view.enabled && item.provider.status === 'enabled' ? 'enabled' : 'disabled',
+      timeRates: parseTimeRates(override.timeRates),
+      keyConfigured: item.provider.keyStatus === 'configured',
+      lastProbe: item.provider.lastTest ?? null
+    }
+  })
+  const priceBook = pricing.display
+  const costPriceBookCode = pricing.code ?? ''
+  const tiers: ModelTierVo[] = (priceBook?.tiers ?? []).map((tier) => ({
+    upto: tier.upto,
+    input: Number(tier.input),
+    output: Number(tier.output),
+    cacheRead: tier.cacheRead === null ? null : Number(tier.cacheRead),
+    cacheWrite: tier.cacheWrite === null ? null : Number(tier.cacheWrite)
   }))
-  const pricingValues = records.map((item) => item.view.costPriceBookCode).filter((value): value is string => typeof value === 'string' && value !== '')
+  const timeMultipliers: ModelTimeMultiplierVo[] = (priceBook?.timeRules ?? []).map((rule) => ({
+    name: `${daysText(rule.days)} ${rule.start}-${rule.end} ×${rule.multiplier}`,
+    days: daysText(rule.days),
+    start: rule.start,
+    end: rule.end,
+    rate: Number(rule.multiplier) || 1
+  }))
+  const firstTier = priceBook?.tiers[0]
+  const pricingSummary = costPriceBookCode === ''
+    ? '未定价'
+    : priceBook === null
+      ? `成本方案 ${costPriceBookCode}（未定价）`
+      : `成本方案 ${costPriceBookCode} · ${priceBook.currency} ${firstTier?.input ?? '0'}/${firstTier?.output ?? '0'}${priceBook.status !== 'ACTIVE' ? `（${priceBook.status}）` : ''}`
+  const priceVersions = [...pricing.versions]
+    .sort((left, right) => right.version - left.version)
+    .map((version) => ({
+      version: String(version.version),
+      effective: (version.effectiveAt ?? version.updatedAt).slice(0, 10),
+      current: version.status === 'ACTIVE',
+      status: version.status,
+      summary: `${version.status} · ${version.tiers.length} 档${version.timeRules.length > 0 ? ` · ${version.timeRules.length} 时段` : ''} · ${version.currency}`,
+      note: version.note ?? ''
+    }))
+  const priceEffective = (
+    pricing.active?.effectiveAt ??
+    priceBook?.effectiveAt ??
+    priceBook?.updatedAt ??
+    primary.view.updatedAt
+  ).slice(0, 10)
   return {
     id: family,
     code,
@@ -136,25 +247,27 @@ function toRecord(data: FamilyData): ModelRecord {
     tags,
     tagsText: tags.join(' · '),
     specSummary: `${Math.round((contextWindow || 128000) / 1000)}K · ${Math.round((maxTokens || 4096) / 1000)}K`,
-    pricingSummary: pricingValues.length > 0 ? `成本方案 ${pricingValues.join(' / ')}` : '未定价',
-    tierLabel: '',
-    tiers: [] as ModelTierVo[],
-    timeMultipliers: [],
-    currency: 'USD',
-    priceVersion: pricingValues.length > 0 ? `${pricingValues[0]}` : '',
-    priceEffective: primary.view.updatedAt.slice(0, 10),
-    priceVersions: [],
+    pricingSummary,
+    costPriceBookCode,
+    costRate: primary.view.costRate ?? '',
+    tierLabel: priceBook?.status ?? '',
+    tiers,
+    timeMultipliers,
+    currency: priceBook?.currency ?? pricing.baseCurrency,
+    priceVersion: priceBook ? String(priceBook.version) : '',
+    priceEffective,
+    priceVersions,
     suppliers,
     providerSummary: suppliers.length === 1
       ? `${provider.name}（主） · 共 1 个供应商模型`
       : `${provider.name}（主） · 共 ${suppliers.length} 个供应商模型`,
     primaryUpstreamId: primary.view.upstreamModelId,
-    supplierWeightTotal: String(suppliers.length * 100),
+    supplierWeightTotal: String(suppliers.reduce((sum, supplier) => sum + supplier.weight, 0)),
     routes: { total: refs.length, active },
     routeSummary: refs.length === 0 ? '未关联路由' : `${refs.length} 条路由引用（${active} 条活跃）`,
     routeRefs: refs,
     params: paramsOf(config),
-    description: provider.description || str(config.description),
+    description: str(config.description) || provider.description,
     metadata: str(config.metadata),
     createdAt: primary.view.createdAt,
     updatedAt: primary.view.updatedAt,
@@ -177,6 +290,21 @@ export class ModelCompatService {
   async families(): Promise<{ data: FamilyData[]; routes: RouteModel[] }> {
     const providers = await this.services.providerQuery.list({ page: 1, pageSize: 200 })
     const routes = await this.services.route.list()
+    const baseCurrency = str(await this.runtime.settings.get('nexmux.service.currency')) || 'USD'
+    const pricingCache = new Map<string, PriceBookModel[]>()
+    const loadVersions = async (code: string): Promise<PriceBookModel[]> => {
+      if (code === '') return []
+      const cached = pricingCache.get(code)
+      if (cached !== undefined) return cached
+      let versions: PriceBookModel[] = []
+      try {
+        versions = await this.services.pricing.getByCode(code)
+      } catch {
+        versions = []
+      }
+      pricingCache.set(code, versions)
+      return versions
+    }
     const byFamily = new Map<string, Array<{ provider: ProviderRecord; view: ProviderModelView }>>()
     for (const provider of providers.items) {
       const record = await this.providerViews.recordOf(provider)
@@ -190,7 +318,20 @@ export class ModelCompatService {
     const result: FamilyData[] = []
     for (const [family, records] of byFamily) {
       const primary = records.find((item) => item.view.enabled && item.provider.status === 'enabled') ?? records[0]!
-      result.push({ family, records, primary, routes })
+      const bookCode =
+        primary.view.costPriceBookCode ??
+        records.find((item) => item.view.costPriceBookCode != null)?.view.costPriceBookCode ??
+        null
+      const versions = bookCode !== null ? await loadVersions(bookCode) : []
+      const active = versions.find((version) => version.status === 'ACTIVE') ?? null
+      const display = active ?? [...versions].sort((left, right) => right.version - left.version)[0] ?? null
+      result.push({
+        family,
+        records,
+        primary,
+        routes,
+        pricing: { code: bookCode, versions, active, display, baseCurrency }
+      })
     }
     return { data: result, routes }
   }
@@ -265,6 +406,11 @@ export class ModelCompatService {
     const provider = await this.services.providerQuery.getByCode(providerCode).catch(() => {
       throw new NotFoundError(ProviderCodes.NOT_FOUND, { code: providerCode })
     })
+    const enabled = body.enabled !== undefined
+      ? body.enabled === true || body.enabled === 'true'
+      : body.status !== undefined
+        ? str(body.status) === 'enabled'
+        : true
     const upstream = str(body.primaryProviderModelId).trim() || rawCode.replace(/^[^~]*~/, '')
     const family = familyFromCode(rawCode, provider.code)
     const contextWindow = Number(body.contextLength) || 128000
@@ -299,7 +445,7 @@ export class ModelCompatService {
       displayName,
       contextWindow,
       maxOutput,
-      enabled: body.enabled !== false,
+      enabled,
       config,
       ...(str(body.costPriceBookCode) !== '' ? { costPriceBookCode: str(body.costPriceBookCode) } : {}),
       ...(body.costRate !== undefined && str(body.costRate) !== '' ? { costRate: str(body.costRate) } : {})
@@ -352,7 +498,11 @@ export class ModelCompatService {
       ...(body.modelCode !== undefined && str(body.modelCode) !== '' ? { modelFamily: familyFromCode(str(body.modelCode), primary.provider.code) } : {}),
       ...(body.costPriceBookCode !== undefined ? { costPriceBookCode: str(body.costPriceBookCode) || null } : {}),
       ...(body.costRate !== undefined ? { costRate: str(body.costRate) || null } : {}),
-      ...(body.enabled !== undefined ? { enabled: body.enabled === true || body.enabled === 'true' } : {}),
+      ...(body.enabled !== undefined
+        ? { enabled: body.enabled === true || body.enabled === 'true' }
+        : body.status !== undefined
+          ? { enabled: str(body.status) === 'enabled' }
+          : {}),
       config
     })
     this.runtime.invalidateSnapshot()
@@ -384,14 +534,126 @@ export class ModelCompatService {
     return { ok: true }
   }
 
-  async invokeTest(key: string): Promise<{ ok: true; message: string; requestId: string; latencyMs: number }> {
+  async invokeTest(key: string, rawBody?: unknown): Promise<{
+    ok: boolean
+    message: string
+    reply: string
+    requestId: string
+    latencyMs: number
+    tokensIn: number
+    tokensOut: number
+    status: number
+  }> {
+    const body = asRecord(rawBody)
     const record = await this.get(key)
+    const text = str(body.prompt) || str(body.text) || 'ping'
+    const debug = new DebugService(this.runtime, this.services)
+    const result = await debug.modelInvoke({
+      modelCode: record.code,
+      systemPrompt: str(body.systemPrompt),
+      text,
+      chatParams: asRecord(body.chatParams)
+    })
+    const ok = result.status >= 200 && result.status < 300
     return {
-      ok: true,
-      message: `调用测试通过：${record.name}`,
-      requestId: `dbg_${Date.now().toString(36)}`,
-      latencyMs: 286
+      ok,
+      message: ok ? result.reply : result.reply.replace(/^【调用失败 \d+】/, ''),
+      reply: result.reply,
+      requestId: result.requestId,
+      latencyMs: result.latencyMs,
+      tokensIn: result.tokensIn,
+      tokensOut: result.tokensOut,
+      status: result.status
     }
+  }
+
+  private findFamily(data: FamilyData[], key: string): FamilyData | undefined {
+    const decoded = decodeURIComponent(key)
+    return data.find((item) => {
+      if (item.family === decoded) return true
+      if (toRecord(item).code === decoded || normalizeFamily(decoded) === toRecord(item).code) return true
+      return item.records.some((record) => record.view.providerModelId === decoded)
+    })
+  }
+
+  async addSupplier(key: string, rawBody: unknown): Promise<ModelRecord> {
+    const body = asRecord(rawBody)
+    const { data } = await this.families()
+    const found = this.findFamily(data, key)
+    if (!found) throw new NotFoundError()
+    const providerCode = str(body.providerCode).trim()
+    if (providerCode === '') {
+      throw new ValidationError([{ field: 'providerCode', code: 'REQUIRED', message: 'providerCode is required' }])
+    }
+    const upstreamModelId = str(body.upstreamModelId).trim()
+    if (upstreamModelId === '') {
+      throw new ValidationError([{ field: 'upstreamModelId', code: 'REQUIRED', message: 'upstreamModelId is required' }])
+    }
+    const contextWindow = Number(body.contextWindow)
+    const maxOutput = Number(body.maxOutput)
+    const costPriceBookCode = str(body.costPriceBookCode).trim()
+    const costRate = str(body.costRate).trim()
+    await this.services.providerModel.add(providerCode, {
+      upstreamModelId,
+      modelFamily: found.family,
+      displayName: str(body.displayName).trim() || upstreamModelId,
+      ...(Number.isFinite(contextWindow) && contextWindow > 0 ? { contextWindow } : {}),
+      ...(Number.isFinite(maxOutput) && maxOutput > 0 ? { maxOutput } : {}),
+      enabled: body.enabled !== false && body.enabled !== 'false',
+      ...(costPriceBookCode !== '' ? { costPriceBookCode } : {}),
+      ...(costRate !== '' ? { costRate } : {})
+    })
+    this.runtime.invalidateSnapshot()
+    return this.get(found.family)
+  }
+
+  async updateSupplier(key: string, providerModelId: string, rawBody: unknown): Promise<ModelRecord> {
+    const body = asRecord(rawBody)
+    const { data } = await this.families()
+    const found = this.findFamily(data, key)
+    if (!found) throw new NotFoundError()
+    const target = found.records.find((record) => record.view.providerModelId === providerModelId)
+    if (!target) throw new NotFoundError(ProviderCodes.MODEL_NOT_FOUND, { providerModelId })
+    const contextWindow = Number(body.contextWindow)
+    const maxOutput = Number(body.maxOutput)
+    const patch = {
+      ...(body.displayName !== undefined
+        ? { displayName: str(body.displayName).trim() || target.view.upstreamModelId }
+        : {}),
+      ...(body.contextWindow !== undefined
+        ? { contextWindow: Number.isFinite(contextWindow) && contextWindow > 0 ? contextWindow : null }
+        : {}),
+      ...(body.maxOutput !== undefined
+        ? { maxOutput: Number.isFinite(maxOutput) && maxOutput > 0 ? maxOutput : null }
+        : {}),
+      ...(body.costPriceBookCode !== undefined
+        ? { costPriceBookCode: str(body.costPriceBookCode).trim() || null }
+        : {}),
+      ...(body.costRate !== undefined ? { costRate: str(body.costRate).trim() || null } : {})
+    }
+    if (Object.keys(patch).length > 0) {
+      await this.services.providerModel.update(target.provider.code, providerModelId, patch)
+    }
+    if (body.enabled !== undefined) {
+      await this.services.providerModel.setEnabled(
+        target.provider.code,
+        providerModelId,
+        body.enabled === true || body.enabled === 'true'
+      )
+    }
+    this.runtime.invalidateSnapshot()
+    return this.get(found.family)
+  }
+
+  async deleteSupplier(key: string, providerModelId: string): Promise<{ ok: true }> {
+    const { data } = await this.families()
+    const found = this.findFamily(data, key)
+    if (!found) throw new NotFoundError()
+    const target = found.records.find((record) => record.view.providerModelId === providerModelId)
+    if (!target) throw new NotFoundError(ProviderCodes.MODEL_NOT_FOUND, { providerModelId })
+    await this.services.providerModel.delete(target.provider.code, providerModelId)
+    this.runtime.invalidateSnapshot()
+    return { ok: true }
   }
 
   async options(): Promise<{ items: SelectOption[] }> {

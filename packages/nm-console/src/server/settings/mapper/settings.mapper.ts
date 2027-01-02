@@ -25,7 +25,8 @@ const FIELDS: ReadonlyArray<keyof ServiceSettingsVo> = [
   'detailLogRetentionDays',
   'liveMonitorMode',
   'requestTimeoutMs',
-  'upstreamConnectTimeoutMs'
+  'upstreamConnectTimeoutMs',
+  'publicBaseUrl'
 ]
 
 const DEFAULTS: ServiceSettingsVo = {
@@ -45,7 +46,8 @@ const DEFAULTS: ServiceSettingsVo = {
   detailLogRetentionDays: 7,
   liveMonitorMode: 'MEMORY_FIRST',
   requestTimeoutMs: 30000,
-  upstreamConnectTimeoutMs: 10000
+  upstreamConnectTimeoutMs: 10000,
+  publicBaseUrl: ''
 }
 
 /** Map resolved framework Settings entries to the service-settings VO. */
@@ -72,7 +74,8 @@ export function toServiceSettingsVo(entries: ReadonlyArray<ResolvedSettingEntry>
     detailLogRetentionDays: Number(valueOf('detailLogRetentionDays')),
     liveMonitorMode: valueOf('liveMonitorMode') === 'DATABASE_ONLY' ? 'DATABASE_ONLY' : 'MEMORY_FIRST',
     requestTimeoutMs: Number(valueOf('requestTimeoutMs')),
-    upstreamConnectTimeoutMs: Number(valueOf('upstreamConnectTimeoutMs'))
+    upstreamConnectTimeoutMs: Number(valueOf('upstreamConnectTimeoutMs')),
+    publicBaseUrl: String(valueOf('publicBaseUrl') ?? '')
   }
 }
 

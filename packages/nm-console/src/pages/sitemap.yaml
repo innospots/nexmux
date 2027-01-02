@@ -177,3 +177,18 @@ pages:
   title: 插件诊断
   version: 1
   lazy: true
+- id: price-books
+  path: /price-books
+  title: 价格方案
+  version: 1
+  lazy: true
+- id: alerts
+  path: /alerts
+  title: 告警中心
+  version: 1
+  lazy: true
+- id: cost-reconciliation
+  path: /cost-reconciliation
+  title: 成本对账
+  version: 1
+  lazy: true

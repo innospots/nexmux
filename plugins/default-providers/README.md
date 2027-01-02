@@ -47,8 +47,10 @@ providers:
 ```
 
 Initial catalog data in `providers/*.yaml` is derived from the OctaFuse provider
-catalog (`catalog/providers.json` and `catalog/provider-models/*.json`) and can be
-extended or replaced without touching plugin code.
+catalog (`catalog/providers.json` and `catalog/provider-models/*.json`) and
+supplemented with supported providers from the legacy pi-ai reference catalog
+(Baseten, Cloudflare AI Gateway, Cloudflare Workers AI, GitHub Copilot). It can
+be extended or replaced without touching plugin code.
 
 ## Provider adapters (`adapters`)
 

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Nexmux Model Console: Pactor pages, client components, actions and full mock /api/d endpoints",
+  "description": "Nexmux Model Console: Pactor pages, client components, actions and DB-backed /api/d endpoints",
   "files": [
     "dist",
     "dist-module",

@@ -141,27 +141,32 @@ export class RouteMonitorService {
     const logs = await this.services.requestLog.listAll(range)
     const routes = await this.compat.list({ page: 1, pageSize: 200 })
     const index = await this.compat.modelIndex()
-    const groups = routes.items.map((route) => ({
-      code: `${route.code}-group`,
-      name: `${route.name}路由组`,
-      customerName: '通用客户',
-      strategyLabel: route.strategyLabel,
-      health: healthOf(rateOf(logs.filter((log) => log.routeCode === route.code)), logs.filter((log) => log.routeCode === route.code).length),
-      healthLabel: '健康',
-      status: route.status,
-      statusLabel: route.statusLabel,
-      published: route.status === 'enabled',
-      publishedLabel: route.status === 'enabled' ? '已发布' : '未发布',
-      routeSummary: route.name,
-      entranceSummary: '—',
-      requestsText: String(logs.filter((log) => log.routeCode === route.code).length),
-      successRateText: successRateText(logs.filter((log) => log.routeCode === route.code)),
-      avgLatencyText: avgLatencyText(logs.filter((log) => log.routeCode === route.code)),
-      p95LatencyText: p95LatencyText(logs.filter((log) => log.routeCode === route.code)),
-      failoverText: failoverText(logs.filter((log) => log.routeCode === route.code)),
-      costText: `$${logs.filter((log) => log.routeCode === route.code).reduce((sum, log) => sum + Number(log.cost ?? 0), 0).toFixed(2)}`,
-      lastDecisionAt: logs.find((log) => log.routeCode === route.code)?.requestedAt ?? '—'
-    }))
+    const groups = routes.items.map((route) => {
+      const routeLogs = logs.filter((log) => log.routeCode === route.code)
+      const health = healthOf(rateOf(routeLogs), routeLogs.length)
+      const gateways = [...new Set(routeLogs.map((log) => logClientName(log)).filter((name) => name !== '' && name !== '—'))]
+      return {
+        code: `${route.code}-group`,
+        name: `${route.name}路由组`,
+        customerName: gateways.length > 0 ? gateways.join('、') : '—',
+        strategyLabel: route.strategyLabel,
+        health,
+        healthLabel: health === 'healthy' ? '健康' : health === 'degraded' ? '降级' : '异常',
+        status: route.status,
+        statusLabel: route.statusLabel,
+        published: route.status === 'enabled',
+        publishedLabel: route.status === 'enabled' ? '已发布' : '未发布',
+        routeSummary: route.name,
+        entranceSummary: gateways.length > 0 ? gateways.join('、') : '—',
+        requestsText: String(routeLogs.length),
+        successRateText: successRateText(routeLogs),
+        avgLatencyText: avgLatencyText(routeLogs),
+        p95LatencyText: p95LatencyText(routeLogs),
+        failoverText: failoverText(routeLogs),
+        costText: `$${routeLogs.reduce((sum, log) => sum + Number(log.cost ?? 0), 0).toFixed(2)}`,
+        lastDecisionAt: routeLogs.at(-1)?.requestedAt ?? '—'
+      }
+    })
     const routesRows = this.monitorRows(logs, routes.items, index)
     const decisions = logs.slice(0, 100).map((log) => this.decisionOfLog(log))
     const requestedRoute = str(query.route).trim()

@@ -135,6 +135,7 @@ export class ConfigSnapshotBuilder {
           priceDomain: row.priceDomain,
           purpose: row.purpose,
           version: row.versionNo,
+          pricingUnit: row.pricingUnit === 'CREDIT' ? 'CREDIT' : 'CURRENCY',
           currency: row.currency,
           effectiveAt: row.effectiveAt ? new Date(row.effectiveAt).toISOString() : null,
           tiers: row.tiersJson,

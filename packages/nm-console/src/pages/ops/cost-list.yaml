@@ -199,15 +199,7 @@ body:
       - type: Select
         props:
           value: ${state.providerFilter}
-          options:
-          - value: all
-            label: 全部供应商
-          - value: dashscope
-            label: 阿里云百炼
-          - value: openai
-            label: OpenAI
-          - value: gemini
-            label: Google Gemini
+          options: ${data.logModels.providers}
           className: w-40 shrink-0 [&>span]:w-full [&_[data-slot=select-trigger]]:w-full
         events:
           onChange:

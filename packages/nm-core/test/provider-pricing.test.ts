@@ -8,6 +8,7 @@ import {
   ProviderQueryService,
   PricingCodes,
   PricingService,
+  calculateCreditCharge,
   calculatePrice
 } from '../src/index.js'
 import { createTestCore, errorCode, type TestCore } from './helpers.js'
@@ -197,5 +198,47 @@ describe('provider models and pricing', () => {
     })
     expect(discounted!.amount).toBe('1.60000000')
     expect(discounted!.timeMultiplier).toBe('0.8')
+  })
+
+  it('supports CREDIT price books (tokens per credit) and computes credit charges', async () => {
+    const pricing = new PricingService(core.db, 'admin')
+    const creditTiers = [{ upto: null, input: '1000', output: '200', cacheRead: null, cacheWrite: null }]
+    const credit = await pricing.create({
+      code: 'sell-credit',
+      purpose: 'SELL',
+      pricingUnit: 'CREDIT',
+      tiers: creditTiers
+    })
+    expect(credit).toMatchObject({ pricingUnit: 'CREDIT', purpose: 'SELL' })
+    await expect(
+      pricing.create({ code: 'cost-credit', purpose: 'COST', pricingUnit: 'CREDIT', tiers: creditTiers })
+    ).rejects.toSatisfy((error) => errorCode(error) === PricingCodes.INVALID_TIERS.code)
+    await expect(
+      pricing.create({
+        code: 'bad-credit',
+        purpose: 'SELL',
+        pricingUnit: 'CREDIT',
+        tiers: [{ upto: null, input: '0', output: '200', cacheRead: null, cacheWrite: null }]
+      })
+    ).rejects.toSatisfy((error) => errorCode(error) === PricingCodes.INVALID_TIERS.code)
+    const v2 = await pricing.createVersion('sell-credit', {
+      tiers: [{ upto: null, input: '2000', output: '200', cacheRead: null, cacheWrite: null }]
+    })
+    expect(v2.pricingUnit).toBe('CREDIT')
+
+    const basic = calculateCreditCharge({ tiers: creditTiers, inputTokens: 1000, outputTokens: 200 })
+    expect(basic).not.toBeNull()
+    expect(basic!.credits).toBe('2.00000000')
+    expect(basic!.tokensPerCredit).toEqual({ input: '1000', output: '200', cacheRead: null, cacheWrite: null })
+    const at = new Date('2026-01-05T10:00:00Z')
+    const discounted = calculateCreditCharge({
+      tiers: creditTiers,
+      inputTokens: 1000,
+      outputTokens: 200,
+      at,
+      timeRules: [{ days: ['MON'], start: '09:00', end: '18:00', multiplier: '0.5' }]
+    })
+    expect(discounted!.credits).toBe('1.00000000')
+    expect(discounted!.timeMultiplier).toBe('0.5')
   })
 })

@@ -4,7 +4,7 @@ import type {
   ProviderModelView,
   RouteModel
 } from '@nexmux/nm-core'
-import { includesText, paginate, splitList, str } from '../../shared/query.js'
+import { asRecord, includesText, paginate, splitList, str } from '../../shared/query.js'
 import type { ChipFilterItem, LastTestVo } from '../../shared/domain/vo/common.vo.js'
 import {
   DEFAULT_PROVIDER_ADVANCED,
@@ -58,16 +58,22 @@ export function credentialMaskedKey(model: ProviderModel, credentials: ProviderC
   return '待配置'
 }
 
-function modelRowsOf(models: ProviderModelView[]): ProviderModelRowVo[] {
-  return models.map((model) => ({
-    code: `${model.providerId}:${model.upstreamModelId}`,
-    name: model.displayName ?? model.upstreamModelId,
-    type: 'LLM',
-    providerModelId: model.providerModelId,
-    pricing: '未定价',
-    status: model.enabled ? 'ONLINE' : 'OFFLINE',
-    routes: 0
-  }))
+function modelRowsOf(models: ProviderModelView[], routes: RouteModel[]): ProviderModelRowVo[] {
+  return models.map((model) => {
+    const config = asRecord(model.config)
+    const routeCount = routes.filter((route) =>
+      (route.config?.members ?? []).some((member) => member.providerModelId === model.providerModelId)
+    ).length
+    return {
+      code: `${model.providerId}:${model.upstreamModelId}`,
+      name: model.displayName ?? model.upstreamModelId,
+      type: str(config.modelType) || 'LLM',
+      providerModelId: model.providerModelId,
+      pricing: model.costPriceBookCode ?? '未定价',
+      status: model.enabled ? 'ONLINE' : 'OFFLINE',
+      routes: routeCount
+    }
+  })
 }
 
 /** Compose a transport-safe ProviderRecord from DB-backed models. */
@@ -110,7 +116,7 @@ export function toProviderRecord(
       relatedRoutes.length === 0
         ? '未关联路由'
         : `${relatedRoutes.length} 条路由引用（${enabledRoutes} 启用）`,
-    models: modelRowsOf(models),
+    models: modelRowsOf(models, routes),
     modelCount: models.length,
     enabledModelCount: enabledModels.length,
     available,
@@ -218,7 +224,8 @@ export function toProviderModelChip(
   selected: boolean
 ): ProviderModelChipVo {
   const upstream = model.upstreamModelId
-  const lower = upstream.toLowerCase()
+  const config = asRecord(model.config)
+  const tags = Array.isArray(config.tags) ? config.tags.map(String) : splitList(config.tags ?? '')
   return {
     id: upstream,
     code: `${providerCode}~${upstream}`,
@@ -229,10 +236,10 @@ export function toProviderModelChip(
     selected: selected && model.enabled,
     enabled: model.enabled,
     latest: false,
-    isFree: lower.includes('free') || lower.includes('haiku'),
-    isNew: lower.includes('4.1') || lower.includes('r1') || lower.includes('k2'),
-    isLimited: lower.includes('mini') || lower.includes('flash') || lower.includes('haiku'),
-    pricing: '未定价',
+    isFree: tags.includes('free'),
+    isNew: tags.includes('new'),
+    isLimited: tags.includes('limited'),
+    pricing: model.costPriceBookCode ?? '未定价',
     configured: settings !== undefined,
     ...(settings !== undefined ? { settings } : {})
   }

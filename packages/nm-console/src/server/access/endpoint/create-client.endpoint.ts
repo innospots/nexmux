@@ -3,6 +3,7 @@ import type { ApiRegistry } from '@comlino/service'
 import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
 import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
 import { actorOf, bodyOf } from '../../shared/endpoint-utils.js'
+import { requestBaseUrl } from '../../shared/public-url.js'
 import { AccessCompatService } from '../service/access-compat.service.js'
 
 /** Create gateway */
@@ -19,6 +20,6 @@ export function registerCreateClientEndpoint(context: Context, runtime: ConsoleR
     audit: { action: 'nexmux.client.create', resource: NEXMUX_RESOURCE_CODES.clientManage },
     schema: { body: { type: 'object' } },
     successStatus: 201,
-    handler: (request) => new AccessCompatService(runtime, runtime.forActor(actorOf(request))).create(bodyOf(request))
+    handler: (request) => new AccessCompatService(runtime, runtime.forActor(actorOf(request)), requestBaseUrl(request)).create(bodyOf(request))
   })
 }

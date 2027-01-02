@@ -3,6 +3,7 @@ import type { ApiRegistry } from '@comlino/service'
 import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
 import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
 import { actorOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { requestBaseUrl } from '../../shared/public-url.js'
 import { ClientTemplateCompatService } from '../service/client-template-compat.service.js'
 
 /** Delete gateway template */
@@ -18,6 +19,6 @@ export function registerDeleteClientTemplateEndpoint(context: Context, runtime: 
     dataScope: { require: 'none', reason: 'Nexmux platform global table' },
     audit: { action: 'nexmux.client-template.delete', resource: NEXMUX_RESOURCE_CODES.clientTemplateManage },
     schema: {},
-    handler: (request) => new ClientTemplateCompatService(runtime, runtime.forActor(actorOf(request))).delete(paramsOf(request).id ?? '')
+    handler: (request) => new ClientTemplateCompatService(runtime, runtime.forActor(actorOf(request)), requestBaseUrl(request)).delete(paramsOf(request).id ?? '')
   })
 }

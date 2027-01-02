@@ -622,7 +622,8 @@ export class GatewayService {
           route: { config: ctx.route.config },
           providerModelId: candidate.providerModelId,
           usage,
-          at: completedAt
+          at: completedAt,
+          clientId: ctx.client.clientId
         })
         ctx.attempts.push(attemptRecord(candidate, 'success', response.statusCode, performance.now() - attemptStart, undefined))
         const serialized = serializeEmbeddingsResponse(parsed, ir.model)
@@ -1155,7 +1156,8 @@ export class GatewayService {
         route: { config: ctx.route.config },
         providerModelId: candidate.providerModelId,
         usage,
-        at: completedAt
+        at: completedAt,
+        clientId: ctx.client.clientId
       })
       ctx.attempts.push(attemptRecord(candidate, 'success', response.statusCode, performance.now() - attemptStart, undefined))
       const serialized = serializeResponse(
@@ -1372,7 +1374,8 @@ export class GatewayService {
           route: { config: ctx.route.config },
           providerModelId: candidate.providerModelId,
           usage: finalUsage,
-          at: completedAt
+          at: completedAt,
+          clientId: ctx.client.clientId
         })
         const detailRef = await this.writeDetail(ctx, {
           prompt: promptOf(ctx.ir),

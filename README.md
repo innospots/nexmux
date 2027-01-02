@@ -111,6 +111,13 @@ apps/gateway ──▶ @nexmux/nm-runtime ──┴──▶ @nexmux/nm-core ─
 
 ## 常用命令
 
+> 本地环境配置：仓库只跟踪 `env.example` 模板；复制为 `env.sqlite`、`env.local` 或其他 `env.*` 后仅在本机生效（已被 `.gitignore` 忽略，禁止提交）：
+>
+> ```bash
+> cp env.example env.sqlite
+> pnpm --filter @nexmux/console-app exec tsx --env-file=../../env.sqlite src/server/dev.ts
+> ```
+
 ```bash
 pnpm install
 pnpm setup          # 构建 nm-console → validate/pack/install/plan/apply 扩展（不执行 migrate）

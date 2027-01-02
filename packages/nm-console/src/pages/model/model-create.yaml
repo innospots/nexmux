@@ -34,7 +34,8 @@ body:
       initialValues:
         modelType: LLM
         status: enabled
-        currency: USD
+        costPriceBookCode: ''
+        costRate: ''
         inputModalities: text
         outputModalities: text
         metadata: "{\n  \"vendor_tier\": \"standard\"\n}"
@@ -396,117 +397,8 @@ body:
             label: 定价
             className: p-2
             children:
-            - type: Flex
-              props:
-                justify: space-between
-                align: center
-              children:
-              - type: Text
-                props:
-                  text: 标准价格：单位 $/1M · 按 input_tokens 分档（最后一行无上限）
-                  type: secondary
-                  className: text-sm
-              - type: Button
-                props:
-                  text: JSON
-                  icon: code
-                  size: small
-                events:
-                  onClick:
-                  - action: message
-                    params:
-                      messageType: info
-                      text: 定价 JSON 批量编辑暂未开放（后端定价端点未建，已列入任务清单）
-            - type: Flex
-              props:
-                direction: vertical
-                gap: small
-                className: my-4
-              children:
-              - type: Table
-                props:
-                  dataSource:
-                  - uptoText: '128000'
-                    input: 0.1
-                    output: 0.8
-                    cacheReadText: —
-                    cacheWriteText: —
-                  - uptoText: ∞
-                    input: 0.2
-                    output: 1.6
-                    cacheReadText: —
-                    cacheWriteText: —
-                  rowKey: uptoText
-                  pagination: false
-                  columns:
-                  - title: UPTO
-                    dataIndex: uptoText
-                  - title: INPUT ($/1M)
-                    dataIndex: input
-                  - title: OUTPUT ($/1M)
-                    dataIndex: output
-                  - title: CACHE READ
-                    dataIndex: cacheReadText
-                  - title: CACHE WRITE
-                    dataIndex: cacheWriteText
-              - type: Button
-                props:
-                  text: 添加档位
-                  icon: plus
-                  size: small
-                events:
-                  onClick:
-                  - action: message
-                    params:
-                      messageType: info
-                      text: 价格档位编辑暂未开放（后端定价端点未建，已列入任务清单）
-            - type: Text
-              props:
-                text: 时段倍率
-                strong: true
-                className: mt-4
-            - type: Flex
-              props:
-                direction: vertical
-                gap: small
-                className: mt-2
-              children:
-              - type: Text
-                props:
-                  text: 未配置时段倍率，全天按标准价格计费
-                  type: secondary
-                  className: text-sm
-              - type: Button
-                props:
-                  text: 添加时段规则
-                  icon: plus
-                  size: small
-                events:
-                  onClick:
-                  - action: message
-                    params:
-                      messageType: info
-                      text: 时段倍率编辑暂未开放（后端定价端点未建，已列入任务清单）
-            - type: Alert
-              props:
-                showIcon: true
-                variant: warning
-                className: mt-4
-                message: 修改时段规则后，会重置关联 Route Target 上继承的时段倍率覆盖。
-            - type: Field
-              props:
-                label: Currency
-                className: mt-4 max-w-[50%]
-              children:
-              - type: Select
-                props:
-                  name: currency
-                  className: w-full [&>span]:w-full [&_[data-slot=select-trigger]]:w-full
-                  options:
-                  - label: USD
-                    value: USD
-                  - label: CNY
-                    value: CNY
+            - type: ModelPricingEditor
+
     - type: Flex
       props:
         justify: end

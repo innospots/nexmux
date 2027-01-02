@@ -182,6 +182,9 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
         expect.objectContaining({ id: 'nexmux.console:client-list', path: '/console/gateways' }),
         expect.objectContaining({ id: 'nexmux.console:plugin-center', path: '/console/plugins' }),
         expect.objectContaining({ id: 'nexmux.console:plugin-diagnostics', path: '/console/plugins/:id' }),
+        expect.objectContaining({ id: 'nexmux.console:price-books', path: '/console/price-books' }),
+        expect.objectContaining({ id: 'nexmux.console:alerts', path: '/console/alerts' }),
+        expect.objectContaining({ id: 'nexmux.console:cost-reconciliation', path: '/console/cost-reconciliation' }),
         expect.objectContaining({ id: 'appearance-settings', path: '/console/appearance-settings' }),
         expect.objectContaining({ id: 'profile', path: '/console/profile' })
       ])
@@ -604,7 +607,7 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
     const templates = await http.inject({ method: 'GET', url: '/api/d/provider-templates?pageSize=200', headers: adminHeaders })
     expect(templates.statusCode).toBe(200)
     const templateBody = unwrap<{ items: Array<{ code: string; installed: boolean }>; total: number; counts: { all: number } }>(templates)
-    expect(templateBody.total).toBe(97)
+    expect(templateBody.total).toBe(101)
     expect(templateBody.items.map((item) => item.code)).toContain('openai')
     expect(templateBody.items.map((item) => item.code)).toContain('deepseek')
     const templateDetail = await http.inject({ method: 'GET', url: '/api/d/provider-templates/openai', headers: adminHeaders })
@@ -642,7 +645,7 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
     expect(pluginBody.total).toBe(6)
     expect(pluginBody.items).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: 'default-providers', status: 'LOADED', providerTemplates: 97, adapters: 1 }),
+        expect.objectContaining({ id: 'default-providers', status: 'LOADED', providerTemplates: 101, adapters: 1 }),
         expect.objectContaining({ id: 'tools', status: 'LOADED', tools: 3 }),
         expect.objectContaining({ id: 'web-search', status: 'LOADED', tools: 1 }),
         expect.objectContaining({ id: 'privacy-search', status: 'LOADED', tools: 1 }),
@@ -733,7 +736,7 @@ describe('Nexmux Console application (Admin preset + embedded runtime)', () => {
     expect(JSON.stringify(setupBody)).not.toContain('sk-plugin-shared-secret')
 
     const cnTemplates = await http.inject({ method: 'GET', url: '/api/d/provider-templates?pageSize=200', headers: adminHeaders })
-    expect(unwrap<{ total: number }>(cnTemplates).total).toBe(97)
+    expect(unwrap<{ total: number }>(cnTemplates).total).toBe(101)
 
     const authorize = await http.inject({
       method: 'POST',

@@ -7,7 +7,7 @@
 | 关联 | [整体架构](./01-overall-architecture.md) · [模块与包结构](./03-module-and-package-structure.md) · [接口设计](./04-api-and-interface-design.md) · [数据模型](./02-data-model-and-entity-design.md) · [模型调用](./09-model-invocation-design.md) · [监控体系](./06-monitoring-design.md) · [开发规范](./12-development-standards.md) |
 
 
-> **实现状态（2027-01-01）**：函数式插件宿主 `PluginHost` 已落地于 `packages/nm-runtime/src/plugins/`：支持 `manifest.yaml`（id/name/version/kind/entry/capabilities/configSchema/setupSchema/auth）校验、标准 JSON Schema 子集校验与 secret 字段分离、`plugins/plugins.lock.yaml` 摘要校验、`setup` / `authorize`（API Key + OAuth2 token exchange）/ `diagnostics` 标准函数、工具注册/调用与供应商模板注册；官方插件 `plugins/default-providers`（8 个供应商模板）与 `plugins/tools`（`current_time` / `json_format` / `text_stats`）已通过 lock 校验加载；插件配置与密文持久化到 `nm_plugin_instance`。`plugins/default-providers` 的供应商模板改为独立外部 YAML 目录（`providers/*.yaml`，schemaVersion/providers 结构，47 文件 97 个供应商，含 endpoints/links/i18n/models 等字段），通过 manifest `data.providers` 由宿主 PluginHost 通用加载注入 `context.data`，插件代码仅做映射，新增/修改供应商无需改插件代码（更新 `pnpm plugins:lock` 即可）。管理端点见 [04](./04-api-and-interface-design.md)，工具目录无插件时为空。
+> **实现状态（2027-01-01）**：函数式插件宿主 `PluginHost` 已落地于 `packages/nm-runtime/src/plugins/`：支持 `manifest.yaml`（id/name/version/kind/entry/capabilities/configSchema/setupSchema/auth）校验、标准 JSON Schema 子集校验与 secret 字段分离、`plugins/plugins.lock.yaml` 摘要校验、`setup` / `authorize`（API Key + OAuth2 token exchange）/ `diagnostics` 标准函数、工具注册/调用与供应商模板注册；官方插件 `plugins/default-providers`（8 个供应商模板）与 `plugins/tools`（`current_time` / `json_format` / `text_stats`）已通过 lock 校验加载；插件配置与密文持久化到 `nm_plugin_instance`。`plugins/default-providers` 的供应商模板改为独立外部 YAML 目录（`providers/*.yaml`，schemaVersion/providers 结构，51 文件 101 个供应商（含参考目录补充的 Baseten、Cloudflare AI Gateway、Cloudflare Workers AI、GitHub Copilot），含 endpoints/links/i18n/models 等字段），通过 manifest `data.providers` 由宿主 PluginHost 通用加载注入 `context.data`，插件代码仅做映射，新增/修改供应商无需改插件代码（更新 `pnpm plugins:lock` 即可）。管理端点见 [04](./04-api-and-interface-design.md)，工具目录无插件时为空。
 
 
 ## 1. 目标与分层原则
@@ -307,7 +307,7 @@ capabilities:
   - 异常隔离：`runHooks` 捕获每个 hook 的超时/异常并返回逐项 `{ pluginId, kind, event, name, ok, result?, error?, durationMs }`，单个 hook 失败不影响同批其他 hook（按 priority 降序执行）与工具/模型调用；错误文本对插件 secrets 脱敏。
   - 熔断禁用：按 `pluginId:hookKey` 统计失败/超时，连续失败达到 `hookFailureThreshold`（默认 5）打开熔断并记录 `openedAt/circuitOpenUntil`（冷却 `hookCooldownMs` 默认 30s）；熔断期间调用立即拒绝（`PLUGIN_HOOK_CIRCUIT_OPEN`，计入 `rejections`）且 `runHooks` 返回 ok=false 不抛错；冷却后可半开重试，成功恢复；提供 `hookStats(pluginId?)` 与 `resetHookCircuit()` 运维恢复接口，诊断响应包含 `hooks[]` 与 `hookStats[]`。
   - 测试：`hooks.test.ts` 覆盖 monitor/middleware 异常/超时隔离、priority 顺序、故障不影响核心工具、工具超时与熔断、健康工具不受影响；`provider-adapters.test.ts` 覆盖适配器失败熔断。
-- 插件中心页面：新增 Pactor 页面 `packages/nm-console/src/pages/system/plugin-center.yaml`（`/plugins`，资源 `nexmux.console.plugin:view`）与 `plugin-diagnostics.yaml`（`/plugins/:id`，资源 `nexmux.console.plugin:view`），并注册客户端组件 `PluginCenter` / `PluginDiagnostics`（`src/client/shared/components/plugin-center.tsx`）：展示插件列表/状态/版本/digest/能力计数、lock 校验摘要与漂移错误、启停操作（CSRF fetch，实际写权限仍由 `plugin:manage` 控制）、工具/Prompt 技能目录、单插件诊断（版本/digest/lock/能力/Hook 统计/脱敏实例状态）；sitemap 同步新增两页。
+- 插件中心页面：Pactor 页面 `packages/nm-console/src/pages/system/plugin-center.yaml`（`/plugins`，资源 `nexmux.console.plugin:view`）与 `plugin-diagnostics.yaml`（`/plugins/:id`，资源 `nexmux.console.plugin:view`），客户端组件 `PluginCenter` / `PluginDiagnostics`（`src/client/shared/components/plugin-center.tsx`）。v2 重构为「概览指标 + 已安装插件 / 工具与 Prompt 技能 / Lock 与安装」三标签页：插件卡片展示状态/版本/digest/能力计数/授权状态/密钥数；配置与授权收进侧边抽屉（配置、授权两个子标签，按 `setupSchemas` 动态渲染并支持 API Key、OAuth2 授权码/设备码、轮换/刷新/吊销）；安装/升级使用来源选择弹窗；卸载确认与工具/Prompt 调试使用弹窗；所有写操作走 CSRF fetch 并由 `plugin:manage` 控制；诊断页展示版本/digest/lock/能力/Hook 统计/脱敏实例状态；sitemap 同步包含两页。
 
 ### 4.3 监控（`capabilities.monitors`）
 
@@ -358,7 +358,7 @@ capabilities:
   - `oauth2`（授权码+PKCE）/ `device_code`：宿主负责授权 URL/state/PKCE/回调/Token 换取与刷新调度（插件导出可选 `exchangeHandler`/`refreshHandler` 处理非标准端点差异）；Token 加密存框架 SecretStore/加密列；`auth_json` 只存状态/账号/过期时间/scope 及 `pendingAuth`（一次性签名 state 摘要、nonce、加密 PKCE verifier、`expiresAt`，TTL 10 分钟，每实例仅一个进行中流程，新授权覆盖旧流程）；回调校验 state/绑定 operator+实例/未过期，事务性消费 `pendingAuth`（清除）后再换取 Token；防 CSRF/重定向白名单；多实例共享 DB；过期 pendingAuth 由 `retention-cleanup` 清理。
   - `custom`：插件声明自定义授权流程编码；宿主提供通用回调端点与存储封装（v1 仅宿主内置表单/回调；插件自定义页面组件承载交互为 v2，组件不触达宿主内部）。
 - **状态机**：`INSTALLED → NEEDS_CONFIG → NEEDS_AUTH → AUTHORIZING → READY / ERROR`；未 `READY` 的插件不注册运行时能力（不按插件配置降级）。
-- **插件中心页面（平台内置宿主页面）** `/console/plugins`：已安装插件列表/状态/版本/来源、配置与授权入口、设置表单、诊断（导出函数/调用统计/错误）、官方/第三方标签、按类型筛选（供应商/工具技能/监控/中间件）；插件中心本身是核心页面，不依赖任何插件。
+- **插件中心页面（平台内置宿主页面）** `/console/plugins`：三标签页（已安装插件 / 工具与 Prompt 技能 / Lock 与安装）+ 顶部概览；插件卡片展示状态/版本/来源/能力计数，配置与授权在侧边抽屉完成，安装/升级/卸载与调试均通过弹窗，lock 漂移与条目独立展示；插件中心本身是核心页面，不依赖任何插件。
 - **API**（见 04）：插件列表/详情、实例配置读写、测试、授权发起/回调/轮询/刷新/断开、诊断；状态落 `nm_plugin_instance`，不新增插件私有配置/授权表。
 
 ## 6. 插件管理与宿主接口

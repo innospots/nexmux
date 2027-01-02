@@ -34,6 +34,7 @@ export interface RuntimeDebugRequest {
   routeCode?: string
   routeTag?: string
   stream: boolean
+  signal?: AbortSignal
 }
 
 export interface RuntimeDebugResponse {
@@ -53,9 +54,14 @@ export interface RuntimeDebugResponse {
 }
 
 /** Optional in-process Runtime debug channel (provided by nm-runtime plugin). */
+export interface RuntimeDebugStreamChunk {
+  delta?: string
+  meta?: RuntimeDebugResponse
+}
+
 export interface RuntimeDebugChannel {
   invoke(request: RuntimeDebugRequest): Promise<RuntimeDebugResponse>
-  stream?(request: RuntimeDebugRequest): AsyncIterable<DebugSseChunk>
+  stream?(request: RuntimeDebugRequest): AsyncIterable<RuntimeDebugStreamChunk>
 }
 
 function estimateTokens(text: string): number {
@@ -261,38 +267,150 @@ export class DebugService {
     } as ModelInvokeDebugResult
   }
 
-  async *streamModel(rawBody: unknown): AsyncGenerator<DebugSseChunk> {
-    yield* this.streamFrom(() => this.modelInvoke(rawBody), rawBody, 'model')
-  }
-
-  async *streamClient(rawBody: unknown): AsyncGenerator<DebugSseChunk> {
-    yield* this.streamFrom(() => this.clientInvoke(rawBody), rawBody, 'client')
-  }
-
-  private async *streamFrom(
-    invoke: () => Promise<ModelInvokeDebugResult>,
-    rawBody: unknown,
-    kind: 'model' | 'client'
-  ): AsyncGenerator<DebugSseChunk> {
-    const result = await invoke()
-    const meta = this.buildStreamMeta(result, rawBody, kind)
-    if (result.status < 200 || result.status >= 300) {
-      yield {
-        event: 'debug-error',
-        data: JSON.stringify({
-          requestId: result.requestId,
-          status: result.status,
-          message: result.reply
-        })
-      }
-      yield { data: '[DONE]' }
+  async *streamModel(rawBody: unknown, signal?: AbortSignal): AsyncGenerator<DebugSseChunk> {
+    const body = asRecord(rawBody) as unknown as ModelInvokeDebugRequest
+    const requestId = `dbg_${randomUUID().replace(/-/g, '').slice(0, 20)}`
+    if (!(await this.enabled())) {
+      yield* this.errorStream(failed(403, '调试调用已在服务设置中关闭', requestId))
       return
     }
-    const chunks = result.reply.match(/[\s\S]{1,12}/g) ?? ['']
-    for (const chunk of chunks) {
-      yield { data: JSON.stringify({ choices: [{ index: 0, delta: { content: chunk } }] }) }
+    const resolved = await this.resolveModel(body)
+    if ('status' in resolved) {
+      const result = failed(resolved.status, resolved.message, requestId)
+      await this.recordFailure(requestId, result, body)
+      yield* this.errorStream(result)
+      return
     }
-    yield { event: 'debug-meta', data: JSON.stringify(meta) }
+    const text = str(body.text).trim() !== '' ? str(body.text) : 'ping'
+    const request: RuntimeDebugRequest = {
+      kind: 'model',
+      requestId,
+      modelCode: `${resolved.provider.code}~${resolved.model.upstreamModelId}`,
+      modelName: resolved.model.displayName ?? resolved.model.upstreamModelId,
+      providerCode: resolved.provider.code,
+      providerName: resolved.provider.name,
+      protocol: resolved.provider.protocol,
+      baseUrl: resolved.provider.baseUrl,
+      upstreamModelId: resolved.model.upstreamModelId,
+      apiKey: resolved.apiKey,
+      systemPrompt: str(body.systemPrompt),
+      text,
+      chatParams: asRecord(body.chatParams),
+      stream: true,
+      ...(signal !== undefined ? { signal } : {})
+    }
+    yield* this.streamRequest(request, rawBody, 'model')
+  }
+
+  async *streamClient(rawBody: unknown, signal?: AbortSignal): AsyncGenerator<DebugSseChunk> {
+    const body = asRecord(rawBody) as unknown as ClientInvokeDebugRequest
+    const requestId = `dbg_${randomUUID().replace(/-/g, '').slice(0, 20)}`
+    if (!(await this.enabled())) {
+      yield* this.errorStream(failed(403, '调试调用已在服务设置中关闭', requestId))
+      return
+    }
+    const resolution = await this.router.resolveClient(body)
+    if ('status' in resolution) {
+      const result = failed(resolution.status, resolution.message, requestId)
+      await this.recordFailure(requestId, result, body)
+      yield* this.errorStream(result)
+      return
+    }
+    const { client, route, provider, model, apiKey } = resolution
+    const text = str(body.text).trim() !== '' ? str(body.text) : 'ping'
+    const request: RuntimeDebugRequest = {
+      kind: 'client',
+      requestId,
+      modelCode: `${provider.code}~${model.upstreamModelId}`,
+      modelName: model.displayName ?? model.upstreamModelId,
+      providerCode: provider.code,
+      providerName: provider.name,
+      protocol: provider.protocol,
+      baseUrl: provider.baseUrl,
+      upstreamModelId: model.upstreamModelId,
+      apiKey,
+      text,
+      routeAlias: route.alias || route.code,
+      routeCode: route.code,
+      routeTag: str(body.routeTag),
+      stream: true,
+      ...(signal !== undefined ? { signal } : {})
+    }
+    yield* this.streamRequest(request, rawBody, 'client', client.code)
+  }
+
+  private async *errorStream(result: ModelInvokeDebugResult): AsyncGenerator<DebugSseChunk> {
+    yield {
+      event: 'debug-error',
+      data: JSON.stringify({
+        requestId: result.requestId,
+        status: result.status,
+        message: result.reply
+      })
+    }
+    yield { data: '[DONE]' }
+  }
+
+  private async *streamRequest(
+    request: RuntimeDebugRequest,
+    rawBody: unknown,
+    kind: 'model' | 'client',
+    clientCode = ''
+  ): AsyncGenerator<DebugSseChunk> {
+    const channel = this.channel()
+    if (channel === undefined || typeof channel.stream !== 'function') {
+      const result = failed(503, '运行时调试通道不支持流式调用', request.requestId)
+      await this.recordDebugCall(request, result, 'error')
+      yield* this.errorStream(result)
+      return
+    }
+    let response: RuntimeDebugResponse | undefined
+    let streamed = ''
+    try {
+      for await (const chunk of channel.stream(request)) {
+        if (typeof chunk.delta === 'string' && chunk.delta !== '') {
+          streamed += chunk.delta
+          yield { data: JSON.stringify({ choices: [{ index: 0, delta: { content: chunk.delta } }] }) }
+        }
+        if (chunk.meta !== undefined) response = chunk.meta
+      }
+    } catch (error) {
+      const rawStatus = (error as { statusCode?: unknown }).statusCode
+      const status = typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 502
+      const message = sanitizeMessage(error instanceof Error ? error.message : '上游流式调用失败', request.apiKey)
+      const result = failed(status, message, request.requestId)
+      await this.recordDebugCall(request, result, 'error')
+      yield* this.errorStream(result)
+      return
+    }
+    if (response === undefined) {
+      const result = failed(502, '上游流式响应未返回完成元数据', request.requestId)
+      await this.recordDebugCall(request, result, 'error')
+      yield* this.errorStream(result)
+      return
+    }
+    const result: ModelInvokeDebugResult & Record<string, unknown> = {
+      reply: response.reply !== '' ? response.reply : streamed,
+      tokensIn: response.tokensIn,
+      tokensOut: response.tokensOut,
+      ttftMs: response.ttftMs,
+      latencyMs: response.latencyMs,
+      status: response.status,
+      requestId: response.requestId ?? request.requestId,
+      ...(response.requestJson !== undefined ? { requestJson: response.requestJson } : {}),
+      ...(response.responseJson !== undefined ? { responseJson: response.responseJson } : {}),
+      ...(response.target !== undefined ? { target: response.target } : {}),
+      ...(response.routeGroup !== undefined ? { routeGroup: response.routeGroup } : {}),
+      ...(response.quotaPreview !== undefined ? { quotaPreview: response.quotaPreview } : {}),
+      ...(response.rateLimitResult !== undefined ? { rateLimitResult: response.rateLimitResult } : {}),
+      ...(kind === 'client' ? { clientCode } : {})
+    }
+    await this.recordDebugCall(
+      request,
+      result,
+      result.status >= 200 && result.status < 300 ? 'success' : 'error'
+    )
+    yield { event: 'debug-meta', data: JSON.stringify(this.buildStreamMeta(result, rawBody, kind)) }
     yield { data: '[DONE]' }
   }
 

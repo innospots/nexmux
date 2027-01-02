@@ -22,6 +22,11 @@ import { GatewayTemplateMenu } from './shared/components/gateway-template-menu.j
 import { ProviderChat } from './shared/components/provider-chat.js'
 import { AppearanceStudioPanel } from './shared/components/appearance-studio.js'
 import { PluginCenter, PluginDiagnostics } from './shared/components/plugin-center.js'
+import { ModelPricingEditor, ModelPricingPanel } from './shared/components/model-pricing.js'
+import { ModelSuppliersPanel } from './shared/components/model-suppliers.js'
+import { PriceBookManager } from './shared/components/price-book-manager.js'
+import { AlertCenter, CostReconciliationCenter } from './shared/components/monitor-center.js'
+import { GatewayBillingPolicy } from './shared/components/gateway-billing-policy.js'
 import { pactorActions } from './shared/actions.js'
 import { sharedMessages } from './shared/shared.messages.js'
 import './shared/styles.css'
@@ -58,7 +63,14 @@ export const extensions = {
     StatusToggleIcon,
     AppearanceStudio: AppearanceStudioPanel,
     PluginCenter,
-    PluginDiagnostics
+    PluginDiagnostics,
+    ModelPricingEditor,
+    ModelPricingPanel,
+    ModelSuppliersPanel,
+    PriceBookManager,
+    AlertCenter,
+    CostReconciliationCenter,
+    GatewayBillingPolicy
   },
   actions: pactorActions,
   messages: sharedMessages

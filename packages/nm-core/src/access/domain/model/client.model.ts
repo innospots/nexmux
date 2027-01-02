@@ -31,10 +31,18 @@ export interface ClientRateLimitRule {
   routeIds?: string[]
 }
 
+export interface ClientBillingPolicy {
+  /** Optional SELL price book override mounted on the gateway (takes precedence over route/member). */
+  sellPriceBookCode?: string | null
+  /** Gateway-level billing multiplier (markup/discount), default 1. */
+  billingMultiplier?: string
+}
+
 export interface ClientConfig {
   routeGrants: ClientRouteGrant[]
   quotaRules: ClientQuotaRule[]
   rateLimitRules: ClientRateLimitRule[]
+  billingPolicy?: ClientBillingPolicy
   [key: string]: unknown
 }
 

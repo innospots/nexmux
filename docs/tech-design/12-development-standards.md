@@ -37,6 +37,8 @@
 
 ### 2.1 常用命令（当前仓库）
 
+> 环境配置约定：仓库仅跟踪 `env.example` 模板；复制为 `env.sqlite`、`env.local` 或其他 `env.*` 后仅本地生效，均被 `.gitignore` 忽略，禁止提交（含 `env.<任意>.example` 等变体）。本地启动示例：`cp env.example env.sqlite && pnpm --filter @nexmux/console-app exec tsx --env-file=../../env.sqlite src/server/dev.ts`。
+
 ```bash
 pnpm install
 pnpm typecheck

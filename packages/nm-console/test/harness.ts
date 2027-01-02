@@ -50,7 +50,7 @@ export interface HarnessHooks {
   live?: { snapshot(input?: Record<string, unknown>): unknown } | undefined
   debug?: {
     invoke(request: unknown): Promise<Record<string, unknown>>
-    stream?(request: unknown): AsyncIterable<{ event?: string; data: unknown }>
+    stream?(request: unknown): AsyncIterable<{ delta?: string; meta?: Record<string, unknown> }>
   } | undefined
   plugins?: RuntimePluginRegistry | undefined
 }

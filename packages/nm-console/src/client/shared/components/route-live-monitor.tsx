@@ -119,7 +119,7 @@ interface ApiEnvelope<T> {
 }
 
 export interface RouteLiveMonitorProps {
-  /** Live snapshot endpoint. Defaults to the nexmux mock endpoint. */
+  /** Live snapshot endpoint. Defaults to the nexmux runtime live telemetry endpoint. */
   endpoint?: string
   /** Poll interval in milliseconds. Defaults to 3 seconds. */
   intervalMs?: number

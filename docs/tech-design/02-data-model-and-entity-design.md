@@ -35,8 +35,9 @@
 
 - **成本价与售价分离**：
   - **成本价**属于实际接入的供应商模型：`nm_provider_model.cost_price_book_code` 引用 `COST` 价格方案，`cost_rate` 作为该来源的调整倍率；不同供应商/中转/账号可不同，用于成本核算与毛利。
-  - **对客售价**属于对外模型（路由）：`nm_route.config_json.pricing.sellPriceBookCode` 是默认售价方案，成员可用 `sellPriceBookCode` 覆盖；多个路由/成员引用同一个 `SELL` 价格方案即可实现“统一对外售价”，也可以各自不同。
-- `nm_price_book` 是版本化不可变价格表（档位、时段倍率、币种、生效时间，`purpose=COST|SELL`），替换原 `model_price`。同一 `code` 可有多版本，快照取 ACTIVE 版本；改价生成新版本并激活。
+  - **对客售价**属于对外模型（路由）并可被网关覆盖：`nm_route.config_json.pricing.sellPriceBookCode` 是默认售价方案，成员可用 `sellPriceBookCode` 覆盖；**网关层**可在 `nm_client.config_json.billingPolicy.sellPriceBookCode` 挂载独立售价方案（优先级最高）并配置 `billingMultiplier` 计费倍率；多个路由/成员/网关引用同一个 `SELL` 价格方案即可实现“统一对外售价”，也可以各自不同。
+- **售价支持金额与积分两种计费单位**：`nm_price_book.pricing_unit = CURRENCY | CREDIT`。`COST` 方案只允许 `CURRENCY`（按币种/1M tokens）；`SELL` 方案可为 `CURRENCY`，也可为 `CREDIT`（档位数值表示“每 1 积分可兑换的 Token 数”，即 tokens per credit，支持输入/输出/缓存读写分别设置兑换比例）。
+- `nm_price_book` 是版本化不可变价格表（计费单位、档位、时段倍率、币种、生效时间，`purpose=COST|SELL`），替换原 `model_price`。同一 `code` 可有多版本，快照取 ACTIVE 版本；改价生成新版本并激活。
 - 计费证据链：请求开始时把实际命中的成本/售价方案 code、version、档位、倍率写入 `nm_request_log.cost_json`；后续改价或切换供应商不影响历史，不依赖单独的逻辑模型定价。
 - 因此不再有“平台统一价必须挂在逻辑模型”的假设：**统一售价是可选配置（共享 SELL 价格方案），供应商成本差异天然保留在 `nm_provider_model`**。
 
@@ -47,19 +48,21 @@
 - **跟谁关联、如何关联**：不挂逻辑模型（已无 `model` 表），也不在业务表保存 `price_book_id`；业务表保存稳定的方案 `code`，解析时按 `price_domain + purpose + code` 取 ACTIVE 版本：
   - `nm_provider_model.cost_price_book_code` → `price_domain=MODEL_GATEWAY` + `purpose=COST` 方案：每个供应商模型实例选择自己的成本方案，可叠加 `cost_rate` 调整倍率；同一 COST 方案可被多个模型实例复用；
   - `nm_route.config_json.pricing.sellPriceBookCode`（路由默认）/ 成员 `sellPriceBookCode`（成员覆盖）→ `price_domain=MODEL_GATEWAY` + `purpose=SELL` 方案：多个路由/成员共享同一 SELL code 即统一对外售价，也可各自使用不同方案；
-  - 关联为领域层逻辑关联（非物理 FK）：保存 code 而非 `price_book_id`，升版/改价时不需要批量改引用；`nm_request_log.cost_json` 记录请求实际命中的 code + version，形成证据快照。
+  - `nm_client.config_json.billingPolicy.sellPriceBookCode`（网关级覆盖）+ `billingMultiplier`（网关级计费倍率）→ `price_domain=MODEL_GATEWAY` + `purpose=SELL` 方案：同一网关下所有请求使用网关挂载的售价方案/倍率（若未配置 code 则继承路由/成员方案，倍率默认 1）；实现“每个网关挂载不同定价与计费策略”；
+  - 关联为领域层逻辑关联（非物理 FK）：保存 code 而非 `price_book_id`，升版/改价时不需要批量改引用；`nm_request_log.cost_json` 记录请求实际命中的 code + version、来源（`GATEWAY_POLICY|ROUTE_MEMBER|ROUTE`）、`billingMultiplier`、`billingUnit` 与换算快照，形成证据快照。
 
 ```text
 nm_provider_model.cost_price_book_code ──(domain=MODEL_GATEWAY + purpose=COST + code)──▶ nm_price_book（解析 ACTIVE 版本）
 route.pricing.sellPriceBookCode / members[].sellPriceBookCode ──(domain=MODEL_GATEWAY + purpose=SELL + code)──▶ nm_price_book（解析 ACTIVE 版本）
-nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + version 快照，不建 FK)──▶ 请求时实际使用的价格
+nm_client.config_json.billingPolicy.sellPriceBookCode ──(domain=MODEL_GATEWAY + purpose=SELL + code，最高优先级)──▶ nm_price_book
+nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + version + source + multiplier 快照，不建 FK)──▶ 请求时实际使用的价格
 ```
 
 - **在哪里使用**：
   1. 供应商模型配置：选择成本方案与 `cost_rate`，用于成本口径展示与计算；
   2. 路由编辑/成员配置：选择默认售价方案或成员覆盖售价方案，发布时随 `nm_route_version.snapshot_json` 固化引用；
   3. 配置快照：`SnapshotBuilder` 解析所有被引用 code 的 ACTIVE 版本，写入 `priceBooks`；
-  4. 运行时计费：命中供应商模型后分别按 COST/SELL 方案计算 `cost/billed/margin` 并固化到 `nm_request_log.cost_json`；
+  4. 运行时计费：命中供应商模型后按 COST 方案计算成本；售价按 **网关 `billingPolicy.sellPriceBookCode` > 路由成员 `sellPriceBookCode` > 路由 `pricing.sellPriceBookCode`** 解析 SELL 方案；金额模式计算 `billed = 金额 × billingMultiplier`、`margin = billed - cost`；积分模式计算 `billed（积分）=（Σ 各类 Tokens ÷ 对应 tokensPerCredit）× 时段倍率 × billingMultiplier`，`margin=null`（成本为币种、计价为积分，不做跨单位相减）；全部固化到 `nm_request_log.cost_json`；
   5. 成本/用量/调用日志页面：按请求快照展示价格版本与毛利，不反查“当前最新价”。
 - **为什么单独定义**：
   1. **复用**：同一 SELL 方案被多个路由/成员共享，同一 COST 方案可被多个供应商模型复用；放在 provider 或 route 的 JSON 里会复制多份、调价不一致；
@@ -67,7 +70,7 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
   3. **成本与售价解耦**：供应商成本各自不同（COST 方案 + `cost_rate`），对外售价可统一也可差异化（共享/不同 SELL 方案），不强行绑在某个“逻辑模型”上；
   4. **结构稳定**：档位、时段倍率、币种、生效时间集中校验并由一套 `PricingResolver` 解析，避免在 `nm_provider`/`nm_route` 配置 JSON 中各自定义价格结构。
 - **不同业务领域如何区分**：`price_domain` 标识定价所属业务领域，`purpose` 标识该领域内的成本/售价，两者正交。当前模型网关领域为 `MODEL_GATEWAY`（供应商模型成本与路由售价都属它）；后续工具调用 `TOOL_INVOKE`、插件服务 `PLUGIN_SERVICE` 等领域各自使用独立 `price_domain` 与独立定价配置，不混入模型 token 计价。`PricingResolver.resolve(priceDomain, purpose, code)` 统一校验领域与用途。
-- **约束**：`nm_provider_model` 只能引用 `price_domain=MODEL_GATEWAY` 且 `purpose=COST` 的方案，路由/成员只能引用 `price_domain=MODEL_GATEWAY` 且 `purpose=SELL` 的方案；`code` 在所有领域内全局唯一，同一 `code` 的版本共享同一 `price_domain` 与 `purpose`；同 code 仅一个 ACTIVE；被引用中的方案不可删除，可停用/归档历史版本。
+- **约束**：`nm_provider_model` 只能引用 `price_domain=MODEL_GATEWAY` 且 `purpose=COST` 的方案，路由/成员/网关 `billingPolicy` 只能引用 `price_domain=MODEL_GATEWAY` 且 `purpose=SELL` 的方案；`pricing_unit=CREDIT` 仅允许用于 `SELL` 方案（`COST` 仅 `CURRENCY`）；金额模式下成本与售价必须同币种，积分模式只要求成本方案为币种计费用于成本核算；`code` 在所有领域内全局唯一，同一 `code` 的版本共享同一 `price_domain` 与 `purpose`；同 code 仅一个 ACTIVE；被引用中的方案不可删除，可停用/归档历史版本。
 
 #### Q4：路由和模型成员关系为什么直接放路由里，不单独建 `route_member` 表？
 
@@ -88,7 +91,7 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 
 - 客户端数据分三类：
   1. **主数据**：`nm_client`（id、code、name、客户名、网关类型/描述、状态、有效期、时间戳）——稳定标识与查询过滤；
-  2. **配置数据**：`nm_client.config_json`（`externalProtocols`、`externalPath`、`allowModelList`、`routeGrants`、`quotaRules`、`rateLimitRules`、扩展选项）——低频修改、随网关整体保存/发布、参与审计与配置快照，没必要为规则单独拆表（`client_policy_rule` 合并进来）；
+  2. **配置数据**：`nm_client.config_json`（`externalProtocols`、`externalPath`、`allowModelList`、`routeGrants`、`quotaRules`、`rateLimitRules`、`billingPolicy`（`sellPriceBookCode`/`billingMultiplier`）、扩展选项）——低频修改、随网关整体保存/发布、参与审计与配置快照，没必要为规则单独拆表（`client_policy_rule` 合并进来）；
   3. **Key 数据**：`nm_client_app_key` 独立表——一个网关多个 AppKey、Secret 仅存哈希/提示、独立轮换/吊销/过期/最近使用，安全敏感且变更频率/生命周期与配置不同，必须独立存储；
   4. 网关模板 `nm_client_template` 仍独立（可复用的配置快照，不含密钥，创建网关时复制）。
 - 这样客户端域只有 3 张表：`nm_client`、`nm_client_app_key`、`nm_client_template`。
@@ -142,7 +145,7 @@ nm_request_log.cost_json ──(记录 priceDomain + cost/sell priceBookCode + v
 | Pricing（1） | `nm_price_book` | `price_book_id` | 价格方案版本（`price_domain` 业务定价领域 + `COST`/`SELL` 用途，档位/时段倍率内聚 JSON，单表版本化；被 `nm_provider_model` / `nm_route` 按 code 引用） |
 | Route（2） | `nm_route` | `route_id` | 路由主数据 + 当前配置（`config_json` 含成员/规则/意图/策略/调度/上下文/会话/内容处理/售价方案引用） |
 | | `nm_route_version` | `route_version_id` | 不可变发布快照（含成员/规则）与变更摘要，用于发布/回滚/历史 |
-| Access（3） | `nm_client` | `client_id` | 网关主数据 + 配置（`config_json` 含路由授权/配额/限流规则） |
+| Access（3） | `nm_client` | `client_id` | 网关主数据 + 配置（`config_json` 含路由授权/配额/限流规则/定价与计费策略 `billingPolicy`） |
 | | `nm_client_app_key` | `app_key_id` | AppKey key 数据（哈希/提示/状态/过期/轮换），独立安全存储 |
 | | `nm_client_template` | `client_template_id` | 网关模板（配置快照 JSON，不含密钥） |
 | Ops / 计费（2） | `nm_request_log` | `request_log_id` | 请求日志/用量/费用/追踪（核心标量 + `subject/usage/cost/trace/meta/detailRef` JSON；明细正文不落库） |
@@ -244,7 +247,7 @@ erDiagram
 
 ### 4.2 Pricing 域
 
-> `nm_price_book` 与业务表按 **`price_domain + purpose + code`** 逻辑关联（非物理 FK）：`nm_provider_model.cost_price_book_code` 指向 `MODEL_GATEWAY + COST` 方案；`nm_route.config_json.pricing.sellPriceBookCode` 与成员 `sellPriceBookCode` 指向 `MODEL_GATEWAY + SELL` 方案。关联说明、`code/version` 含义与领域隔离见 §1.2 Q3。
+> `nm_price_book` 与业务表按 **`price_domain + purpose + code`** 逻辑关联（非物理 FK）：`nm_provider_model.cost_price_book_code` 指向 `MODEL_GATEWAY + COST` 方案；`nm_route.config_json.pricing.sellPriceBookCode`、成员 `sellPriceBookCode` 与网关 `nm_client.config_json.billingPolicy.sellPriceBookCode` 指向 `MODEL_GATEWAY + SELL` 方案。关联说明、`code/version` 含义、优先级与领域隔离见 §1.2 Q2/Q3。
 
 #### `nm_price_book`（价格方案版本）
 
@@ -257,14 +260,15 @@ erDiagram
 | `purpose` | varchar(8) | INDEX | **领域内用途**：`COST`（成本，供 `nm_provider_model.cost_price_book_code` 引用）/ `SELL`（对客售价，供路由/成员 `sellPriceBookCode` 引用） |
 | `version` | int | | 版本号（同 code 内递增） |
 | `status` | varchar(16) | INDEX | `DRAFT` / `ACTIVE` / `ARCHIVED` |
-| `currency` | varchar(8) | | `USD` / `CNY` / `EUR` |
+| `pricing_unit` | varchar(16) | NOT NULL, DEFAULT `CURRENCY` | **计费单位**：`CURRENCY`（档位=币种/1M tokens）/ `CREDIT`（档位=每 1 积分可兑换的 Token 数，仅 `SELL` 允许） |
+| `currency` | varchar(8) | | `USD` / `CNY` / `EUR`（`CREDIT` 模式下为成本对照币种） |
 | `effective_at` | datetime(3) | | 生效时间（UTC） |
-| `tiers_json` | json | NOT NULL | 分档价格数组：`[{ "upto": 128000, "input": "2.5", "output": "10", "cacheRead": "1.25", "cacheWrite": null }]`（`upto=null` 表示 ∞；按 input_tokens 分档） |
+| `tiers_json` | json | NOT NULL | 分档价格数组：`[{ "upto": 128000, "input": "2.5", "output": "10", "cacheRead": "1.25", "cacheWrite": null }]`（`upto=null` 表示 ∞；按 input_tokens 分档）。`pricing_unit=CURRENCY` 时数值为每 1M tokens 的币种单价；`pricing_unit=CREDIT` 时数值为每 1 积分可兑换的 Token 数（`input`/`output`/`cacheRead`/`cacheWrite` 分别设置且必须 > 0） |
 | `time_rules_json` | json | | 时段倍率数组：`[{ "days":["MON",...], "start":"09:00", "end":"18:00", "multiplier":"1.2" }]`；空=全天标准价 |
 | `note` | varchar(512) | | 变更说明 |
 | `created_by` / `created_at` | varchar(64)/datetime(3) | | 通用 |
 
-唯一索引：`uk_pbook_code_version(code, version)`；查询索引：`idx_pbook_domain_purpose_status(price_domain, purpose, status, effective_at)`。`code` 全局唯一（跨领域不重复），同 code 的版本共享同一 `price_domain` 与 `purpose`；已发布版本不可修改，调价新建版本并激活；同 code 仅一个 ACTIVE 版本进入快照。**与谁关联**：不直接关联逻辑模型（无 model 表），按 `price_domain + purpose + code` 被 `nm_provider_model`（`MODEL_GATEWAY/COST`）与 `nm_route`/成员（`MODEL_GATEWAY/SELL`）引用；请求开始时按 ACTIVE 版本固化到 `nm_request_log.cost_json`（记录 `priceDomain + cost/sell priceBookCode + version`）。
+唯一索引：`uk_pbook_code_version(code, version)`；查询索引：`idx_pbook_domain_purpose_status(price_domain, purpose, status, effective_at)`。`code` 全局唯一（跨领域不重复），同 code 的版本共享同一 `price_domain` 与 `purpose`；已发布版本不可修改，调价新建版本并激活；同 code 仅一个 ACTIVE 版本进入快照。**与谁关联**：不直接关联逻辑模型（无 model 表），按 `price_domain + purpose + code` 被 `nm_provider_model`（`MODEL_GATEWAY/COST`）、`nm_route`/成员与 `nm_client.config_json.billingPolicy`（`MODEL_GATEWAY/SELL`）引用；请求开始时按 ACTIVE 版本固化到 `nm_request_log.cost_json`（记录 `priceDomain + cost/sell priceBookCode + version + sellPriceBookSource + billingUnit + billingMultiplier` 与换算快照）。
 
 ### 4.3 Route 域
 
@@ -323,7 +327,7 @@ erDiagram
 | `external_protocols_json` | json | | 对外协议数组（openai-chat/openai-responses/anthropic-messages/openai-embeddings 等） |
 | `external_path` | varchar(256) | | 对外路径（可选） |
 | `allow_model_list` | tinyint(1) | | 是否允许 `/v1/models` 模型列表 |
-| `config_json` | json | | 网关配置数据：`routeGrants[]`（路由授权：routeId/routeCode/enabled）、`quotaRules[]`（配额规则：quotaRuleId/name/status/quotaType/metric/limitValue/cycle/cycleConfig/mode）、`rateLimitRules[]`（限流规则：rateLimitRuleId/name/status/limitType/limitValue/burst/scope）、`toolGrants[]`（运行时工具调用白名单：`*`/`pluginId:tool`/`{ toolId, enabled }`）、其他网关选项 |
+| `config_json` | json | | 网关配置数据：`routeGrants[]`（路由授权：routeId/routeCode/enabled）、`quotaRules[]`（配额规则：quotaRuleId/name/status/quotaType/metric/limitValue/cycle/cycleConfig/mode）、`rateLimitRules[]`（限流规则：rateLimitRuleId/name/status/limitType/limitValue/burst/scope）、`billingPolicy`（网关级定价与计费策略：`sellPriceBookCode`（可选，覆盖路由/成员的 SELL 方案）+ `billingMultiplier`（正数倍率，默认 `1`））、`toolGrants[]`（运行时工具调用白名单：`*`/`pluginId:tool`/`{ toolId, enabled }`）、其他网关选项 |
 | `status` | varchar(16) | INDEX | `ENABLED` / `DISABLED` |
 | `expires_at` | datetime(3) | | 有效期（NULL 长期） |
 | `client_template_id` | varchar(32) | 逻辑 FK | 来源模板（可选） |
@@ -402,7 +406,7 @@ erDiagram
 | `project` | varchar(128) | | 项目标识（可空） |
 | `subject_json` | json | | 主体/路由/模型/供应商展示快照：clientCode/clientName、routeName/routeAlias/routeVersionId、requestedModel、resolvedProviderModel、providerCode/providerName、gatewayEntrance、routeGroupName 等 |
 | `usage_json` | json | | 用量扩展：`usageSource(UPSTREAM|ESTIMATED)`、`cacheReadTokens/cacheWriteTokens`、模型侧原始 usage 摘要 |
-| `cost_json` | json | | 计费/定价快照：`priceDomain/costPriceBookCode/costPriceVersion/sellPriceBookCode/sellPriceVersion/effectiveAt/tierIndex/tierPrices/timeMultiplier/formulaVersion/cost/billed/margin/pricingSnapshot` 等（完整证据链） |
+| `cost_json` | json | | 计费/定价快照：`priceDomain/costPriceBookCode/costPriceVersion/costRate/sellPriceBookCode/sellPriceVersion/sellPriceBookSource(GATEWAY_POLICY\|ROUTE_MEMBER\|ROUTE)/billingUnit(CURRENCY\|CREDIT)/billingMultiplier/pricingUnit/effectiveAt/tierIndex/tier/tokensPerCredit(积分模式)/timeMultiplier/formulaVersion(v2\|v2-credit)/standardCost/cost/billed/margin/currency/pricingSnapshot/unpricedReason` 等（完整证据链；积分模式 `margin=null`、`billed` 为积分数值、`billedCredits` 同值） |
 | `trace_json` | json | | 执行追踪：`attempts[]`（每次上游尝试：provider/providerModelId/modelFamily/credentialId/status/httpStatus/errorCode/latencyMs/ttftMs/upstreamRequestId/时间/错误摘要）、`decision`（strategy/ruleCode/ruleName/ruleSummary/ruleDetail/steps[]/matchedRuleId/candidates摘要/fallbackChain/outcome/summary）、`clientIp/userAgent` |
 | `meta_json` | json | | 其他小型扩展元数据（不存正文/密钥） |
 | `detail_ref_json` | json | | 明细日志来源引用（仅 `logContentPolicy=FULL`）：`storage`(`LOCAL_FILE`)/`nodeId`/`file`/`locator`（requestId/行号或本地索引）/`size`/`sha256`/`expiresAt`/`status`；不含正文；文件被清理/节点不可用时据此返回明细已过期/不可用 |

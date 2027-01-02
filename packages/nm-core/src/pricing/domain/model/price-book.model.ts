@@ -1,5 +1,7 @@
 import type { PriceBookEntity } from '../entity/price-book.entity.js'
 
+export type PriceBookPricingUnit = 'CURRENCY' | 'CREDIT'
+
 export interface PriceTier {
   upto: number | null
   input: string
@@ -23,6 +25,7 @@ export interface PriceBookModel {
   purpose: string
   version: number
   status: string
+  pricingUnit: PriceBookPricingUnit
   currency: string
   effectiveAt: string | null
   tiers: PriceTier[]
@@ -42,6 +45,7 @@ export function toPriceBookModel(entity: PriceBookEntity): PriceBookModel {
     purpose: entity.purpose,
     version: entity.versionNo,
     status: entity.status,
+    pricingUnit: entity.pricingUnit === 'CREDIT' ? 'CREDIT' : 'CURRENCY',
     currency: entity.currency,
     effectiveAt: entity.effectiveAt ? new Date(entity.effectiveAt).toISOString() : null,
     tiers: (entity.tiersJson ?? []) as unknown as PriceTier[],

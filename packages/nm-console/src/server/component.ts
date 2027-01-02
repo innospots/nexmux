@@ -17,9 +17,9 @@ import { registerMonitorEndpoints } from './monitor/endpoint/register-monitor-en
 /**
  * Nexmux Console Cordis plugin.
  *
- * Registers every `/api/d/**` route through `ApiRegistry`. Real database-backed
- * features receive the shared `ConsoleRuntime`; endpoints not yet migrated keep
- * using the temporary in-memory store until their feature slice lands.
+ * Registers every `/api/d/**` route through `ApiRegistry`. All features receive
+ * the shared `ConsoleRuntime` and are backed by nm-core services + MikroORM
+ * entities (SQLite for local dev, MySQL/PostgreSQL for shared/production use).
  */
 export default function component(context: Context): () => void {
   const runtime = createConsoleRuntime(context)

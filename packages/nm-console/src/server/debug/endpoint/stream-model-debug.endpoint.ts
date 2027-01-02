@@ -19,6 +19,6 @@ export function registerStreamModelDebugEndpoint(context: Context, runtime: Cons
     responseMode: 'sse',
     schema: { body: { type: 'object' } },
     handler: (request) =>
-      new DebugService(runtime, runtime.forActor(actorOf(request))).streamModel(bodyOf(request))
+      new DebugService(runtime, runtime.forActor(actorOf(request))).streamModel(bodyOf(request), request.signal)
   })
 }

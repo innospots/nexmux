@@ -37,6 +37,10 @@ menus:
     type: page
     pageId: nexmux.console:client-list
     title: 网关
+  - id: price-books
+    type: page
+    pageId: nexmux.console:price-books
+    title: 价格方案
 - id: observability
   type: group
   title: 观测
@@ -71,6 +75,14 @@ menus:
     type: page
     pageId: nexmux.console:provider-availability
     title: 可用性监控
+  - id: alerts
+    type: page
+    pageId: nexmux.console:alerts
+    title: 告警中心
+  - id: cost-reconciliation
+    type: page
+    pageId: nexmux.console:cost-reconciliation
+    title: 成本对账
 - id: system
   type: group
   title: 系统

@@ -3,6 +3,7 @@ import type { ApiRegistry } from '@comlino/service'
 import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
 import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
 import { actorOf, bodyOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { requestBaseUrl } from '../../shared/public-url.js'
 import { ClientTemplateCompatService } from '../service/client-template-compat.service.js'
 
 /** Update gateway template */
@@ -18,6 +19,6 @@ export function registerSaveClientTemplateEndpoint(context: Context, runtime: Co
     dataScope: { require: 'none', reason: 'Nexmux platform global table' },
     audit: { action: 'nexmux.client-template.update', resource: NEXMUX_RESOURCE_CODES.clientTemplateManage },
     schema: { body: { type: 'object' } },
-    handler: (request) => new ClientTemplateCompatService(runtime, runtime.forActor(actorOf(request))).update(paramsOf(request).id ?? '', bodyOf(request))
+    handler: (request) => new ClientTemplateCompatService(runtime, runtime.forActor(actorOf(request)), requestBaseUrl(request)).update(paramsOf(request).id ?? '', bodyOf(request))
   })
 }

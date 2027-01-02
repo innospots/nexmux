@@ -19,7 +19,7 @@ dataSources:
         keyword: ${state.keyword}
         category: ${state.category}
         page: ${state.page}
-        pageSize: 40
+        pageSize: 200
 body:
   type: Page
   children:

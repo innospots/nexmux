@@ -4,9 +4,8 @@ import { csrfFetch } from '../shared/http.js'
  * 与页面 actions（src/pactor/actions.ts）配套；错误以异常上抛，
  * 由 action handler 转为页面错误消息展示。
  *
- * 路径即契约：/api/d/* 路径即服务端接口路径（docs/design/
- * docs/archive/nexmux-ui-missing-api.md §〇（历史对接说明）；接口未实现时转发层回退空数据，
- * 相关选项为空、写操作按成功占位处理。
+ * 路径即契约：/api/d/* 路径即服务端接口路径；所有数据均来自真实服务端接口，
+ * 请求失败时抛出错误交由页面 actions 转为可视错误提示。
  */
 
 // ── 页面契约类型（/api/d 响应形状） ─────────────────────────────

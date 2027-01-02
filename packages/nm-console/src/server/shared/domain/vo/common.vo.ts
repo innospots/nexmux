@@ -1,4 +1,4 @@
-/** Shared transport shapes used across mock endpoints. */
+/** Shared transport shapes used across console endpoints. */
 export interface ChipFilterItem {
   value: string
   text: string

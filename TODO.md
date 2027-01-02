@@ -19,7 +19,8 @@
 - [x] **D-06（P1）**：网关「另存为模板」后再从模板新建，仅显示“已应用模板”，路由授权/配额/限流未预填；修复模板保存/加载 DTO 与 `clientTemplate.prepare`。
 - [x] **D-07（P1）**：供应商协议检测/模型发现/自验证/连接测试/模型列表刷新/测试接口为按 host 固定目录与固定延迟的启发式实现，未真实请求上游；替换为真实 HTTP 探测（SSRF/超时/错误映射）并补测试。
 - [x] **D-08（P1）**：插件中心补齐安装/升级/卸载/重载、setup 配置表单、API Key/OAuth 授权、刷新/吊销/轮换与工具/Prompt 调试入口；网关详情补齐 AppKey 删除/吊销。
-- [ ] **D-09（P1，部分完成）**：调用日志「导出 CSV」按钮与 Provider 适配器不可用诊断提示已补齐；告警管理、成本对账、Price Book 版本管理页面入口仍待实现。
+- [x] **D-09（P1）**：调用日志「导出 CSV」按钮、Provider 适配器不可用诊断提示已补齐；新增价格方案管理页（`/console/price-books`）、告警中心页（`/console/alerts`）、成本对账页（`/console/cost-reconciliation`）；模型详情定价/供应商模型绑定改为真实价格方案与 `nm_provider_model` 读写，调试流式改为真实上游 SSE 透传，网关入口地址改为按配置/请求 Host 动态生成，模型调用测试改为真实上游调用。
+- [x] **D-10（P1）**：插件中心信息架构重构（概览指标 + 已安装插件 / 工具与 Prompt 技能 / Lock 与安装三标签，配置授权侧边抽屉、安装/卸载/调试弹窗、搜索与真实接口能力保持不变）；价格方案新增 `pricingUnit=CURRENCY|CREDIT`（积分模式：档位=每 1 积分可兑换 Token 数，`SELL` 专用）与 `calculateCreditCharge`；网关新增 `billingPolicy`（`sellPriceBookCode` + `billingMultiplier`）并在运行时按“网关策略 > 路由成员 > 路由默认”优先级计费，网关详情页新增定价与计费策略面板；调用日志/成本明细区分金额与积分（`billingUnit=CREDIT`）。
 
 ## P0：上线前必须完成
 
@@ -40,13 +41,13 @@
 
 ### 3. 页面端补齐后端已有但未页面化的功能
 
-- [ ] **插件中心增强**：接入 `POST /api/d/plugins/install`、`/:id/upgrade`、`/:id/uninstall`、`/reload`；基于 `setupSchemas` 渲染配置表单并调用 `/setup`；实现 API Key 授权 `/authorize`、OAuth2 授权码/设备码 `start/callback/poll`、`/refresh`、`/revoke`、`/api-key/rotate`。
-- [ ] **工具 / Prompt 技能调试入口**：工具目录支持调用工具（`POST /v1/tools/:toolId/invoke` 或管理侧受控调试入口），Prompt 技能支持参数渲染（`POST /api/d/prompt-skills/:name/render`）；保持权限与审计。
-- [ ] **告警管理页**：告警规则列表/创建/编辑/启停/删除、告警事件列表与状态、手动评估（`/api/d/alert-evaluate`）、通知通道配置与 `notifyState` 展示。
-- [ ] **调用日志导出**：调用日志页增加导出入口，调用 `GET /api/d/call-logs-export`，受 `nexmux.console.ops:export` 控制（viewer 无权限），处理日期范围/5000 行限制并反馈结果。
-- [ ] **价格方案（Price Book）管理页**：接入 `/api/d/price-books*`，支持价目表创建、版本创建、激活、归档与详情查看；明确与模型页既有定价字段的关系。
-- [ ] **成本对账页面**：展示 `/api/d/cost-reconciliation` 的对账结果、checks/mismatches 与时间范围。
-- [ ] **Provider 适配器诊断展示**：供应商详情/诊断区域展示 `/api/d/provider-diagnostics`（适配器缺失/停用提示）。
+- [x] **插件中心增强**：接入 `POST /api/d/plugins/install`、`/:id/upgrade`、`/:id/uninstall`、`/reload`；基于 `setupSchemas` 渲染配置表单并调用 `/setup`；实现 API Key 授权 `/authorize`、OAuth2 授权码/设备码 `start/callback/poll`、`/refresh`、`/revoke`、`/api-key/rotate`。
+- [x] **工具 / Prompt 技能调试入口**：工具目录支持调用工具（`POST /v1/tools/:toolId/invoke` 或管理侧受控调试入口），Prompt 技能支持参数渲染（`POST /api/d/prompt-skills/:name/render`）；保持权限与审计。
+- [x] **告警管理页**：告警规则列表/创建/编辑/启停/删除、告警事件列表与状态、手动评估（`/api/d/alert-evaluate`）、通知通道配置与 `notifyState` 展示。
+- [x] **调用日志导出**：调用日志页增加导出入口，调用 `GET /api/d/call-logs-export`，受 `nexmux.console.ops:export` 控制（viewer 无权限），处理日期范围/5000 行限制并反馈结果。
+- [x] **价格方案（Price Book）管理页**：接入 `/api/d/price-books*`，支持价目表创建、版本创建、激活、归档与详情查看；支持金额（币种/1M tokens）与积分（Token/积分）两种计费单位；网关详情页可挂载独立 SELL 方案与计费倍率；明确成本（供应商模型 COST）、售价（路由/成员/网关 SELL）与积分换算关系。
+- [x] **成本对账页面**：展示 `/api/d/cost-reconciliation` 的对账结果、checks/mismatches 与时间范围。
+- [x] **Provider 适配器诊断展示**：供应商详情/诊断区域展示 `/api/d/provider-diagnostics`（适配器缺失/停用提示）。
 - 验收：每个页面入口有真实端点调用、页面契约测试、权限矩阵（匿名/无权限/有权限）与 ego-browser 关键流程验收；所有写操作有审计与快照刷新。
 
 ## P1：生产可靠性与真实集成

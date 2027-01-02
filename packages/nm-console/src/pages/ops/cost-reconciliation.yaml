@@ -1,0 +1,17 @@
+dsl: '1.0'
+page:
+  id: cost-reconciliation
+  title: 成本对账
+  name: costReconciliation
+  description: 运行管理 / 成本对账：按请求日志计费快照重新计算并核对落库成本与计费金额
+body:
+  type: Page
+  children:
+  - type: PageHeader
+    props:
+      title: 成本对账
+      description: 对指定时间范围内的已定价请求，按冻结的定价快照重新计算成本与计费金额，并与落库金额比对，定位不一致与未定价请求。
+  - type: CostReconciliationCenter
+access:
+  type: resource
+  resource: nexmux.console.usage:view

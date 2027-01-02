@@ -8,6 +8,7 @@ export interface PriceBookVo {
   purpose: string
   version: number
   status: string
+  pricingUnit: 'CURRENCY' | 'CREDIT'
   currency: string
   effectiveAt: string | null
   tiers: PriceTier[]

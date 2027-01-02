@@ -177,7 +177,8 @@ export function toClientRecord(
   model: ClientModel,
   keys: ClientAppKeyModel[],
   routes: RouteModel[],
-  now = new Date()
+  now = new Date(),
+  entryBaseUrl = ''
 ): ClientRecord {
   const config = model.config
   const legacy = clientLegacyOf(config)
@@ -191,6 +192,11 @@ export function toClientRecord(
   const latestRotated = keys
     .map((key) => new Date(key.rotatedAt ?? key.createdAt).getTime())
     .sort((left, right) => right - left)[0]
+  const billingPolicyRaw = asRecord((config as Record<string, unknown>).billingPolicy)
+  const billingPolicy = {
+    sellPriceBookCode: str(billingPolicyRaw.sellPriceBookCode),
+    billingMultiplier: str(billingPolicyRaw.billingMultiplier) || '1'
+  }
   const protocols = model.externalProtocols ?? ['openai-chat']
   const protocolLabels = protocols.map(protocolLabelOf)
   const tags = Array.isArray(legacy.tags) ? legacy.tags.map(String) : []
@@ -204,7 +210,9 @@ export function toClientRecord(
     gatewayTypeLabel: model.gatewayTypeLabel ?? legacy.gatewayTypeLabel ?? 'OpenAI Chat',
     routeGroupCode: legacy.routeGroupCode ?? '',
     routeGroupName: legacy.routeGroupName ?? (authRoutes[0]?.name ? `${authRoutes[0].name}路由组` : '未绑定路由组'),
-    entryUrl: `https://api.nexmux.local/gw/${model.code}/v1`,
+    entryUrl: entryBaseUrl === ''
+      ? `/gw/${model.code}/v1`
+      : `${entryBaseUrl.replace(/\/+$/, '')}/gw/${model.code}/v1`,
     tags,
     tagsText: tags.join(' · '),
     status,
@@ -234,6 +242,7 @@ export function toClientRecord(
     allowModelList: model.allowModelList,
     quotaSpec: quotaSpecOf(quotas),
     rateLimitSpec: rateLimitSpecOf(rateLimits),
+    billingPolicy,
     ...(legacy.sourceTemplateId !== undefined || legacy.sourceTemplateCode !== undefined
       ? {
           sourceTemplateId: legacy.sourceTemplateId ?? '',

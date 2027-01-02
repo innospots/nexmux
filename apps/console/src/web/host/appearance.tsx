@@ -33,7 +33,7 @@ function unwrapEnvelope(value: unknown): unknown {
 }
 
 /**
- * Shell appearance provider backed by the mock appearance endpoint.
+ * Shell appearance provider backed by the persisted appearance settings endpoint.
  *
  * - loads saved settings and applies them to `document` via Pactor Appearance;
  * - listens for live preview events from AppearanceStudio;

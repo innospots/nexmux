@@ -52,6 +52,11 @@ export interface ClientAppKeyVo {
   isDefault?: boolean
 }
 
+export interface ClientBillingPolicyVo {
+  sellPriceBookCode: string
+  billingMultiplier: string
+}
+
 export interface ClientRecord {
   id: string
   code: string
@@ -93,6 +98,7 @@ export interface ClientRecord {
   externalProtocolsText?: string
   externalPath?: string
   allowModelList?: boolean
+  billingPolicy?: ClientBillingPolicyVo
 }
 
 export interface ClientListResult {

@@ -3,6 +3,7 @@ import type { ApiRegistry } from '@comlino/service'
 import { NEXMUX_RESOURCE_CODES } from '../../resources.js'
 import type { ConsoleRuntime } from '../../runtime/console-runtime.js'
 import { actorOf, paramsOf } from '../../shared/endpoint-utils.js'
+import { requestBaseUrl } from '../../shared/public-url.js'
 import { AccessCompatService } from '../service/access-compat.service.js'
 
 /** Rotate default AppKey */
@@ -18,6 +19,6 @@ export function registerRotateClientAppKeyEndpoint(context: Context, runtime: Co
     dataScope: { require: 'none', reason: 'Nexmux platform global table' },
     audit: { action: 'nexmux.client.app-key.rotate', resource: NEXMUX_RESOURCE_CODES.clientRotateSecret },
     schema: {},
-    handler: (request) => new AccessCompatService(runtime, runtime.forActor(actorOf(request))).rotateDefaultAppKey(paramsOf(request).id ?? '')
+    handler: (request) => new AccessCompatService(runtime, runtime.forActor(actorOf(request)), requestBaseUrl(request)).rotateDefaultAppKey(paramsOf(request).id ?? '')
   })
 }

@@ -4,6 +4,7 @@ import type { ConsoleRuntime, ConsoleServices } from '../../runtime/console-runt
 import { asRecord, splitList, str } from '../../shared/query.js'
 import { clientLegacyOf, toClientRecord, toClientTemplateListResult, toClientTemplateRecord } from '../mapper/access.mapper.js'
 import { quotaRulesFromSpec, rateLimitRulesFromSpec } from '../mapper/access-spec.mapper.js'
+import { resolvePublicBaseUrl } from '../../shared/public-url.js'
 import type { ClientRecord, ClientTemplateListResult, ClientTemplateRecord } from '../domain/vo/access.vo.js'
 
 interface TemplateSnapshot {
@@ -25,7 +26,8 @@ interface TemplateSnapshot {
 export class ClientTemplateCompatService {
   constructor(
     private readonly runtime: ConsoleRuntime,
-    private readonly services: ConsoleServices
+    private readonly services: ConsoleServices,
+    private readonly requestOrigin?: string
   ) {}
 
   async list(query: Record<string, unknown>): Promise<ClientTemplateListResult & { page: number; pageSize: number }> {
@@ -129,12 +131,13 @@ export class ClientTemplateCompatService {
     const template = await this.requireModel(key)
     const clients = (await this.services.client.list({ page: 1, pageSize: 200 })).items
     const routes = await this.services.route.list()
+    const entryBaseUrl = await resolvePublicBaseUrl(this.runtime, this.requestOrigin)
     const result: ClientRecord[] = []
     for (const client of clients) {
       const legacy = clientLegacyOf(client.config)
       if (legacy.sourceTemplateId !== template.clientTemplateId && legacy.sourceTemplateCode !== template.code) continue
       const keys = await this.services.clientAppKey.list(client.code)
-      result.push(toClientRecord(client, keys, routes))
+      result.push(toClientRecord(client, keys, routes, new Date(), entryBaseUrl))
     }
     return result
   }

@@ -5,6 +5,7 @@ import { PriceBookEntity } from '../domain/entity/price-book.entity.js'
 import {
   toPriceBookModel,
   type PriceBookModel,
+  type PriceBookPricingUnit,
   type PriceTier,
   type PriceTimeRule
 } from '../domain/model/price-book.model.js'
@@ -19,6 +20,7 @@ export interface CreatePriceBookInput {
   name?: string | null
   priceDomain?: string
   purpose: string
+  pricingUnit?: string
   currency?: string
   effectiveAt?: Date | null
   tiers: PriceTier[]
@@ -28,6 +30,7 @@ export interface CreatePriceBookInput {
 
 export interface CreatePriceVersionInput {
   name?: string | null
+  pricingUnit?: string
   currency?: string
   effectiveAt?: Date | null
   tiers: PriceTier[]
@@ -80,7 +83,8 @@ export class PricingService {
     this.assertCode(input.code)
     const existing = await this.repo.findByCode(input.code)
     if (existing.length > 0) throw new BusinessError(PricingCodes.CODE_EXISTS, { code: input.code })
-    const tiers = this.validateTiers(input.tiers)
+    const pricingUnit = this.pricingUnit(input.pricingUnit, purpose)
+    const tiers = this.validateTiers(input.tiers, pricingUnit)
     const timeRules = this.validateTimeRules(input.timeRules ?? [])
     const entity = await this.repo.create({
       code: input.code,
@@ -89,6 +93,7 @@ export class PricingService {
       purpose,
       versionNo: 1,
       status: 'DRAFT',
+      pricingUnit,
       currency: this.currency(input.currency),
       effectiveAt: input.effectiveAt ?? null,
       tiersJson: tiers,
@@ -108,7 +113,11 @@ export class PricingService {
     if (input.purpose !== undefined && input.purpose !== latest.purpose) {
       throw new BusinessError(PricingCodes.INVALID_PURPOSE, { code })
     }
-    const tiers = this.validateTiers(input.tiers)
+    const pricingUnit = this.pricingUnit(
+      input.pricingUnit ?? (latest.pricingUnit === 'CREDIT' ? 'CREDIT' : 'CURRENCY'),
+      latest.purpose
+    )
+    const tiers = this.validateTiers(input.tiers, pricingUnit)
     const timeRules = this.validateTimeRules(input.timeRules ?? [])
     const entity = await this.repo.create({
       code,
@@ -117,6 +126,7 @@ export class PricingService {
       purpose: latest.purpose,
       versionNo: latest.versionNo + 1,
       status: 'DRAFT',
+      pricingUnit,
       currency: this.currency(input.currency ?? latest.currency),
       effectiveAt: input.effectiveAt ?? null,
       tiersJson: tiers,
@@ -191,7 +201,18 @@ export class PricingService {
     return value
   }
 
-  private validateTiers(tiers: PriceTier[]): PriceTier[] {
+  private pricingUnit(raw: string | undefined, purpose: string): PriceBookPricingUnit {
+    const value = (raw ?? 'CURRENCY').trim().toUpperCase()
+    if (value !== 'CURRENCY' && value !== 'CREDIT') {
+      throw new BusinessError(PricingCodes.INVALID_TIERS, { reason: 'pricingUnit must be CURRENCY or CREDIT' })
+    }
+    if (value === 'CREDIT' && purpose !== 'SELL') {
+      throw new BusinessError(PricingCodes.INVALID_TIERS, { reason: 'credit pricing is only supported for SELL price books' })
+    }
+    return value
+  }
+
+  private validateTiers(tiers: PriceTier[], pricingUnit: PriceBookPricingUnit = 'CURRENCY'): PriceTier[] {
     if (!Array.isArray(tiers) || tiers.length === 0) {
       throw new BusinessError(PricingCodes.INVALID_TIERS, { reason: 'tiers required' })
     }
@@ -201,12 +222,27 @@ export class PricingService {
         throw new BusinessError(PricingCodes.INVALID_TIERS, { reason: 'upto must increase' })
       }
       if (tier.upto !== null) previousUpto = tier.upto
-      this.assertAmount(tier.input, 'input')
-      this.assertAmount(tier.output, 'output')
-      if (tier.cacheRead !== null) this.assertAmount(tier.cacheRead, 'cacheRead')
-      if (tier.cacheWrite !== null) this.assertAmount(tier.cacheWrite, 'cacheWrite')
+      if (pricingUnit === 'CREDIT') {
+        // Credit mode: tier values are tokens per 1 credit and must be strictly positive.
+        this.assertPositive(tier.input, 'input')
+        this.assertPositive(tier.output, 'output')
+        if (tier.cacheRead !== null) this.assertPositive(tier.cacheRead, 'cacheRead')
+        if (tier.cacheWrite !== null) this.assertPositive(tier.cacheWrite, 'cacheWrite')
+      } else {
+        this.assertAmount(tier.input, 'input')
+        this.assertAmount(tier.output, 'output')
+        if (tier.cacheRead !== null) this.assertAmount(tier.cacheRead, 'cacheRead')
+        if (tier.cacheWrite !== null) this.assertAmount(tier.cacheWrite, 'cacheWrite')
+      }
     }
     return tiers
+  }
+
+  private assertPositive(value: string, field: string): void {
+    const numeric = Number(value)
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      throw new BusinessError(PricingCodes.INVALID_TIERS, { field, reason: 'must be > 0' })
+    }
   }
 
   private validateTimeRules(rules: PriceTimeRule[]): PriceTimeRule[] {

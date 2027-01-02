@@ -1,6 +1,6 @@
 # @nexmux/nm-console
 
-第一阶段（页面端优先 + 全量 mock）唯一业务扩展包：同时是 Comlino fullstack 扩展（`nexmux.console`）与 Pactor 模块（`basePath: /console`）。
+Nexmux Model Console 业务扩展包：同时是 Comlino fullstack 扩展（`nexmux.console`）与 Pactor 模块（`basePath: /console`）。全部 `/api/d/**` 端点均由 `ConsoleRuntime` + `@nexmux/nm-core` 真实领域服务与 MikroORM 实体支撑（本地 dev 使用 SQLite，测试/生产使用 MySQL/PostgreSQL），不包含内存 MockStore 或固定种子数据。
 
 ## 包内结构
 
@@ -8,49 +8,39 @@
 packages/nm-console/
 ├── extension.yaml            # 扩展身份、admin target、后端入口与前端模块声明
 ├── pactor.module.json        # Pactor 模块契约（id / basePath / yamlRoot / clientEntry）
-├── resource-catalog.yaml     # 第一阶段资源码占位（页面 access 与端点为 public/mock）
-├── resources/i18n/*.json     # 服务端文案（资源标签 + mock 错误文案）
-├── src/pages/                # 35 个 Pactor 页面 YAML + sitemap.yaml（feature-first 目录）
+├── resource-catalog.yaml     # 页面与 API 资源码（access 均为 resource 声明）
+├── resources/i18n/*.json     # 服务端文案（资源标签 + 校验/业务错误文案）
+├── src/pages/                # Pactor 页面 YAML（feature-first 目录）+ sitemap.yaml
 ├── src/client/               # 浏览器侧组件、动作、样式与消息（shared/debug）
-└── src/server/               # Cordis mock 插件与 /api/d/** mock 端点
-    ├── component.ts          # Cordis 插件入口：创建 mock store、注册端点、卸载清理
-    ├── contributions.ts      # 纯声明贡献：资源码 + 消息目录
-    ├── mock/                 # 内存 MockStore、fixtures、feature 领域操作（无持久化）
+└── src/server/               # Cordis 插件与 /api/d/** 端点
+    ├── component.ts          # Cordis 插件入口：创建 ConsoleRuntime、注册端点
+    ├── contributions.ts      # 纯声明贡献：资源码 + 设置定义 + 消息目录
     └── <feature>/
-        ├── domain/{request,vo}/
+        ├── domain/vo/        # 页面契约 VO
         ├── endpoint/         # 一个 endpoint 文件一个路由 + register-<feature>-endpoints.ts
-        └── mapper/           # 存储记录 → 页面契约 VO 映射/统计
+        └── service/mapper/   # nm-core 领域服务调用与 VO 映射
 ```
 
-第一阶段明确不包含：数据库配置/连接、`migrations/`、实体、仓储、`service/` 层、真实 IAM/登录鉴权、Runtime `/v1/**` 网关实现。
+## 页面与数据
 
-## 页面与路由
+- 模块 `basePath` 为 `/console`，页面路径相对模块声明；例如仪表盘 `/console`、供应商 `/console/providers`、路由 `/console/routes`、价格方案 `/console/price-books`、告警中心 `/console/alerts`、成本对账 `/console/cost-reconciliation`。
+- 应用级菜单定义在 `apps/console/src/server/yaml/sitemap.yaml`，通过全局 pageId `nexmux.console:<pageId>` 引用模块页面。
+- 全部页面声明 `access: { type: resource, resource: ... }`；一级页面首块为 `PageHeader`（详情/表单返回按钮在前），不包含页面级 `Breadcrumb`。
+- 页面 `dataSources` 与客户端组件全部调用 `/api/d/**` 真实端点；静态内容仅限协议枚举、内置图标库、路由创建模板与供应商插件目录（`plugins/default-providers`）等预置目录。
 
-- 模块 `basePath` 为 `/console`，页面路径相对模块声明；例如仪表盘 `/console`、供应商 `/console/providers`、路由 `/console/routes`。
-- 应用级菜单只定义在 `apps/console/src/server/yaml/sitemap.yaml`，通过全局 pageId `nexmux.console:<pageId>` 引用模块页面。
-- 全部页面声明 `access: { type: public }`；一级页面首块为 `PageHeader`（详情/表单返回按钮在前），不包含页面级 `Breadcrumb`。
-- 页面 `dataSources` 全部为 `type: http`，URL 指向 `/api/d/**` mock 端点；客户端构建时自动为模块内导航加上 `/console` 前缀。
+## 数据来源
 
-## Mock 数据范围
-
-- 内存 `MockStore` 由固定种子 fixture 初始化；ID 与时间来自确定性序列，进程重启或 `reset()` 恢复初始数据。
-- 覆盖 provider / model / route / access（clients + client-templates）/ ops（call logs + costs）/ stats / audit / settings / debug。写操作模拟创建、更新、启停、发布、回滚、删除、AppKey 轮换、路由授权、配额与限流策略、设置保存。
-- 调试台提供 `POST /api/d/debug/model-invoke`、`POST /api/d/debug/client-invoke` 与对应 `/stream` SSE 端点（delta + `debug-meta` + `[DONE]`），调用会追加 mock 调用日志。
-- mock 端点统一通过 `ApiRegistry` 注册并返回 Comlino `Result` 信封；`provider-connection-test` 按旧页面契约返回 native JSON。错误分支覆盖 400/403/404/409/422。
-
-## 后续真实后端替换点
-
-1. 用真实 Console 端点替换 `src/server/<feature>/endpoint/*` 的实现，保留 `register-*` 与路径契约测试作为回归基线。
-2. 将 `src/server/mock/` 的领域操作迁移为 `nm-core` 的实体/仓储/服务与三方言迁移；`nm-core` 当前仅占位。
-3. 启用 `apps/console` 的 Admin/IAM 安全预设后，把页面与端点 `access` 从 `public` 收敛为资源码（见 `resource-catalog.yaml`）。
-4. Runtime `/v1/**` 与真实调试穿透由后续 `nm-runtime` 实现替换调试台 mock 响应。
+- 供应商/模型/路由/网关/AppKey/价格方案/告警/请求日志/指标聚合：`nm_*` 业务表（MikroORM，经 `@nexmux/nm-core` 服务）。
+- 用户/角色/会话/审计/导航/设置：Comlino Admin 框架 `adm_*`/`cm_*` 表。
+- 插件与供应商模板：Runtime 插件注册表（`plugins/` 与 `nm_plugin_instance`）。
+- 调试调用：真实上游 HTTP/SSE（`RuntimeDebugChannel`），流式端点逐块转发上游 SSE。
 
 ## 构建与验证
 
 ```bash
 pnpm --filter @nexmux/nm-console build     # tsc server + pactor module build
 pnpm --filter @nexmux/nm-console pack      # 产出 dist/nexmux.console-0.1.0.tgz
-pnpm --filter @nexmux/nm-console test      # mock 端点 + 契约测试
+pnpm --filter @nexmux/nm-console test      # 端点 + 契约 + 真实服务集成测试
 pnpm exec comlino extension validate packages/nm-console
 ```
 
